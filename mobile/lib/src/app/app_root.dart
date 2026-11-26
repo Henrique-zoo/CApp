@@ -115,30 +115,8 @@ class _AppRootState extends State<AppRoot> {
   String? _localManifestHash;
 
   Future<void> _enterManifestHash(BuildContext context) async {
-    final reference = TextEditingController();
-    final hash = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Referência do manifesto'),
-        content: TextField(
-          controller: reference,
-          decoration: const InputDecoration(
-            labelText: 'Hash recebido da comissão',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, reference.text.trim()),
-            child: const Text('Confirmar'),
-          ),
-        ],
-      ),
-    );
-    reference.dispose();
+    final hash = await showManifestReferenceDialog(context);
+
     if (!mounted || !context.mounted || hash == null) return;
     if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(hash)) {
       ScaffoldMessenger.of(context).showSnackBar(
