@@ -51,6 +51,8 @@ serde_jcs = "0.4"
 rand = "0.8"
 
 [dev-dependencies]
+# Disponibiliza os provedores locais quando o Cargo compila os alvos de teste.
+backend = { path = ".", features = ["test-support"] }
 tokio-test = "0.4"
 tower = "0.5"
 cucumber = "0.21"
@@ -92,6 +94,10 @@ path = "tests/active_context_selection.rs"
 [[test]]
 name = "authorization_control"
 path = "tests/authorization_control.rs"
+
+[[example]]
+name = "materials_mobile"
+path = "tests/cucumber/materials_mobile.rs"
 
 [lints.rust]
 missing_docs = "warn"
