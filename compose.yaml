@@ -26,6 +26,9 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      args:
+        BACKEND_UID: "${BACKEND_UID:-1000}"
+        BACKEND_GID: "${BACKEND_GID:-1000}"
     user: "${BACKEND_UID:-1000}:${BACKEND_GID:-1000}"
     environment:
       SHUTDOWN_TIMEOUT_SECS: ${SHUTDOWN_TIMEOUT_SECS:-15}
