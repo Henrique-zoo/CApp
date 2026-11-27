@@ -4,13 +4,8 @@
 //! associados a disciplinas e autoria, com conteúdo fornecido por arquivos
 //! armazenados ou links externos.
 //!
-//! A camada [`domain`] contém as entidades, os estados e as regras fundamentais
-//! de validação dos materiais.
-//!
-//! As camadas [`api`], [`application`] e [`infrastructure`] reservam,
-//! respectivamente, os pontos de integração HTTP, os casos de uso e os
-//! adaptadores de persistência. Essas funcionalidades ainda não estão
-//! implementadas neste módulo.
+//! A aplicação coordena publicação, autorização e recuperação. A persistência
+//! guarda os metadados no PostgreSQL e os PDFs no armazenamento privado.
 
 pub mod api;
 pub mod application;

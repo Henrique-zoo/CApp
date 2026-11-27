@@ -5,5 +5,6 @@ mod demand;
 mod election_board;
 mod faq;
 mod identity;
+mod materials;
 
 mod functional_delivery;
