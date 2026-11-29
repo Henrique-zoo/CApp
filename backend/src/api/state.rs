@@ -14,6 +14,7 @@ use crate::{
         identity::infrastructure::{
             firebase::FirebaseTokenVerifier, microsoft::MicrosoftGraphClient,
         },
+        materials::application::ports::MaterialStorage,
         news::{
             application::{
                 ports::{NewsAuthorizationPort, NewsRepositoryPort},
@@ -84,6 +85,9 @@ pub struct AppState {
 
     /// Assinador fornecido pela instalação para as operações eleitorais que usam a chave do servidor.
     pub(crate) election_signer: Option<Arc<ServerSigner>>,
+
+    /// Armazenamento privado configurado para os PDFs de materiais.
+    pub(crate) material_storage: Option<Arc<dyn MaterialStorage>>,
 }
 
 impl AppState {
@@ -152,6 +156,7 @@ impl AppState {
             news_repository,
             news_authorization,
             election_signer: None,
+            material_storage: None,
         }
     }
 
@@ -181,5 +186,11 @@ impl AppState {
     pub fn mark_shutting_down(&self) {
         self.shutting_down
             .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Habilita publicação e recuperação de PDFs.
+    pub fn with_material_storage(mut self, storage: Arc<dyn MaterialStorage>) -> Self {
+        self.material_storage = Some(storage);
+        self
     }
 }

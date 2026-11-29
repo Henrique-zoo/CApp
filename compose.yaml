@@ -2,7 +2,7 @@ name: capp
 
 services:
   postgres:
-    image: postgres:17-alpine
+    build: ./deploy/postgres
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-capp}
       POSTGRES_USER: ${POSTGRES_USER:-capp}
@@ -26,6 +26,9 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      args:
+        BACKEND_UID: "${BACKEND_UID:-1000}"
+        BACKEND_GID: "${BACKEND_GID:-1000}"
     user: "${BACKEND_UID:-1000}:${BACKEND_GID:-1000}"
     environment:
       SHUTDOWN_TIMEOUT_SECS: ${SHUTDOWN_TIMEOUT_SECS:-15}
@@ -38,7 +41,9 @@ services:
       BACKEND_TLS_CERT_FILE: /run/capp-tls/server.crt
       BACKEND_TLS_KEY_FILE: /run/capp-tls/server.key
       BACKEND_TLS_HEALTH_HOST: ${BACKEND_TLS_HEALTH_HOST:-localhost}
+      MATERIALS_STORAGE_DIR: /var/lib/capp/materials
     volumes:
+      - materials_data:/var/lib/capp/materials
       - type: bind
         source: ${BACKEND_TLS_CERT_FILE:-./.tls/backend.crt}
         target: /run/capp-tls/server.crt
@@ -77,3 +82,4 @@ services:
 
 volumes:
   postgres_data:
+  materials_data:

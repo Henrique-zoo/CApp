@@ -5,4 +5,5 @@ mod demand;
 mod faq;
 mod identity;
 
+mod materials;
 mod student_polls;

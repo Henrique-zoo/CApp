@@ -9,6 +9,7 @@ on:
       - "backend/Cargo.toml"
       - "backend/.cargo/audit.toml"
       - "backend/Dockerfile"
+      - "deploy/postgres/Dockerfile"
       - "compose.yaml"
       - "mobile/pubspec.lock"
       - "mobile/pubspec.yaml"
@@ -21,6 +22,7 @@ on:
       - "backend/Cargo.toml"
       - "backend/.cargo/audit.toml"
       - "backend/Dockerfile"
+      - "deploy/postgres/Dockerfile"
       - "compose.yaml"
       - "mobile/pubspec.lock"
       - "mobile/pubspec.yaml"
@@ -120,10 +122,13 @@ jobs:
           vuln-type: "os,library"
           severity: "CRITICAL,HIGH"
 
+      - name: Build PostgreSQL Docker image
+        run: docker build -t capp-postgres:audit deploy/postgres
+
       - name: Scan PostgreSQL Docker image with Trivy
         uses: aquasecurity/trivy-action@master
         with:
-          image-ref: "postgres:17-alpine"
+          image-ref: "capp-postgres:audit"
           format: "table"
           exit-code: "1"
           ignore-unfixed: true
