@@ -124,19 +124,19 @@ impl MentorshipProgram {
         created_by_id: Uuid,
         config: ProgramConfig,
     ) -> Result<Self, InvalidProgram> {
-        let (name, mentors_per_mentee, starts_at, ends_at) = validate_config(&config)?;
+        let config = validate_config(config)?;
 
         Ok(Self {
             id,
             ca_id,
             created_by_id,
-            name,
+            name: config.name,
             status: MentorshipProgramStatus::Draft,
             matching_strategy: config.matching_strategy,
-            mentors_per_mentee,
+            mentors_per_mentee: config.mentors_per_mentee,
             allow_other_courses: config.allow_other_courses,
-            starts_at,
-            ends_at,
+            starts_at: config.starts_at,
+            ends_at: config.ends_at,
         })
     }
 
@@ -189,14 +189,14 @@ impl MentorshipProgram {
             return Err(InvalidProgram);
         }
 
-        let (name, mentors_per_mentee, starts_at, ends_at) = validate_config(&config)?;
+        let config = validate_config(config)?;
 
-        self.name = name;
+        self.name = config.name;
         self.matching_strategy = config.matching_strategy;
-        self.mentors_per_mentee = mentors_per_mentee;
+        self.mentors_per_mentee = config.mentors_per_mentee;
         self.allow_other_courses = config.allow_other_courses;
-        self.starts_at = starts_at;
-        self.ends_at = ends_at;
+        self.starts_at = config.starts_at;
+        self.ends_at = config.ends_at;
         Ok(())
     }
 
@@ -236,9 +236,7 @@ impl MentorshipProgram {
 }
 
 /// Valida e normaliza a configuração compartilhada por criação e reconfiguração.
-fn validate_config(
-    config: &ProgramConfig,
-) -> Result<(String, i32, DateTime<Utc>, Option<DateTime<Utc>>), InvalidProgram> {
+fn validate_config(mut config: ProgramConfig) -> Result<ProgramConfig, InvalidProgram> {
     let name = config.name.trim();
     if name.is_empty() || config.mentors_per_mentee < 1 {
         return Err(InvalidProgram);
@@ -250,12 +248,8 @@ fn validate_config(
         return Err(InvalidProgram);
     }
 
-    Ok((
-        name.to_owned(),
-        config.mentors_per_mentee,
-        config.starts_at,
-        config.ends_at,
-    ))
+    config.name = name.to_owned();
+    Ok(config)
 }
 
 #[cfg(test)]

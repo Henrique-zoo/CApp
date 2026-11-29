@@ -229,7 +229,7 @@ mod tests {
             2.0,
             json!({}),
             false,
-            &[first.clone()],
+            std::slice::from_ref(&first),
         );
         assert_eq!(duplicate.err(), Some(InvalidCriterion));
 
