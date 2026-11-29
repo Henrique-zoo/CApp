@@ -215,6 +215,12 @@ final class MaterialsScenario {
     _mounted = true;
   }
 
+  Future<void> assumeAuthor() async {
+    if (_author) return;
+    await _unmount();
+    _setRole(author: true);
+  }
+
   Future<void> assumeReader() async {
     if (!_author) return;
     await _unmount();

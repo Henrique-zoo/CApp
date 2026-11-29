@@ -360,6 +360,10 @@ A remoção da concessão revoga a publicação nesse CA e preserva a autoria do
 acervo. O app mostra o botão de publicação conforme a capacidade retornada
 para a conta e o CA.
 
+A mesma concessão permite alterar a disciplina de um material publicado para
+outra do catálogo desse CA. O vínculo atual muda sem modificar o conteúdo ou
+a chave usada para reconhecer o pedido original de publicação.
+
 ### Armazenar e recuperar PDFs
 
 O Compose inicializa o volume privado `materials_data` com o UID e o GID
@@ -388,10 +392,9 @@ cargo test --test bdd --locked -- --tags '@material_viewing'
 cargo test --test bdd --locked -- --tags '@material_organization'
 ```
 
-A publicação executa 14 casos de links e PDFs. Visualização executa 8 casos, e
-organização executa 13. As consultas usam o router real, JWTs sintéticos e
-PostgreSQL isolado por cenário. O exemplo de outros formatos de arquivo e os
-três cenários de alteração de disciplina após publicação seguem pendentes.
+A publicação executa 14 casos de links e PDFs. Visualização executa 8 casos e
+organização executa 16. As suítes usam PostgreSQL isolado por cenário. As
+consultas e alterações de disciplina usam o router real e JWTs sintéticos.
 
 O [guia mobile](../mobile/README.md#testes-gherkin) descreve como iniciar a
 fixture local e executar as mesmas features pela interface.

@@ -3,6 +3,7 @@
 # Referência: Relatório de Features do Projeto, seção 6.1.
 # A referência não define uma ordenação específica para os materiais.
 # O estado arquivado segue o domínio da PR #387.
+# O MVP seleciona PDF e link externo (Relatório § 6.2 e issue #112).
 @backend @mobile @isolated_database @material_viewing
 Funcionalidade: Visualização de materiais acadêmicos
 
@@ -64,10 +65,6 @@ Funcionalidade: Visualização de materiais acadêmicos
         | formato       |
         | PDF           |
         | link externo  |
-      @pending_backend @pending_mobile
-      Exemplos:
-        | formato       |
-        | outro arquivo |
 
     Cenário: Não disponibilizar conteúdo de material arquivado
       Dado que o CA ativo para consulta de materiais é "CA de Computação"

@@ -217,9 +217,11 @@ class _CenterMaterialsState extends State<_CenterMaterials> {
           caId: widget.center.id,
           id: id,
           disciplines: disciplines,
+          canManage: widget.center.canPublish,
           gateway: widget.gateway,
           device: widget.device,
           onBack: () => setState(() => _detailId = null),
+          onDisciplineChanged: _load,
         );
       }
       return Column(
@@ -357,7 +359,9 @@ class _MaterialDetails extends StatefulWidget {
     required this.gateway,
     required this.device,
     required this.disciplines,
+    required this.canManage,
     required this.onBack,
+    required this.onDisciplineChanged,
   });
 
   final String caId;
@@ -365,7 +369,9 @@ class _MaterialDetails extends StatefulWidget {
   final MaterialsGateway gateway;
   final MaterialDevice device;
   final List<MaterialDiscipline> disciplines;
+  final bool canManage;
   final VoidCallback onBack;
+  final VoidCallback onDisciplineChanged;
 
   @override
   State<_MaterialDetails> createState() => _MaterialDetailsState();
@@ -380,6 +386,52 @@ class _MaterialDetailsState extends State<_MaterialDetails> {
   void initState() {
     super.initState();
     _details = widget.gateway.details(widget.caId, widget.id);
+  }
+
+  Future<void> _chooseDiscipline(PublishedMaterial item) async {
+    final nextDiscipline = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Alterar disciplina'),
+        children: [
+          for (final discipline in widget.disciplines)
+            if (discipline.id != item.disciplineId)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, discipline.id),
+                child: Text(discipline.name),
+              ),
+        ],
+      ),
+    );
+    if (!mounted || nextDiscipline == null) return;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      final updated = await widget.gateway.changeDiscipline(
+        widget.caId,
+        widget.id,
+        nextDiscipline,
+      );
+      if (!mounted) return;
+      setState(() {
+        _details = Future.value(updated);
+        _message = 'Disciplina atualizada.';
+      });
+      widget.onDisciplineChanged();
+    } on Exception catch (error) {
+      if (mounted) {
+        setState(
+          () => _message = materialMessage(
+            error,
+            'Não foi possível alterar a disciplina.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _access(MaterialContent content) async {
@@ -455,6 +507,14 @@ class _MaterialDetailsState extends State<_MaterialDetails> {
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 Text(_disciplineName(widget.disciplines, item.disciplineId)),
+                if (widget.canManage &&
+                    widget.disciplines.any(
+                      (discipline) => discipline.id != item.disciplineId,
+                    ))
+                  TextButton(
+                    onPressed: _busy ? null : () => _chooseDiscipline(item),
+                    child: const Text('Alterar disciplina'),
+                  ),
                 if (item.description.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),

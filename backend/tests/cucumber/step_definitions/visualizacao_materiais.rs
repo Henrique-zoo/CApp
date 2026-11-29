@@ -3,7 +3,6 @@
 use axum::http::{StatusCode, header};
 use cucumber::{given, then, when};
 
-use super::pending_step;
 use crate::support::{
     AppWorld,
     materials::{MATERIAL_LINK, MATERIAL_PDF, MaterialReadScenario, fixtures},
@@ -58,7 +57,7 @@ async fn material_content(world: &mut AppWorld, format: String) {
     match format.as_str() {
         "PDF" => reads(world).use_pdf_for_last().await,
         "link externo" => {}
-        _ => pending_step("o material possui conteúdo disponível em outro formato"),
+        _ => panic!("formato fora do MVP: {format}"),
     }
 }
 
@@ -190,6 +189,6 @@ fn content_delivered(world: &mut AppWorld, format: String) {
             assert_eq!(details["content"]["type"], "external_link");
             assert_eq!(details["content"]["url"], MATERIAL_LINK);
         }
-        _ => pending_step("o conteúdo publicado é disponibilizado em outro formato"),
+        _ => panic!("formato fora do MVP: {format}"),
     }
 }

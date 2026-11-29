@@ -13,7 +13,7 @@ use axum::{
 use backend::{
     infrastructure::database::PgDatabase,
     modules::materials::application::{
-        ports::{MaterialAccount, MaterialFile, MaterialStorage, Publication},
+        ports::{MaterialFile, MaterialStorage, Publication},
         services::{self, MaterialError, MaterialInput, MaterialUpload},
     },
 };
@@ -291,15 +291,28 @@ impl MaterialReadScenario {
     }
 
     pub(crate) async fn get(&mut self, path: String) {
-        self.request("GET", path, self.fixture.students[0]).await;
-    }
-
-    async fn request(&mut self, method: &str, path: String, account: MaterialAccount) {
         let request = self
             .http
-            .request(method, &path, account)
+            .request("GET", &path, self.fixture.students[0])
             .body(Body::empty())
             .unwrap();
+        self.send(request).await;
+    }
+
+    pub(crate) async fn change_discipline(&mut self, id: Uuid, discipline: Uuid) {
+        let path = format!("{}/{id}", self.root());
+        let request = self
+            .http
+            .request("PATCH", &path, self.fixture.author)
+            .header(axum::http::header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                serde_json::json!({"disciplineId": discipline}).to_string(),
+            ))
+            .unwrap();
+        self.send(request).await;
+    }
+
+    async fn send(&mut self, request: axum::http::Request<Body>) {
         let response = self.http.app.clone().oneshot(request).await.unwrap();
         let (parts, body) = response.into_parts();
         self.response = Some(MaterialResponse {

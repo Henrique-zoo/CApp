@@ -218,6 +218,33 @@ async fn materials_authorize_publish_and_read_by_ca() {
         api.json(request, expected).await;
     }
 
+    let next_discipline: Uuid = sqlx::query_scalar(
+        "INSERT INTO academic_center_discipline (ca_id, name)
+         VALUES ($1, 'Física') RETURNING id",
+    )
+    .bind(data.ca[0])
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let update = api
+        .request("PATCH", &format!("{path}/{id}"), data.author)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({"disciplineId": next_discipline}).to_string(),
+        ))
+        .unwrap();
+    let reassigned = api.json(update, StatusCode::OK).await;
+    assert_eq!(reassigned["disciplineId"], next_discipline.to_string());
+    assert_eq!(
+        api.link(&path, data.author, key, input.clone(), StatusCode::OK)
+            .await,
+        reassigned
+    );
+    let mut changed = input.clone();
+    changed["disciplineId"] = json!(next_discipline);
+    api.link(&path, data.author, key, changed, StatusCode::CONFLICT)
+        .await;
+
     sqlx::query(
         "DELETE FROM academic_center_material_publisher WHERE ca_id = $1 AND account_id = $2",
     )

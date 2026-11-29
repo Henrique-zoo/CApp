@@ -4,10 +4,7 @@ use axum::http::StatusCode;
 use cucumber::{given, then, when};
 use serde_json::Value;
 
-use super::{
-    pending_step,
-    visualizacao_materiais::{active_center, reads},
-};
+use super::visualizacao_materiais::{active_center, reads};
 use crate::support::AppWorld;
 
 fn catalog(world: &mut AppWorld) -> Vec<Value> {
@@ -325,84 +322,80 @@ async fn archived_material(world: &mut AppWorld, title: String, name: String) {
     scenario.archive(id).await;
 }
 
-#[given(regex = r#"^existe um material publicado nesse CA$"#)]
-fn given_existe_um_material_publicado_nesse_ca(_world: &mut AppWorld) {
-    pending_step("existe um material publicado nesse CA");
+#[given(regex = r"^o integrante pode alterar a disciplina no CA ativo$")]
+async fn manage_active_center(world: &mut AppWorld) {
+    let scenario = reads(world);
+    scenario.set_publisher(Some(scenario.active)).await;
 }
 
-#[given(regex = r#"^o integrante não possui a permissão "([^"]*)" nesse CA$"#)]
-fn given_o_integrante_nao_possui_a_permissao_valor_nesse_ca(
-    _world: &mut AppWorld,
-    _value_1: String,
-) {
-    pending_step("o integrante não possui a permissão {string} nesse CA");
+#[given(regex = r"^o integrante pode alterar a disciplina somente em outro CA$")]
+async fn manage_other_center(world: &mut AppWorld) {
+    let scenario = reads(world);
+    scenario.set_publisher(Some(1 - scenario.active)).await;
 }
 
-#[given(regex = r#"^que o integrante possui a permissão "([^"]*)" no CA ativo$"#)]
-fn given_que_o_integrante_possui_a_permissao_valor_no_ca_ativo(
-    _world: &mut AppWorld,
-    _value_1: String,
-) {
-    pending_step("que o integrante possui a permissão {string} no CA ativo");
-}
-
-#[then(regex = r#"^a associação do material com a disciplina é registrada$"#)]
-fn then_a_associacao_do_material_com_a_disciplina_e_registrada(_world: &mut AppWorld) {
-    pending_step("a associação do material com a disciplina é registrada");
-}
-
-#[then(regex = r#"^a associação é recusada$"#)]
-fn then_a_associacao_e_recusada(_world: &mut AppWorld) {
-    pending_step("a associação é recusada");
-}
-
-#[then(regex = r#"^a associação é recusada por falta de permissão$"#)]
-fn then_a_associacao_e_recusada_por_falta_de_permissao(_world: &mut AppWorld) {
-    pending_step("a associação é recusada por falta de permissão");
-}
-
-#[then(regex = r#"^a organização anterior do material permanece inalterada$"#)]
-fn then_a_organizacao_anterior_do_material_permanece_inalterada(_world: &mut AppWorld) {
-    pending_step("a organização anterior do material permanece inalterada");
-}
-
-#[then(regex = r#"^o material fica disponível para consulta nessa disciplina$"#)]
-fn then_o_material_fica_disponivel_para_consulta_nessa_disciplina(_world: &mut AppWorld) {
-    pending_step("o material fica disponível para consulta nessa disciplina");
-}
-
-#[then(regex = r#"^o material não fica associado à disciplina incompatível$"#)]
-fn then_o_material_nao_fica_associado_a_disciplina_incompativel(_world: &mut AppWorld) {
-    pending_step("o material não fica associado à disciplina incompatível");
-}
-
-#[then(regex = r#"^o material passa a pertencer à organização da disciplina "([^"]*)"$"#)]
-fn then_o_material_passa_a_pertencer_a_organizacao_da_disciplina_valor(
-    _world: &mut AppWorld,
-    _value_1: String,
-) {
-    pending_step("o material passa a pertencer à organização da disciplina {string}");
+async fn change_discipline(world: &mut AppWorld, title: String, name: String, foreign: bool) {
+    let scenario = reads(world);
+    let ca = if foreign {
+        1 - scenario.active
+    } else {
+        scenario.active
+    };
+    let discipline = scenario.discipline(ca, &name).await.unwrap();
+    scenario
+        .change_discipline(scenario.id(&title), discipline)
+        .await;
 }
 
 #[when(regex = r#"^esse integrante associa "([^"]*)" à disciplina "([^"]*)"$"#)]
-fn when_esse_integrante_associa_valor_a_disciplina_valor(
-    _world: &mut AppWorld,
-    _value_1: String,
-    _value_2: String,
-) {
-    pending_step("esse integrante associa {string} à disciplina {string}");
+#[when(
+    regex = r#"^esse integrante tenta associar "([^"]*)" à disciplina "([^"]*)" sem permissão$"#
+)]
+async fn change_to_local_discipline(world: &mut AppWorld, title: String, name: String) {
+    change_discipline(world, title, name, false).await;
 }
 
-#[when(regex = r#"^esse integrante tenta associar "([^"]*)" à disciplina "([^"]*)"$"#)]
-fn when_esse_integrante_tenta_associar_valor_a_disciplina_valor(
-    _world: &mut AppWorld,
-    _value_1: String,
-    _value_2: String,
-) {
-    pending_step("esse integrante tenta associar {string} à disciplina {string}");
+#[when(regex = r#"^esse integrante tenta associar "([^"]*)" à disciplina "([^"]*)" de outro CA$"#)]
+async fn change_to_foreign_discipline(world: &mut AppWorld, title: String, name: String) {
+    change_discipline(world, title, name, true).await;
 }
 
-#[when(regex = r#"^tenta associar o material a uma disciplina$"#)]
-fn when_tenta_associar_o_material_a_uma_disciplina(_world: &mut AppWorld) {
-    pending_step("tenta associar o material a uma disciplina");
+#[then(regex = r"^a alteração da disciplina é confirmada$")]
+fn discipline_changed(world: &mut AppWorld) {
+    let scenario = reads(world);
+    let result = scenario.response().json(StatusCode::OK);
+    assert_eq!(
+        result["caId"],
+        scenario.fixture.ca[scenario.active].to_string()
+    );
+    assert_eq!(
+        result["disciplineId"],
+        scenario.fixture.discipline[scenario.active].to_string()
+    );
+}
+
+#[then(regex = r"^a alteração é recusada por disciplina incompatível$")]
+fn incompatible_discipline_denied(world: &mut AppWorld) {
+    let result = reads(world).response().json(StatusCode::BAD_REQUEST);
+    assert_eq!(result["error"]["code"], "invalid_material_discipline");
+}
+
+#[then(regex = r"^a alteração é recusada por falta de permissão$")]
+fn unauthorized_discipline_change_denied(world: &mut AppWorld) {
+    let result = reads(world).response().json(StatusCode::FORBIDDEN);
+    assert_eq!(result["error"]["code"], "material_access_denied");
+}
+
+#[then(regex = r#"^o material "([^"]*)" aparece na disciplina "([^"]*)"$"#)]
+async fn material_listed_in_discipline(world: &mut AppWorld, title: String, name: String) {
+    select_discipline(world, name).await;
+    material_shown(world, title);
+}
+
+#[then(
+    regex = r#"^o material "([^"]*)" (?:deixa de aparecer|fica ausente) na disciplina "([^"]*)"$"#
+)]
+async fn material_absent_in_discipline(world: &mut AppWorld, title: String, name: String) {
+    select_discipline(world, name).await;
+    material_hidden(world, title);
 }

@@ -1,3 +1,4 @@
+import 'package:capp/src/modules/materials/materials.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,65 @@ Future<void> _checkCatalog(
   }
   await scenario.tester.sendKeyEvent(LogicalKeyboardKey.escape);
   await scenario.tester.pumpAndSettle();
+}
+
+const _incompatible = 'Disciplina incompatível com o Centro Acadêmico.';
+const _accessDenied =
+    'Acesso a materiais não permitido neste Centro Acadêmico.';
+
+Finder get _editDiscipline =>
+    find.widgetWithText(TextButton, 'Alterar disciplina');
+
+Future<void> _expectRejectedUpdate(
+  MaterialsScenario scenario,
+  String title,
+  String disciplineName, {
+  required bool foreign,
+}) async {
+  await scenario.openDetails(title);
+  if (foreign) {
+    await scenario.tap(_editDiscipline);
+    final dialog = find.byType(SimpleDialog);
+    expect(dialog, findsOneWidget);
+    expect(
+      find.descendant(of: dialog, matching: find.text(disciplineName)),
+      findsNothing,
+    );
+    await scenario.tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await scenario.tester.pumpAndSettle();
+  } else {
+    expect(_editDiscipline, findsNothing);
+  }
+
+  final ca = await scenario.center(scenario.activeCenter);
+  final material = (await scenario.published()).singleWhere(
+    (material) => material.title == title,
+  );
+  final discipline = await scenario.discipline(
+    disciplineName,
+    centerName: foreign ? mathCenter : scenario.activeCenter,
+  );
+  await expectLater(
+    scenario.gateway.changeDiscipline(ca.id, material.id, discipline.id),
+    throwsA(
+      isA<MaterialFailure>().having(
+        (failure) => failure.message,
+        'mensagem',
+        foreign ? _incompatible : _accessDenied,
+      ),
+    ),
+  );
+}
+
+Future<void> _expectMaterialInDiscipline(
+  MaterialsScenario scenario,
+  RegExpMatch match, {
+  required bool present,
+}) async {
+  await scenario.assumeReader();
+  await scenario.backToList();
+  await scenario.selectDiscipline(match[2]!);
+  scenario.expectListed(match[1]!, present: present);
 }
 
 final materialOrganizationSteps = <StepDefinition>[
@@ -265,21 +325,64 @@ final materialOrganizationSteps = <StepDefinition>[
     r'^seleciona "([^"]*)"$',
     (scenario, match) => scenario.selectDiscipline(match[1]!),
   ),
-  pendingStep(r'^a associação do material com a disciplina é registrada$'),
-  pendingStep(r'^a associação é recusada$'),
-  pendingStep(r'^a associação é recusada por falta de permissão$'),
-  pendingStep(r'^a organização anterior do material permanece inalterada$'),
-  pendingStep(r'^esse integrante associa "([^"]*)" à disciplina "([^"]*)"$'),
-  pendingStep(
-    r'^esse integrante tenta associar "([^"]*)" à disciplina "([^"]*)"$',
+  materialsStep(r'^o integrante pode alterar a disciplina no CA ativo$', (
+    scenario,
+    _,
+  ) async {
+    await scenario.assumeAuthor();
+    await scenario.change('set_publisher', {'center': scenario.activeCenter});
+    expect((await scenario.center(scenario.activeCenter)).canPublish, isTrue);
+  }),
+  materialsStep(
+    r'^o integrante pode alterar a disciplina somente em outro CA$',
+    (scenario, _) async {
+      await scenario.assumeAuthor();
+      await scenario.change('set_publisher', {'center': mathCenter});
+      expect((await scenario.center(mathCenter)).canPublish, isTrue);
+      expect(
+        (await scenario.center(scenario.activeCenter)).canPublish,
+        isFalse,
+      );
+    },
   ),
-  pendingStep(r'^existe um material publicado nesse CA$'),
-  pendingStep(r'^o integrante não possui a permissão "([^"]*)" nesse CA$'),
-  pendingStep(r'^o material fica disponível para consulta nessa disciplina$'),
-  pendingStep(r'^o material não fica associado à disciplina incompatível$'),
-  pendingStep(
-    r'^o material passa a pertencer à organização da disciplina "([^"]*)"$',
+  materialsStep(r'^esse integrante associa "([^"]*)" à disciplina "([^"]*)"$', (
+    scenario,
+    match,
+  ) async {
+    await scenario.openDetails(match[1]!);
+    await scenario.tap(_editDiscipline);
+    await scenario.tap(find.widgetWithText(SimpleDialogOption, match[2]!));
+  }),
+  materialsStep(
+    r'^esse integrante tenta associar "([^"]*)" à disciplina "([^"]*)" de outro CA$',
+    (scenario, match) =>
+        _expectRejectedUpdate(scenario, match[1]!, match[2]!, foreign: true),
   ),
-  pendingStep(r'^que o integrante possui a permissão "([^"]*)" no CA ativo$'),
-  pendingStep(r'^tenta associar o material a uma disciplina$'),
+  materialsStep(
+    r'^esse integrante tenta associar "([^"]*)" à disciplina "([^"]*)" sem permissão$',
+    (scenario, match) =>
+        _expectRejectedUpdate(scenario, match[1]!, match[2]!, foreign: false),
+  ),
+  materialsStep(
+    r'^a alteração da disciplina é confirmada$',
+    (_, _) => expect(find.text('Disciplina atualizada.'), findsOneWidget),
+  ),
+  materialsStep(
+    r'^a alteração é recusada por disciplina incompatível$',
+    (_, _) => expect(find.text('Disciplina atualizada.'), findsNothing),
+  ),
+  materialsStep(
+    r'^a alteração é recusada por falta de permissão$',
+    (_, _) => expect(_editDiscipline, findsNothing),
+  ),
+  materialsStep(
+    r'^o material "([^"]*)" aparece na disciplina "([^"]*)"$',
+    (scenario, match) =>
+        _expectMaterialInDiscipline(scenario, match, present: true),
+  ),
+  materialsStep(
+    r'^o material "([^"]*)" (?:deixa de aparecer|fica ausente) na disciplina "([^"]*)"$',
+    (scenario, match) =>
+        _expectMaterialInDiscipline(scenario, match, present: false),
+  ),
 ];

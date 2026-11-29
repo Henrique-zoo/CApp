@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
@@ -37,6 +38,7 @@ struct MaterialRow {
     ca_id: Uuid,
     author_id: Uuid,
     discipline_id: Uuid,
+    publication_discipline_id: Option<Uuid>,
     title: String,
     description: String,
     kind: String,
@@ -176,35 +178,9 @@ impl MaterialRepository for PgDatabase {
             return Err(MaterialError::Invalid);
         }
         let mut tx = self.pool.begin().await.map_err(db_error)?;
-        let query = format!(
-            "SELECT v.expires_at {ELIGIBLE_CENTERS}
-             JOIN academic_center_material_publisher p ON p.ca_id = c.id AND p.account_id = u.id
-             {ELIGIBLE_ACCOUNT} AND c.id = $3 FOR SHARE OF c, i, u, v, p"
-        );
-        let expiry: DateTime<Utc> = sqlx::query_scalar(&query)
-            .bind(account.id)
-            .bind(account.microsoft_object_id)
-            .bind(material.ca_id())
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db_error)?
-            .ok_or(MaterialError::Forbidden)?;
-        sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM academic_center_discipline WHERE ca_id = $1 AND id = $2 FOR KEY SHARE",
-        )
-        .bind(material.ca_id())
-        .bind(material.discipline_id())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db_error)?
-        .ok_or(MaterialError::InvalidDiscipline)?;
-        let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db_error)?;
-        if expiry <= now {
-            return Err(MaterialError::Forbidden);
-        }
+        let expiry = lock_publisher(&mut tx, account, material.ca_id()).await?;
+        lock_discipline(&mut tx, material.ca_id(), material.discipline_id()).await?;
+        let now = publication_time(&mut tx, expiry).await?;
 
         let file = value.file.as_ref();
         let created = sqlx::query_as::<_, MaterialRow>(
@@ -225,12 +201,14 @@ impl MaterialRepository for PgDatabase {
                 created: true,
             }
         } else {
-            let existing: PublishedMaterial = sqlx::query_as::<_, MaterialRow>(
+            let row = sqlx::query_as::<_, MaterialRow>(
                 "SELECT * FROM study_material WHERE ca_id = $1 AND author_id = $2 AND request_id = $3"
             ).bind(material.ca_id()).bind(account.id).bind(request_id)
-                .fetch_one(&mut *tx).await.map_err(db_error)?.try_into()?;
+                .fetch_one(&mut *tx).await.map_err(db_error)?;
+            let original_discipline = row.publication_discipline_id.unwrap_or(row.discipline_id);
+            let existing: PublishedMaterial = row.try_into()?;
             if !existing.material.is_published()
-                || existing.material.discipline_id() != material.discipline_id()
+                || original_discipline != material.discipline_id()
                 || existing.material.title() != material.title()
                 || existing.material.description() != material.description()
                 || existing.material.kind() != material.kind()
@@ -246,6 +224,45 @@ impl MaterialRepository for PgDatabase {
         };
         tx.commit().await.map_err(db_error)?;
         Ok(publication)
+    }
+
+    async fn change_discipline(
+        &self,
+        account: MaterialAccount,
+        ca_id: Uuid,
+        material_id: Uuid,
+        discipline_id: Uuid,
+    ) -> Result<PublishedMaterial, MaterialError> {
+        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let expiry = lock_publisher(&mut tx, account, ca_id).await?;
+        lock_discipline(&mut tx, ca_id, discipline_id).await?;
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM study_material
+             WHERE ca_id = $1 AND id = $2 AND status = 'published' FOR NO KEY UPDATE",
+        )
+        .bind(ca_id)
+        .bind(material_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?
+        .ok_or(MaterialError::NotFound)?;
+        publication_time(&mut tx, expiry).await?;
+
+        let material = sqlx::query_as::<_, MaterialRow>(
+            "UPDATE study_material
+             SET publication_discipline_id = COALESCE(publication_discipline_id, discipline_id),
+                 discipline_id = $3
+             WHERE ca_id = $1 AND id = $2 RETURNING *",
+        )
+        .bind(ca_id)
+        .bind(material_id)
+        .bind(discipline_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_error)?
+        .try_into()?;
+        tx.commit().await.map_err(db_error)?;
+        Ok(material)
     }
 
     async fn list(
@@ -284,6 +301,57 @@ impl MaterialRepository for PgDatabase {
         .ok_or(MaterialError::NotFound)?
         .try_into()
     }
+}
+
+async fn lock_publisher(
+    connection: &mut PgConnection,
+    account: MaterialAccount,
+    ca_id: Uuid,
+) -> Result<DateTime<Utc>, MaterialError> {
+    let query = format!(
+        "SELECT v.expires_at {ELIGIBLE_CENTERS}
+         JOIN academic_center_material_publisher p ON p.ca_id = c.id AND p.account_id = u.id
+         {ELIGIBLE_ACCOUNT} AND c.id = $3 FOR SHARE OF c, i, u, v, p"
+    );
+    sqlx::query_scalar(&query)
+        .bind(account.id)
+        .bind(account.microsoft_object_id)
+        .bind(ca_id)
+        .fetch_optional(connection)
+        .await
+        .map_err(db_error)?
+        .ok_or(MaterialError::Forbidden)
+}
+
+async fn lock_discipline(
+    connection: &mut PgConnection,
+    ca_id: Uuid,
+    discipline_id: Uuid,
+) -> Result<(), MaterialError> {
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM academic_center_discipline WHERE ca_id = $1 AND id = $2 FOR KEY SHARE",
+    )
+    .bind(ca_id)
+    .bind(discipline_id)
+    .fetch_optional(connection)
+    .await
+    .map_err(db_error)?
+    .ok_or(MaterialError::InvalidDiscipline)?;
+    Ok(())
+}
+
+async fn publication_time(
+    connection: &mut PgConnection,
+    expiry: DateTime<Utc>,
+) -> Result<DateTime<Utc>, MaterialError> {
+    let now = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(connection)
+        .await
+        .map_err(db_error)?;
+    if expiry <= now {
+        return Err(MaterialError::Forbidden);
+    }
+    Ok(now)
 }
 
 fn db_error(error: sqlx::Error) -> MaterialError {

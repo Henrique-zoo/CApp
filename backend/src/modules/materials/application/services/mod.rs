@@ -228,6 +228,19 @@ pub async fn publish(
         .await
 }
 
+/// Muda a disciplina de uma publicação dentro do seu CA.
+pub async fn change_discipline(
+    repository: &impl MaterialRepository,
+    account: MaterialAccount,
+    ca_id: Uuid,
+    material_id: Uuid,
+    discipline_id: Uuid,
+) -> Result<PublishedMaterial, MaterialError> {
+    repository
+        .change_discipline(account, ca_id, material_id, discipline_id)
+        .await
+}
+
 /// Recupera os bytes após verificar contexto e publicação.
 pub async fn download(
     repository: &impl MaterialRepository,

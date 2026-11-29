@@ -84,6 +84,14 @@ pub trait MaterialRepository: Send + Sync {
         request_id: Uuid,
         value: PublishedMaterial,
     ) -> Result<Publication, MaterialError>;
+    /// Altera a disciplina de uma publicação após conferir a concessão no CA.
+    async fn change_discipline(
+        &self,
+        account: MaterialAccount,
+        ca_id: Uuid,
+        material_id: Uuid,
+        discipline_id: Uuid,
+    ) -> Result<PublishedMaterial, MaterialError>;
     /// Lista apenas publicações do CA especificado.
     async fn list(
         &self,

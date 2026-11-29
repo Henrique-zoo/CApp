@@ -596,6 +596,8 @@ A conta autorizada no CA vê a opção **Publicar material**. Selecione a discip
 informe o título e o link ou escolha um PDF de até 10 MiB. A opção PDF aparece
 quando o backend fornece armazenamento de arquivos. Após falha de envio, repetir
 a publicação com os mesmos dados no formulário reaproveita a chave da tentativa.
+Nos detalhes, **Alterar disciplina** lista as demais disciplinas do CA para
+quem tem a permissão de gerenciar materiais.
 O [guia do backend](../backend/README.md#materials) explica a configuração do CA.
 
 ## Testes Gherkin
@@ -646,9 +648,9 @@ no Flutter.
 
 O runner monta o `CApp` com uma sessão estudantil sintética e usa a aba real
 **Materiais**, o gateway e o transporte HTTP de materiais. O teste controla
-somente os efeitos do dispositivo, como seleção e salvamento do PDF e abertura
-do link. A suíte verifica 35 casos. Os 4 ignorados exigem outros formatos de
-arquivo ou edição da disciplina de um material já publicado.
+os efeitos do dispositivo, como seleção e salvamento do PDF e abertura do link.
+A suíte verifica 38 casos do MVP, sem cenários pendentes. A publicação nesse
+recorte aceita PDF e link externo, conforme o Relatório de Features (§ 6.2).
 
 
 ## Firebase App Check

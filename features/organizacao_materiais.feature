@@ -28,26 +28,25 @@ Funcionalidade: Organização de materiais por disciplina
 
   Regra: Cada material deve estar associado a uma disciplina compatível com seu contexto acadêmico
 
-    @pending_backend @pending_mobile
     Cenário: Associar um material publicado a uma disciplina compatível
       Dado que o CA ativo para consulta de materiais é "CA de Computação"
-      E existe o material publicado "Resumo de Cálculo I" nesse CA
+      E existe o material publicado "Resumo de Cálculo I" associado à disciplina "Álgebra Linear"
       E a disciplina "Cálculo I" pertence à grade curricular do contexto acadêmico
-      Dado que o integrante possui a permissão "Gerenciar materiais" no CA ativo
+      E o integrante pode alterar a disciplina no CA ativo
       Quando esse integrante associa "Resumo de Cálculo I" à disciplina "Cálculo I"
-      Então a associação do material com a disciplina é registrada
-      E o material passa a pertencer à organização da disciplina "Cálculo I"
-      E o material fica disponível para consulta nessa disciplina
+      Então a alteração da disciplina é confirmada
+      E o material "Resumo de Cálculo I" aparece na disciplina "Cálculo I"
+      E o material "Resumo de Cálculo I" deixa de aparecer na disciplina "Álgebra Linear"
 
-    @pending_backend @pending_mobile
     Cenário: Recusar associação com disciplina de outro contexto acadêmico
       Dado que o CA ativo para consulta de materiais é "CA de Computação"
-      E existe o material publicado "Resumo de Cálculo I" nesse CA
+      E existe o material publicado "Resumo de Cálculo I" associado à disciplina "Cálculo I"
+      E a disciplina "Álgebra Linear" pertence à grade curricular do contexto acadêmico
       E existe a disciplina "Direito Constitucional" em outro contexto acadêmico
-      Dado que o integrante possui a permissão "Gerenciar materiais" no CA ativo
-      Quando esse integrante tenta associar "Resumo de Cálculo I" à disciplina "Direito Constitucional"
-      Então a associação é recusada
-      E o material não fica associado à disciplina incompatível
+      E o integrante pode alterar a disciplina no CA ativo
+      Quando esse integrante tenta associar "Resumo de Cálculo I" à disciplina "Direito Constitucional" de outro CA
+      Então a alteração é recusada por disciplina incompatível
+      E o material "Resumo de Cálculo I" aparece na disciplina "Cálculo I"
 
     Cenário: Manter a associação do material após uma nova consulta
       Dado que o CA ativo para consulta de materiais é "CA de Computação"
@@ -153,11 +152,12 @@ Funcionalidade: Organização de materiais por disciplina
 
   Regra: Alterar a organização de materiais exige autorização no CA correspondente
 
-    @pending_backend @pending_mobile
     Cenário: Integrante sem permissão não altera a disciplina de um material
       Dado que o CA ativo para consulta de materiais é "CA de Computação"
-      E existe um material publicado nesse CA
-      E o integrante não possui a permissão "Gerenciar materiais" nesse CA
-      Quando tenta associar o material a uma disciplina
-      Então a associação é recusada por falta de permissão
-      E a organização anterior do material permanece inalterada
+      E existe o material publicado "Resumo de Cálculo I" associado à disciplina "Cálculo I"
+      E a disciplina "Álgebra Linear" pertence à grade curricular do contexto acadêmico
+      E o integrante pode alterar a disciplina somente em outro CA
+      Quando esse integrante tenta associar "Resumo de Cálculo I" à disciplina "Álgebra Linear" sem permissão
+      Então a alteração é recusada por falta de permissão
+      E o material "Resumo de Cálculo I" aparece na disciplina "Cálculo I"
+      E o material "Resumo de Cálculo I" fica ausente na disciplina "Álgebra Linear"
