@@ -3,7 +3,10 @@
 use axum::{
     Json,
     body::{Bytes, to_bytes},
-    extract::{FromRequest, Multipart, Path, Query, Request, State, multipart::Field},
+    extract::{
+        FromRequest, Multipart, Path, Query, Request, State, multipart::Field,
+        rejection::JsonRejection,
+    },
     http::{
         HeaderMap, StatusCode,
         header::{CONTENT_DISPOSITION, CONTENT_TYPE, LOCATION},
@@ -27,7 +30,8 @@ use crate::{
 };
 
 use super::dto::{
-    CenterDto, DisciplineDto, LinkRequestDto, ListQuery, MaterialDto, MaterialPage, MetadataDto,
+    CenterDto, DisciplineDto, DisciplineUpdate, LinkRequestDto, ListQuery, MaterialDto,
+    MaterialPage, MetadataDto,
 };
 
 pub(super) const METADATA_LIMIT: usize = 96 * 1024;
@@ -93,6 +97,27 @@ pub(super) async fn get(
         services::details(&state.pg_database, actor(account), ca_id, id)
             .await?
             .into(),
+    ))
+}
+
+pub(super) async fn change_discipline(
+    State(state): State<AppState>,
+    account: AuthenticatedAccount,
+    path: Result<Path<(Uuid, Uuid)>, axum::extract::rejection::PathRejection>,
+    body: Result<Json<DisciplineUpdate>, JsonRejection>,
+) -> ApiResult<Json<MaterialDto>> {
+    let Path((ca_id, id)) = path.map_err(|_| ApiError::bad_request())?;
+    let Json(update) = body.map_err(|_| ApiError::bad_request())?;
+    Ok(Json(
+        services::change_discipline(
+            &state.pg_database,
+            actor(account),
+            ca_id,
+            id,
+            update.discipline_id,
+        )
+        .await?
+        .into(),
     ))
 }
 

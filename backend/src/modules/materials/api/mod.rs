@@ -28,7 +28,7 @@ pub fn router() -> Router<AppState> {
         )
         .route(
             "/academic-centers/{ca_id}/materials/{id}",
-            get(handlers::get),
+            get(handlers::get).patch(handlers::change_discipline),
         )
         .route(
             "/academic-centers/{ca_id}/materials/{id}/file",

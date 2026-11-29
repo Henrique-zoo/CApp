@@ -76,6 +76,10 @@ publicação. O Flutter usa o transporte de materiais em
 `mobile/lib/src/infrastructure/backend/materials/materials_api.dart`.
 As rotas são exercitadas em `backend/tests/integration/http/materials.rs`.
 
+A versão 5.3.0 acrescenta a alteração de disciplina no CA do material.
+A operação exige permissão de gerenciamento nesse CA. O reenvio da
+publicação original com a mesma chave preserva a disciplina atual.
+
 ## Versionamento
 
 A versão do contrato segue Semantic Versioning (`MAJOR.MINOR.PATCH`).

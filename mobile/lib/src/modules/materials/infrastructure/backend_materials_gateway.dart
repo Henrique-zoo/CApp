@@ -79,6 +79,18 @@ final class BackendMaterialsGateway implements MaterialsGateway {
   );
 
   @override
+  Future<PublishedMaterial> changeDiscipline(
+    String caId,
+    String id,
+    String disciplineId,
+  ) => _request(
+    () async => _material(
+      await _api.changeDiscipline(caId, id, disciplineId, _guard),
+      caId,
+    ),
+  );
+
+  @override
   Future<Uint8List> download(String caId, String id) => _request(() async {
     final pdf = await _api.download(caId, id, _guard);
     if (pdf.isEmpty || pdf.length > maxMaterialPdfBytes) {

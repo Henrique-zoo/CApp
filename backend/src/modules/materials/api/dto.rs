@@ -151,6 +151,12 @@ pub(super) struct ListQuery {
     pub(super) offset: u32,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct DisciplineUpdate {
+    pub(super) discipline_id: Uuid,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct MaterialPage {

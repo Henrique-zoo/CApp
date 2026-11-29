@@ -71,6 +71,27 @@ class _Fixture implements MaterialsGateway, MaterialDevice {
       .value;
 
   @override
+  Future<PublishedMaterial> changeDiscipline(
+    String caId,
+    String id,
+    String disciplineId,
+  ) async {
+    final item = await details(caId, id);
+    final updated = (
+      id: id,
+      title: item.title,
+      description: item.description,
+      disciplineId: disciplineId,
+      content: item.content,
+    );
+    final index = entries.indexWhere(
+      (entry) => entry.caId == caId && entry.value.id == id,
+    );
+    entries[index] = (caId: caId, value: updated);
+    return updated;
+  }
+
+  @override
   Future<Uint8List> download(String caId, String id) async {
     expect((await details(caId, id)).content, isA<MaterialPdf>());
     return pdf;

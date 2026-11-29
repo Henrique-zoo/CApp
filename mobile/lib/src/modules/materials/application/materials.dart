@@ -59,6 +59,11 @@ abstract interface class MaterialsGateway {
     int offset = 0,
   });
   Future<PublishedMaterial> details(String caId, String id);
+  Future<PublishedMaterial> changeDiscipline(
+    String caId,
+    String id,
+    String disciplineId,
+  );
   Future<Uint8List> download(String caId, String id);
   Future<PublishedMaterial> publishLink(
     String caId,

@@ -57,6 +57,17 @@ final class MaterialsApi {
     options: _options(guard),
   )).data!;
 
+  Future<Map<String, dynamic>> changeDiscipline(
+    String caId,
+    String id,
+    String disciplineId,
+    void Function() guard,
+  ) async => (await _dio.patch<Map<String, dynamic>>(
+    '${_collection(caId)}/${Uri.encodeComponent(id)}',
+    data: {'disciplineId': disciplineId},
+    options: _options(guard)..contentType = Headers.jsonContentType,
+  )).data!;
+
   Future<Uint8List> download(
     String caId,
     String id,

@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: CApp API
-  version: 5.2.0
+  version: 5.3.0
   description: |
     Contrato das rotas atualmente implementadas no backend CApp.
     Os caminhos são servidos sem prefixo /v1.
@@ -248,6 +248,45 @@ paths:
       responses:
         "200":
           description: Material disponível para consulta.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublishedMaterial"
+        "400":
+          $ref: "#/components/responses/MaterialInvalid"
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          $ref: "#/components/responses/MaterialAccessDenied"
+        "404":
+          $ref: "#/components/responses/PublishedMaterialNotFound"
+        "500":
+          $ref: "#/components/responses/AccountInternalError"
+        "503":
+          $ref: "#/components/responses/MaterialUnavailable"
+    patch:
+      operationId: changePublishedMaterialDiscipline
+      tags: [Materiais]
+      summary: Alterar a disciplina de um material publicado no CA
+      description: Exige a permissão Gerenciar materiais no CA da rota e uma disciplina do mesmo catálogo.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [disciplineId]
+              properties:
+                disciplineId:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: Material publicado com a disciplina atualizada.
           content:
             application/json:
               schema:
