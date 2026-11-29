@@ -1,6 +1,8 @@
 //! Interoperabilidade com os vetores públicos e recusas adversariais do codec.
 
 use super::*;
+use getrandom::SysRng;
+use rsa::Pss;
 
 fn corpus() -> &'static Value {
     static CORPUS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
@@ -69,8 +71,8 @@ fn resigned_ballot(mut payload: Value) -> (Value, BallotContext) {
     let signature = signer
         .key
         .sign_with_rng(
-            &mut OsRng,
-            Pss::new_blinded_with_salt::<Sha256>(32),
+            &mut SysRng,
+            Pss::<rsa::sha2::Sha256>::new_with_salt(32),
             &Sha256::digest(message),
         )
         .unwrap();
@@ -154,18 +156,17 @@ fn rsa_profile_rejects_noncanonical_spki_base64_and_wrong_parameters() {
     der.push(0);
     assert!(validate_public_key(&URL_SAFE_NO_PAD.encode(der)).is_err());
     let (key, _) = decode_public_key(&public).unwrap();
-    let wrong_exponent = RsaPublicKey::new(key.n().clone(), BigUint::from(3_u8)).unwrap();
+    let wrong_exponent = PublicKey::new(key.n().as_ref().clone(), BoxedUint::from(3_u8)).unwrap();
     assert!(
         validate_public_key(
             &URL_SAFE_NO_PAD.encode(wrong_exponent.to_public_key_der().unwrap().as_bytes())
         )
         .is_err()
     );
-    let small = RsaPublicKey::new(
-        (BigUint::from(1_u8) << 1023) + BigUint::from(1_u8),
-        BigUint::from(65537_u32),
-    )
-    .unwrap();
+    let one = BoxedUint::one_with_precision(1024);
+    let modulus = (&one << 1023) + one;
+    let small =
+        PublicKey::new_with_size_limits(modulus, BoxedUint::from(65_537_u32), 1024..=4096).unwrap();
     assert!(
         validate_public_key(&URL_SAFE_NO_PAD.encode(small.to_public_key_der().unwrap().as_bytes()))
             .is_err()
@@ -184,8 +185,8 @@ fn signatures_require_domain_prefix_and_exact_salt_length() {
         let sig = signer
             .key
             .sign_with_rng(
-                &mut OsRng,
-                Pss::new_blinded_with_salt::<Sha256>(salt),
+                &mut SysRng,
+                Pss::<rsa::sha2::Sha256>::new_with_salt(salt),
                 &Sha256::digest(input),
             )
             .unwrap();

@@ -3,7 +3,6 @@
 //! Não decodifica HTTP ou JSON, não verifica elegibilidade e não persiste.
 //! A única entrada é uma entidade `SignedBallot` criada na fronteira da API.
 
-use rsa::Pss;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
@@ -37,12 +36,8 @@ impl BallotVerifier for RsaPssBallotVerifier {
 
         let message = signing_message(&ballot)?;
         let digest: [u8; 32] = Sha256::digest(&message).into();
-        key.verify(
-            Pss::new_with_salt::<Sha256>(32),
-            &digest,
-            ballot.signature(),
-        )
-        .map_err(|_| invalid())?;
+        key.pss_verify_prehash::<rsa::sha2::Sha256>(&digest, ballot.signature())
+            .map_err(|_| invalid())?;
 
         Ok(VerifiedBallot::from_verified_parts(ballot, digest))
     }
@@ -88,8 +83,8 @@ mod tests {
         },
         infrastructure::cryptography::ballot_codec::{ballot_payload, signing_message},
     };
-    use rand::rngs::OsRng;
-    use rsa::{RsaPrivateKey, RsaPublicKey, pkcs8::EncodePublicKey};
+    use getrandom::SysRng;
+    use rsa::{PrivateKey, PublicKey, pkcs8::EncodePublicKey};
     use uuid::Uuid;
 
     fn ids() -> (ElectionId, AccountId) {
@@ -99,9 +94,9 @@ mod tests {
         )
     }
 
-    fn ballot_for(key: &RsaPrivateKey, signature: Vec<u8>, choice: Uuid) -> SignedBallot {
+    fn ballot_for(key: &PrivateKey, signature: Vec<u8>, choice: Uuid) -> SignedBallot {
         let (election, account) = ids();
-        let der = RsaPublicKey::from(key).to_public_key_der().unwrap();
+        let der = PublicKey::from(key).to_public_key_der().unwrap();
         SignedBallot::new(
             election,
             account,
@@ -113,16 +108,16 @@ mod tests {
 
     #[test]
     fn signature_does_not_change_ballot_hash() {
-        let mut rng = OsRng;
-        let private = RsaPrivateKey::new(&mut rng, 2048).unwrap();
+        let mut rng = SysRng;
+        let private = PrivateKey::new(&mut rng, 2048).unwrap();
         let choice = Uuid::from_u128(3);
         let template = ballot_for(&private, vec![], choice);
         let message = signing_message(&template).unwrap();
         let digest = Sha256::digest(&message);
 
-        let sign = |rng: &mut OsRng| {
+        let sign = |rng: &mut SysRng| {
             private
-                .sign_with_rng(rng, Pss::new_blinded_with_salt::<Sha256>(32), &digest)
+                .pss_sign_prehash_with_rng::<rsa::sha2::Sha256, _>(rng, &digest)
                 .unwrap()
         };
         let signature_a = sign(&mut rng);
@@ -152,10 +147,10 @@ mod tests {
             entities::ballot::{BallotCiphertexts, Ciphertext},
         };
         use crypto_bigint::U2048;
-        let mut rng = OsRng;
-        let private = RsaPrivateKey::new(&mut rng, 2048).unwrap();
+        let mut rng = SysRng;
+        let private = PrivateKey::new(&mut rng, 2048).unwrap();
         let (election, account) = ids();
-        let key = RsaPublicKey::from(&private).to_public_key_der().unwrap();
+        let key = PublicKey::from(&private).to_public_key_der().unwrap();
         let ciphertexts = BallotCiphertexts::try_new(vec![
             Ciphertext::new(
                 Uuid::from_u128(3),
@@ -208,7 +203,7 @@ mod tests {
         // A verificação real da assinatura confidencial usa esse mesmo codec.
         let digest = Sha256::digest(&message);
         let signature = private
-            .sign_with_rng(&mut rng, Pss::new_blinded_with_salt::<Sha256>(32), &digest)
+            .pss_sign_prehash_with_rng::<rsa::sha2::Sha256, _>(&mut rng, &digest)
             .unwrap();
         let signed = SignedBallot::new(
             election,
@@ -222,8 +217,8 @@ mod tests {
 
     #[test]
     fn cryptographic_payload_has_no_redundant_transport_fields() {
-        let mut rng = OsRng;
-        let private = RsaPrivateKey::new(&mut rng, 2048).unwrap();
+        let mut rng = SysRng;
+        let private = PrivateKey::new(&mut rng, 2048).unwrap();
         let ballot = ballot_for(&private, vec![], Uuid::from_u128(3));
         let payload = ballot_payload(&ballot);
         assert!(payload.get("kind").is_none());
