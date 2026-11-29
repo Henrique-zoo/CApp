@@ -6,6 +6,7 @@ on:
       - "compose.yaml"
       - ".env.example"
       - "deploy/https/**"
+      - "deploy/postgres/Dockerfile"
       - "backend/Dockerfile"
       - "backend/.dockerignore"
       - "backend/Cargo.*"

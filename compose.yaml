@@ -2,7 +2,7 @@ name: capp
 
 services:
   postgres:
-    image: postgres:17-alpine
+    build: ./deploy/postgres
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-capp}
       POSTGRES_USER: ${POSTGRES_USER:-capp}
