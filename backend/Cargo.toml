@@ -45,10 +45,10 @@ utoipa = { version = "5", features = ["axum_extras", "chrono", "uuid"] }
 crypto-bigint = "0.7.11"
 getrandom = "0.4"
 base64 = "0.22"
-rsa = "0.9.10"
+num-bigint-dig = "0.8"
+rsa = "0.10"
 sha2 = "0.10"
 serde_jcs = "0.4"
-rand = "0.8"
 
 [dev-dependencies]
 tokio-test = "0.4"

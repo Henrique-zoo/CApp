@@ -1,6 +1,6 @@
 //! Codificações canônicas compartilhadas pelos codecs de artefatos.
 
-use rsa::BigUint;
+use num_bigint_dig::BigUint;
 
 pub(super) fn decimal(value: &crypto_bigint::U2048) -> String {
     BigUint::from_bytes_be(value.to_be_bytes().as_slice()).to_str_radix(10)
