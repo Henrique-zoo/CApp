@@ -306,7 +306,7 @@ async fn materials_authorize_publish_and_read_by_ca() {
 }
 
 #[tokio::test]
-async fn materials_upload_and_download_pdf_at_exact_limit() {
+async fn materials_serve_only_published_pdf_at_exact_limit() {
     let db = TestDatabase::new().await;
     let data = fixtures::Fixture::new(
         &db.pool,
@@ -370,5 +370,28 @@ async fn materials_upload_and_download_pdf_at_exact_limit() {
         .await
         .unwrap();
     assert_eq!(count, 1);
+
+    let archived = sqlx::query("UPDATE study_material SET status = 'archived' WHERE id = $1")
+        .bind(Uuid::parse_str(id).unwrap())
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(archived.rows_affected(), 1);
+
+    let request = api
+        .request("GET", &path, data.students[0])
+        .body(Body::empty())
+        .unwrap();
+    let list = api.json(request, StatusCode::OK).await;
+    assert_eq!(list["items"], json!([]));
+
+    for path in [format!("{path}/{id}"), format!("{path}/{id}/file")] {
+        let request = api
+            .request("GET", &path, data.students[0])
+            .body(Body::empty())
+            .unwrap();
+        let error = api.json(request, StatusCode::NOT_FOUND).await;
+        assert_eq!(error["error"]["code"], "material_not_found");
+    }
     db.close().await;
 }
