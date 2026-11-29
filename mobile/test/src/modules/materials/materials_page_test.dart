@@ -1,9 +1,13 @@
 import 'dart:typed_data';
 
+import 'package:capp/src/app/app.dart';
+import 'package:capp/src/modules/identity/identity.dart';
 import 'package:capp/src/modules/materials/materials.dart';
 import 'package:capp/src/modules/materials/materials_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../../support/identity_fakes.dart';
 
 const _computing = (
   id: 'computation',
@@ -30,6 +34,7 @@ class _Fixture implements MaterialsGateway, MaterialDevice {
   final List<Uri> opened = [];
   final List<PdfSelection> saved = [];
   bool failPdf = false;
+  Uint8List? downloadedPdf;
 
   void addLink(
     MaterialCenter center,
@@ -94,7 +99,7 @@ class _Fixture implements MaterialsGateway, MaterialDevice {
   @override
   Future<Uint8List> download(String caId, String id) async {
     expect((await details(caId, id)).content, isA<MaterialPdf>());
-    return pdf;
+    return downloadedPdf ?? pdf;
   }
 
   @override
@@ -186,6 +191,48 @@ Future<void> _form(WidgetTester tester, String title) async {
 }
 
 void main() {
+  testWidgets('preserva o CA entre abas da mesma sessão', (tester) async {
+    final identity = IdentityHarness(uid: 'user-a');
+    for (final uid in ['user-a', 'user-b']) {
+      identity.store.results[uid] = SessionCacheFound(
+        testVerification(student: true),
+      );
+    }
+    final readiness = BackendReadinessController(checkReadiness: () async {});
+    final data = _Fixture()..addLink(_math, _algebra, 'Apostila de Álgebra');
+    try {
+      identity.controller.start();
+      await tester.pumpWidget(
+        CApp(
+          sessionController: identity.controller,
+          backendReadinessController: readiness,
+          materialsBuilder: (_) => MaterialsPage(gateway: data, device: data),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.school_outlined));
+      await tester.pumpAndSettle();
+      await _tap(tester, _computing.name);
+      await _tap(tester, _math.name);
+      await tester.tap(find.byIcon(Icons.home_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.school_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('Apostila de Álgebra'), findsOneWidget);
+
+      identity.auth.setUserId('user-b');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.school_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text(_computing.name), findsOneWidget);
+      expect(find.text('Apostila de Álgebra'), findsNothing);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(identity.dispose);
+      readiness.dispose();
+    }
+  });
+
   testWidgets(
     'filtra por disciplina e isola a seleção e as capacidades de cada CA',
     (tester) async {
@@ -265,6 +312,12 @@ void main() {
 
       await _tap(tester, 'Materiais');
       await _tap(tester, 'Resumo');
+      data.downloadedPdf = Uint8List.fromList([1, 2, 3]);
+      await _tap(tester, 'Salvar PDF');
+      expect(find.text('O PDF recebido está incompleto.'), findsOneWidget);
+      expect(data.saved, isEmpty);
+
+      data.downloadedPdf = null;
       await _tap(tester, 'Salvar PDF');
       expect(data.saved.single.name, 'resumo.pdf');
       expect(data.saved.single.bytes, data.pdf);
