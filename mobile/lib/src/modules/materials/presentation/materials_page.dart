@@ -332,9 +332,12 @@ class _CenterMaterialsState extends State<_CenterMaterials> {
                     : Icons.picture_as_pdf_outlined,
               ),
               title: Text(item.title),
-              subtitle: Text(
-                '${_disciplineName(disciplines, item.disciplineId)} · '
-                '${item.content is MaterialLink ? 'Link externo' : 'PDF'}',
+              subtitle: Wrap(
+                spacing: 8,
+                children: [
+                  Text(_disciplineName(disciplines, item.disciplineId)),
+                  Text(item.content is MaterialLink ? 'Link externo' : 'PDF'),
+                ],
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => setState(() => _detailId = item.id),
