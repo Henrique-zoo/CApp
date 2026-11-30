@@ -26,6 +26,8 @@
 /// limpa cache ou implementa repetição automática de requisições.
 library;
 
+import 'faq/faq_api.dart';
+
 import 'package:dio/dio.dart';
 
 import 'auth/firebase_bearer_interceptor.dart';

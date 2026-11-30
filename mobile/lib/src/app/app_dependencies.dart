@@ -40,6 +40,9 @@
 /// I/O local já iniciado pode concluir sem publicar estado depois do descarte.
 library;
 
+import '../modules/faq/faq.dart';
+import '../modules/faq/infrastructure/backend_faq_gateway.dart';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';

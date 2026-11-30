@@ -74,11 +74,7 @@ void main() {
     ),
     ('academic_center_inactive', 422, DemandFailureKind.academicCenterInactive),
     ('demand_not_found', 404, DemandFailureKind.demandNotFound),
-    (
-      'course_not_represented_by_ca',
-      422,
-      DemandFailureKind.validationRejected,
-    ),
+    ('course_not_represented_by_ca', 422, DemandFailureKind.validationRejected),
     ('opinion_required', 422, DemandFailureKind.validationRejected),
     ('unauthorized', 401, DemandFailureKind.unauthorized),
     ('service_unavailable', 503, DemandFailureKind.serviceUnavailable),

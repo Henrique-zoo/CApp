@@ -47,7 +47,13 @@ Iterable<File> _sources(String root) => Directory(root)
 /// Registra os limites fiscalizáveis pelas diretivas das bibliotecas.
 void main() {
   test('aplicação não depende de outras camadas ou módulos', () {
-    for (final module in ['identity', 'elections', 'materials', 'demands', 'faq']) {
+    for (final module in [
+      'identity',
+      'elections',
+      'materials',
+      'demands',
+      'faq',
+    ]) {
       final path = 'lib/src/modules/$module/application';
       final root = Directory(path).absolute.uri.toString();
       for (final source in _sources(path)) {

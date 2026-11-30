@@ -407,11 +407,7 @@ class _EmptyDemandsState extends StatelessWidget {
     if (controller.selectedStatus != null) {
       return Column(
         children: [
-          Icon(
-            Icons.filter_list_off,
-            size: 44,
-            color: colors.onSurfaceVariant,
-          ),
+          Icon(Icons.filter_list_off, size: 44, color: colors.onSurfaceVariant),
           const SizedBox(height: 12),
           Text(
             'Nenhuma demanda com status "${controller.selectedStatus!.label}".',

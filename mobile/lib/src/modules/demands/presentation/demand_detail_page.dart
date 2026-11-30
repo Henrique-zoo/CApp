@@ -116,9 +116,8 @@ class _DemandDetailPageState extends State<DemandDetailPage> {
       );
       if (!mounted) return;
       _commentController.clear();
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Comentário publicado.')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Comentário publicado.')));
     } on FormatException catch (error) {
       if (mounted) setState(() => _commentSubmitError = error.message);
     } on DemandException catch (error) {

@@ -62,11 +62,12 @@ class _AppRootState extends State<AppRoot> {
     return trimmed.isEmpty ? null : trimmed;
   }
 
-  FaqController _buildFaqController() => widget.dependencies.createFaqController(
-    academicCenterId: _resolvedAcademicCenterId(),
-    academicCenterName: _resolvedAcademicCenterName(),
-    canManage: widget.canManageFaq || widget.isCaManager,
-  );
+  FaqController _buildFaqController() =>
+      widget.dependencies.createFaqController(
+        academicCenterId: _resolvedAcademicCenterId(),
+        academicCenterName: _resolvedAcademicCenterName(),
+        canManage: widget.canManageFaq || widget.isCaManager,
+      );
 
   @override
   void initState() {

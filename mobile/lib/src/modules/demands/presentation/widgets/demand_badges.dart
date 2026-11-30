@@ -63,10 +63,8 @@ class DemandStatusBadge extends StatelessWidget {
             const SizedBox(width: 5),
             Text(
               status.label,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: foreground,
-                fontWeight: FontWeight.w600,
-              ),
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: foreground, fontWeight: FontWeight.w600),
             ),
           ],
         ),
@@ -108,10 +106,8 @@ class DemandForumBadge extends StatelessWidget {
           const SizedBox(width: 5),
           Text(
             forum.shortLabel,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: foreground,
-              fontWeight: FontWeight.w600,
-            ),
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: foreground, fontWeight: FontWeight.w600),
           ),
         ],
       ),

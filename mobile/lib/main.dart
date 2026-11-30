@@ -79,6 +79,7 @@ Future<void> main() async {
       academicCenterId: const String.fromEnvironment('ACADEMIC_CENTER_ID'),
       academicCenterName: const String.fromEnvironment('ACADEMIC_CENTER_NAME'),
       isCaManager: const bool.fromEnvironment('IS_CA_MANAGER'),
+      canManageFaq: const bool.fromEnvironment('FAQ_CAN_MANAGE'),
     ),
   );
 }

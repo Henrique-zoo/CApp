@@ -7,10 +7,7 @@ import 'demand_forum.dart';
 enum DemandStatus {
   open('open', 'Aberta'),
   inAnalysis('in_analysis', 'Em análise'),
-  forwardedToCoordination(
-    'forwarded_to_coordination',
-    'Enviada à coordenação',
-  ),
+  forwardedToCoordination('forwarded_to_coordination', 'Enviada à coordenação'),
   inExecution('in_execution', 'Em execução'),
   resolved('resolved', 'Resolvida'),
   completed('completed', 'Concluída'),
@@ -38,18 +35,18 @@ enum DemandStatus {
   /// O status `forwardedToCoordination` é exclusivo do fórum institucional.
   static List<DemandStatus> filterOptionsFor(DemandForum forum) =>
       switch (forum) {
-    DemandForum.institutional => const [
-      DemandStatus.open,
-      DemandStatus.inAnalysis,
-      DemandStatus.forwardedToCoordination,
-      DemandStatus.completed,
-    ],
-    DemandForum.physicalSpace => const [
-      DemandStatus.open,
-      DemandStatus.inAnalysis,
-      DemandStatus.completed,
-    ],
-  };
+        DemandForum.institutional => const [
+          DemandStatus.open,
+          DemandStatus.inAnalysis,
+          DemandStatus.forwardedToCoordination,
+          DemandStatus.completed,
+        ],
+        DemandForum.physicalSpace => const [
+          DemandStatus.open,
+          DemandStatus.inAnalysis,
+          DemandStatus.completed,
+        ],
+      };
 
   /// Próximos status válidos pela regra de transição do fórum atual.
   static List<DemandStatus> allowedTransitions({
@@ -87,18 +84,16 @@ enum DemandStatus {
       DemandStatus.inAnalysis,
       DemandStatus.forwardedToCoordination,
     ],
-    (DemandForum.physicalSpace, _) =>
-      const [
-        DemandStatus.open,
-        DemandStatus.inAnalysis,
-        DemandStatus.completed,
-      ].where((s) => s != from).toList(),
-    (DemandForum.institutional, _) =>
-      const [
-        DemandStatus.open,
-        DemandStatus.inAnalysis,
-        DemandStatus.forwardedToCoordination,
-        DemandStatus.completed,
-      ].where((s) => s != from).toList(),
+    (DemandForum.physicalSpace, _) => const [
+      DemandStatus.open,
+      DemandStatus.inAnalysis,
+      DemandStatus.completed,
+    ].where((s) => s != from).toList(),
+    (DemandForum.institutional, _) => const [
+      DemandStatus.open,
+      DemandStatus.inAnalysis,
+      DemandStatus.forwardedToCoordination,
+      DemandStatus.completed,
+    ].where((s) => s != from).toList(),
   };
 }
