@@ -33,7 +33,6 @@ Future<Map<String, dynamic>> verifyElectionEnvelope(
   throw FormatException('Assinatura ou contexto inválido: $kind');
 }
 
-
 /// Verifica o envelope da cédula pelo formato assinado v1, independente de DTO.
 Future<Map<String, dynamic>> verifyBallotEnvelope(
   Object? envelope,
@@ -41,15 +40,21 @@ Future<Map<String, dynamic>> verifyBallotEnvelope(
   UuidValue election,
   String accountId,
 ) async {
-  if (envelope is Map<String, dynamic> && envelope.length == 2 &&
+  if (envelope is Map<String, dynamic> &&
+      envelope.length == 2 &&
       envelope.keys.toSet().containsAll({'payload', 'signature'})) {
     final payload = envelope['payload'];
     final signature = envelope['signature'];
-    if (payload is Map<String, dynamic> && signature is String &&
+    if (payload is Map<String, dynamic> &&
+        signature is String &&
         payload['electionId'] == election.uuid &&
         payload['accountId'] == accountId &&
         payload['publicKey'] == key &&
-        await DeviceVoterKeys().verify(key, ballotSigningBytes(payload), signature)) {
+        await DeviceVoterKeys().verify(
+          key,
+          ballotSigningBytes(payload),
+          signature,
+        )) {
       return payload;
     }
   }

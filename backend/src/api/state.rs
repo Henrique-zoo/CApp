@@ -14,6 +14,14 @@ use crate::{
         identity::infrastructure::{
             firebase::FirebaseTokenVerifier, microsoft::MicrosoftGraphClient,
         },
+        materials::application::ports::MaterialStorage,
+        news::{
+            application::{
+                ports::{NewsAuthorizationPort, NewsRepositoryPort},
+                services::NewsApplicationService,
+            },
+            infrastructure::{PgNewsRepository, authorization::AcademicCenterNewsAuthorization},
+        },
     },
 };
 
@@ -59,6 +67,7 @@ impl Clients {
 /// As identidades autenticadas pertencem às requisições, não a este estado.
 #[derive(Clone)]
 pub struct AppState {
+    shutting_down: Arc<std::sync::atomic::AtomicBool>,
     /// Adaptador PostgreSQL compartilhado pelos repositórios de identidade e eleições.
     ///
     /// Serviços recebem referências às traits implementadas por esse adaptador.
@@ -67,9 +76,18 @@ pub struct AppState {
 
     /// Clientes externos compartilhados, sem credenciais de usuários armazenadas.
     pub clients: Clients,
+    /// Serviço de autorização por mandato e Centro Acadêmico.
+    pub authorization: Arc<dyn crate::modules::ca::application::ports::AuthorizationServicePort>,
+    /// Armazenamento do ciclo editorial das notícias.
+    pub news_repository: Arc<dyn NewsRepositoryPort>,
+    /// Autorizador das operações editoriais.
+    pub news_authorization: Arc<dyn NewsAuthorizationPort>,
 
     /// Assinador fornecido pela instalação para as operações eleitorais que usam a chave do servidor.
     pub(crate) election_signer: Option<Arc<ServerSigner>>,
+
+    /// Armazenamento privado configurado para os PDFs de materiais.
+    pub(crate) material_storage: Option<Arc<dyn MaterialStorage>>,
 }
 
 impl AppState {
@@ -123,16 +141,56 @@ impl AppState {
     /// # }
     /// ```
     pub fn new(pg_database: PgDatabase, clients: Clients) -> Self {
+        let news_repository = Arc::new(PgNewsRepository::new(pg_database.pool.clone()));
+        let authorization: Arc<dyn crate::modules::ca::application::ports::AuthorizationServicePort> =
+            Arc::new(crate::modules::ca::application::services::authorization_service::AuthorizationService::with_in_memory());
+        let news_authorization = Arc::new(AcademicCenterNewsAuthorization {
+            db: pg_database.clone(),
+            roles: authorization.clone(),
+        });
         Self {
             pg_database,
+            shutting_down: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             clients,
+            authorization,
+            news_repository,
+            news_authorization,
             election_signer: None,
+            material_storage: None,
         }
     }
 
     /// Habilita as operações eleitorais que usam a chave de assinatura do servidor.
     pub fn with_election_signer(mut self, signer: Arc<ServerSigner>) -> Self {
         self.election_signer = Some(signer);
+        self
+    }
+
+    /// Compõe o serviço editorial com os adaptadores compartilhados.
+    pub fn news_service(
+        &self,
+    ) -> NewsApplicationService<dyn NewsRepositoryPort, dyn NewsAuthorizationPort> {
+        NewsApplicationService::new(
+            Arc::clone(&self.news_repository),
+            Arc::clone(&self.news_authorization),
+        )
+    }
+
+    /// Indica se o backend está drenando as requisições.
+    pub fn is_shutting_down(&self) -> bool {
+        self.shutting_down
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Marca o início do encerramento gracioso.
+    pub fn mark_shutting_down(&self) {
+        self.shutting_down
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Habilita publicação e recuperação de PDFs.
+    pub fn with_material_storage(mut self, storage: Arc<dyn MaterialStorage>) -> Self {
+        self.material_storage = Some(storage);
         self
     }
 }
