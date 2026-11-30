@@ -10,7 +10,9 @@ pub mod entities;
 pub mod events;
 pub mod rules;
 
-pub use entities::{NewsArticle, NewsStatus};
+pub use entities::{
+    NewsArticle, NewsReview, NewsShare, NewsShareStatus, NewsStatus, PublicationReviewDecision,
+};
 pub use events::{
     NewsArticleArchivedEvent, NewsArticlePublishedEvent, NewsArticleSubmittedForReviewEvent,
 };

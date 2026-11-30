@@ -166,11 +166,8 @@ where
                 operation: "edit",
             });
         }
+        // O domínio devolve uma notícia publicada para nova homologação.
         article.update_content(title, body)?;
-        if article.status.is_published() {
-            article.status = crate::modules::news::domain::NewsStatus::PendingReview;
-            article.published_at = None;
-        }
         self.repository.update(&article).await?;
         Ok(article)
     }
