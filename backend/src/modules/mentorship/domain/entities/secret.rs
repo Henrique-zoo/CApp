@@ -94,6 +94,7 @@ impl MatchingSecret {
     ///
     /// Retorna [`InvalidSecret`] se o participante estiver inativo, as chaves
     /// textuais forem vazias ou a versão já existir para o mesmo campo.
+    #[allow(clippy::too_many_arguments)]
     pub fn record(
         id: Uuid,
         participant: &MentorshipParticipant,
@@ -112,9 +113,7 @@ impl MatchingSecret {
         let encryption_key_ref = normalize_non_empty(&encryption_key_ref)?;
 
         if existing.iter().any(|s| {
-            s.participant_id == participant.id()
-                && s.field_key == field_key
-                && s.version == version
+            s.participant_id == participant.id() && s.field_key == field_key && s.version == version
         }) {
             return Err(InvalidSecret);
         }
@@ -161,12 +160,8 @@ fn normalize_non_empty(value: &str) -> Result<String, InvalidSecret> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::mentorship::domain::entities::program::{
-        MentorshipProgram, ProgramConfig,
-    };
-    use crate::modules::mentorship::domain::{
-        MatchingStrategy, MentorshipParticipantRole,
-    };
+    use crate::modules::mentorship::domain::entities::program::{MentorshipProgram, ProgramConfig};
+    use crate::modules::mentorship::domain::{MatchingStrategy, MentorshipParticipantRole};
     use chrono::TimeZone;
 
     fn at(year: i32, month: u32, day: u32) -> DateTime<Utc> {
@@ -259,7 +254,7 @@ mod tests {
             vec![9],
             "vault/keys/matching-2".into(),
             at(2026, 4, 3),
-            &[first.clone()],
+            std::slice::from_ref(&first),
         );
         assert_eq!(duplicate.err(), Some(InvalidSecret));
 
@@ -271,13 +266,17 @@ mod tests {
             vec![4, 5],
             "vault/keys/matching-1".into(),
             at(2026, 4, 3),
-            &[first.clone()],
+            std::slice::from_ref(&first),
         )
         .unwrap();
         assert_eq!(next_version.version(), 2);
 
-        for (field_key, key_ref) in [("", "vault/k"), (" ", "vault/k"), ("hometown", ""), ("hometown", " ")]
-        {
+        for (field_key, key_ref) in [
+            ("", "vault/k"),
+            (" ", "vault/k"),
+            ("hometown", ""),
+            ("hometown", " "),
+        ] {
             let result = MatchingSecret::record(
                 Uuid::new_v4(),
                 &participant,

@@ -235,10 +235,11 @@ impl MentorshipProgram {
     }
 }
 
+/// Configuração normalizada: nome aparado, padrinhos por calouro, início e término.
+type NormalizedConfig = (String, i32, DateTime<Utc>, Option<DateTime<Utc>>);
+
 /// Valida e normaliza a configuração compartilhada por criação e reconfiguração.
-fn validate_config(
-    config: &ProgramConfig,
-) -> Result<(String, i32, DateTime<Utc>, Option<DateTime<Utc>>), InvalidProgram> {
+fn validate_config(config: &ProgramConfig) -> Result<NormalizedConfig, InvalidProgram> {
     let name = config.name.trim();
     if name.is_empty() || config.mentors_per_mentee < 1 {
         return Err(InvalidProgram);

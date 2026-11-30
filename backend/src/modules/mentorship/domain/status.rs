@@ -1,10 +1,14 @@
 //! Estados, papéis e estratégias persistidos pelo apadrinhamento.
+//!
+//! Cada tipo aponta para um enum PostgreSQL criado pela migration
+//! `20261129120000_create_mentorship_tables.sql`, com rótulos idênticos.
 
 /// Ciclo de vida do programa: rascunho, aberto ou encerrado.
 ///
-/// Mapeado ao enum PostgreSQL previsto `mentorship_program_status`, com rótulos
-/// `draft`, `open` e `closed`. O derive não cria o tipo no banco; isso fica para
-/// a migration futura. A vigência das datas continua sendo conferida à parte.
+/// Mapeado ao enum PostgreSQL `mentorship_program_status`, com rótulos
+/// `draft`, `open` e `closed`. O derive não cria o tipo no banco: ele é criado pela
+/// migration `20261129120000_create_mentorship_tables.sql`. A vigência das datas
+/// continua sendo conferida à parte.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "mentorship_program_status", rename_all = "lowercase")]
 pub enum MentorshipProgramStatus {
@@ -19,9 +23,9 @@ pub enum MentorshipProgramStatus {
 
 /// Método ativo de formação de sugestões ou pares.
 ///
-/// Mapeado ao enum PostgreSQL previsto `matching_strategy`, com rótulos `manual`,
+/// Mapeado ao enum PostgreSQL `matching_strategy`, com rótulos `manual`,
 /// `criteria`, `secrets` e `neural`. O dicionário nomeia esses quatro métodos e
-/// não publica outra lista de códigos. A execução futura pode gravar a mesma
+/// não publica outra lista de códigos. A execução pode gravar a mesma
 /// estratégia no momento em que for solicitada.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "matching_strategy", rename_all = "lowercase")]
@@ -38,7 +42,7 @@ pub enum MatchingStrategy {
 
 /// Papel do participante no programa: veterano/padrinho ou calouro/afilhado.
 ///
-/// Mapeado ao enum PostgreSQL previsto `mentorship_participant_role`, com
+/// Mapeado ao enum PostgreSQL `mentorship_participant_role`, com
 /// rótulos `veterano` e `calouro`. Texto vazio, ausente ou diferente desses
 /// dois não produz papel — ver [`MentorshipParticipantRole::parse`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
@@ -84,7 +88,7 @@ impl MentorshipParticipantRole {
 
 /// Situação da inscrição no programa: habilitada ou apenas histórica.
 ///
-/// Mapeado ao enum PostgreSQL previsto `mentorship_participant_status`, com
+/// Mapeado ao enum PostgreSQL `mentorship_participant_status`, com
 /// rótulos `active` e `inactive`. `inactive` não desativa a conta do usuário
 /// nem afeta inscrição em outro programa.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, sqlx::Type)]
@@ -99,7 +103,7 @@ pub enum MentorshipParticipantStatus {
 
 /// Ciclo de vida de uma execução de matching.
 ///
-/// Mapeado ao enum PostgreSQL previsto `matching_run_status`, com rótulos
+/// Mapeado ao enum PostgreSQL `matching_run_status`, com rótulos
 /// `pending`, `running`, `completed` e `failed`. A execução nasce `pending`,
 /// passa a `running` e termina em `completed` ou `failed`. `completed` pode
 /// produzir zero sugestões.
@@ -119,7 +123,7 @@ pub enum MatchingRunStatus {
 
 /// Decisão sobre uma sugestão de par produzida por uma execução.
 ///
-/// Mapeado ao enum PostgreSQL previsto `matching_suggestion_status`, com
+/// Mapeado ao enum PostgreSQL `matching_suggestion_status`, com
 /// rótulos `pending`, `accepted`, `rejected` e `expired`. A sugestão nasce
 /// `pending`. Recusar ou expirar não cria vínculo; aceitar só ocorre junto com
 /// a criação do vínculo correspondente.
@@ -139,7 +143,7 @@ pub enum MatchingSuggestionStatus {
 
 /// Situação do vínculo entre padrinho e afilhado.
 ///
-/// Mapeado ao enum PostgreSQL previsto `mentorship_match_status`, com rótulos
+/// Mapeado ao enum PostgreSQL `mentorship_match_status`, com rótulos
 /// `active` e `ended`. Diferente da situação da sugestão que originou o
 /// vínculo; atribuição manual pode não ter sugestão.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, sqlx::Type)]

@@ -4,15 +4,13 @@
 //! padrinhos por calouro e papéis compatíveis. Encerrar preenche `ends_at`,
 //! preserva o par e libera a capacidade do afilhado. A checagem usa as
 //! inscrições, sugestões e vínculos vigentes recebidos pelo método; disputa
-//! concorrente fica para a migration.
+//! concorrente é imposta pelo banco (trigger da migration de apadrinhamento).
 
 use crate::modules::mentorship::domain::entities::participant::MentorshipParticipant;
 use crate::modules::mentorship::domain::entities::program::MentorshipProgram;
 use crate::modules::mentorship::domain::entities::run::MatchingRun;
 use crate::modules::mentorship::domain::entities::suggestion::MatchingSuggestion;
-use crate::modules::mentorship::domain::{
-    MentorshipMatchStatus, MentorshipParticipantRole,
-};
+use crate::modules::mentorship::domain::{MentorshipMatchStatus, MentorshipParticipantRole};
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
@@ -152,6 +150,7 @@ impl MentorshipMatch {
     /// Retorna [`InvalidMatch`] se a sugestão não puder ser aceita, se o
     /// programa/participantes forem inelegíveis, se o par já estiver vigente
     /// ou se o limite de padrinhos for excedido.
+    #[allow(clippy::too_many_arguments)]
     pub fn accept_suggestion(
         id: Uuid,
         program: &MentorshipProgram,
@@ -233,9 +232,10 @@ fn validate_new_match(
         return Err(InvalidMatch);
     }
 
-    if active_matches.iter().any(|m| {
-        m.is_active() && m.mentor_id == mentor.id() && m.mentee_id == mentee.id()
-    }) {
+    if active_matches
+        .iter()
+        .any(|m| m.is_active() && m.mentor_id == mentor.id() && m.mentee_id == mentee.id())
+    {
         return Err(InvalidMatch);
     }
 
@@ -321,8 +321,7 @@ mod tests {
         mentor: &MentorshipParticipant,
         mentee: &MentorshipParticipant,
     ) -> MatchingSuggestion {
-        MatchingSuggestion::propose(Uuid::new_v4(), run, mentor, mentee, Some(0.8), 1, &[])
-            .unwrap()
+        MatchingSuggestion::propose(Uuid::new_v4(), run, mentor, mentee, Some(0.8), 1, &[]).unwrap()
     }
 
     #[test]
@@ -475,7 +474,7 @@ mod tests {
                 &mentee,
                 confirmed_by,
                 at(2026, 4, 2),
-                &[first.clone()],
+                std::slice::from_ref(&first),
             )
             .err(),
             Some(InvalidMatch)
@@ -488,7 +487,7 @@ mod tests {
             &mentee,
             confirmed_by,
             at(2026, 4, 2),
-            &[first.clone()],
+            std::slice::from_ref(&first),
         )
         .unwrap();
 
@@ -684,16 +683,9 @@ mod tests {
         )
         .unwrap();
 
-        let mut suggestion = MatchingSuggestion::propose(
-            Uuid::new_v4(),
-            &run,
-            &mentor_b,
-            &mentee,
-            None,
-            1,
-            &[],
-        )
-        .unwrap();
+        let mut suggestion =
+            MatchingSuggestion::propose(Uuid::new_v4(), &run, &mentor_b, &mentee, None, 1, &[])
+                .unwrap();
 
         assert_eq!(
             MentorshipMatch::accept_suggestion(
