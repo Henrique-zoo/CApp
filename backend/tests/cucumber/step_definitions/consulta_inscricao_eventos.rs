@@ -9,9 +9,6 @@
 //! e o roteador HTTP real do módulo de eventos (`backend::modules::events::api::router`),
 //! verificando persistência, códigos de status e contratos JSON de resposta.
 
-#[path = "../../fixtures/materials/auth.rs"]
-mod auth;
-
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -35,7 +32,7 @@ use sqlx::{FromRow, PgPool};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::support::{AppWorld, results::TestResponse};
+use crate::support::{AppWorld, materials::auth, results::TestResponse};
 
 /// Identificador determinístico da instituição UnB na fixture (`api_bdd.sql`).
 const DEFAULT_INSTITUTION_ID: Uuid = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0000);

@@ -1,7 +1,7 @@
 //! Estado e integração de armazenamento controlados por cenário de materiais.
 
 #[path = "../../fixtures/materials/auth.rs"]
-mod auth;
+pub(crate) mod auth;
 #[path = "../../fixtures/materials/mod.rs"]
 pub(crate) mod fixtures;
 
