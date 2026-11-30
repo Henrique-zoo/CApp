@@ -147,10 +147,10 @@ fn given_que_estou_autenticado_como_valor(_world: &mut AppWorld, _value_1: Strin
     pending_step("que estou autenticado como {string}");
 }
 
-/// Pendente: que estou autenticado no CApp.
+/// Inicializa o contexto autenticado do estudante no CApp para os cenários de consulta e inscrição em eventos.
 #[given(regex = r#"^que estou autenticado no CApp$"#)]
-fn given_que_estou_autenticado_no_capp(_world: &mut AppWorld) {
-    pending_step("que estou autenticado no CApp");
+async fn given_que_estou_autenticado_no_capp(world: &mut AppWorld) {
+    super::consulta_inscricao_eventos::given_authenticated_in_capp(world).await;
 }
 
 /// Pendente: o CA ativo é {string}.
@@ -159,10 +159,10 @@ fn given_o_ca_ativo_e_valor(_world: &mut AppWorld, _value_1: String) {
     pending_step("o CA ativo é {string}");
 }
 
-/// Pendente: que o CA ativo é {string}.
+/// Define o Centro Acadêmico ativo na sessão de consulta do estudante.
 #[given(regex = r#"^que o CA ativo é "([^"]*)"$"#)]
-fn given_que_o_ca_ativo_e_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("que o CA ativo é {string}");
+async fn given_que_o_ca_ativo_e_valor(world: &mut AppWorld, ca_name: String) {
+    super::consulta_inscricao_eventos::given_active_ca_is(world, ca_name).await;
 }
 
 /// Pendente: que o Centro Acadêmico {string} está cadastrado na UnB.
@@ -235,10 +235,10 @@ fn then_a_operacao_e_recusada_por_falta_de_permissao(_world: &mut AppWorld) {
     pending_step("a operação é recusada por falta de permissão");
 }
 
-/// Pendente: não vejo {string}.
+/// Verifica que o evento informado não aparece na listagem retornada.
 #[then(regex = r#"^não vejo "([^"]*)"$"#)]
-fn then_nao_vejo_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("não vejo {string}");
+async fn then_nao_vejo_valor(world: &mut AppWorld, forbidden_title: String) {
+    super::consulta_inscricao_eventos::then_do_not_see_event_in_list(world, forbidden_title).await;
 }
 
 /// Pendente: o CA {string} deixa de possuir o cargo {string}.
@@ -257,22 +257,27 @@ fn then_o_ca_valor_mantem_o_cargo_valor(_world: &mut AppWorld, _value_1: String,
     pending_step("o CA {string} mantém o cargo {string}");
 }
 
-/// Pendente: vejo o título {string}.
+/// Verifica que o título do evento aparece na resposta de detalhes.
 #[then(regex = r#"^vejo o título "([^"]*)"$"#)]
-fn then_vejo_o_titulo_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("vejo o título {string}");
+async fn then_vejo_o_titulo_valor(world: &mut AppWorld, expected_title: String) {
+    super::consulta_inscricao_eventos::then_see_event_detail_title(world, expected_title).await;
 }
 
-/// Pendente: vejo {string}.
+/// Verifica que o evento informado aparece na listagem retornada.
 #[then(regex = r#"^vejo "([^"]*)"$"#)]
-fn then_vejo_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("vejo {string}");
+async fn then_vejo_valor(world: &mut AppWorld, expected_title: String) {
+    super::consulta_inscricao_eventos::then_see_event_in_list(world, expected_title).await;
 }
 
-/// Pendente: vejo {string} e {string}.
+/// Verifica que ambos os eventos informados aparecem na listagem retornada.
 #[then(regex = r#"^vejo "([^"]*)" e "([^"]*)"$"#)]
-fn then_vejo_valor_e_valor(_world: &mut AppWorld, _value_1: String, _value_2: String) {
-    pending_step("vejo {string} e {string}");
+async fn then_vejo_valor_e_valor(world: &mut AppWorld, first_title: String, second_title: String) {
+    super::consulta_inscricao_eventos::then_see_two_events_in_list(
+        world,
+        first_title,
+        second_title,
+    )
+    .await;
 }
 
 /// Pendente: {string} continua podendo acessar {string} como estudante.
@@ -327,10 +332,10 @@ fn then_valor_permanece_no_cargo_valor_em_valor(
     pending_step("{string} permanece no cargo {string} em {string}");
 }
 
-/// Pendente: altero o CA ativo para {string}.
+/// Altera o Centro Acadêmico ativo na sessão do estudante.
 #[when(regex = r#"^altero o CA ativo para "([^"]*)"$"#)]
-fn when_altero_o_ca_ativo_para_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("altero o CA ativo para {string}");
+async fn when_altero_o_ca_ativo_para_valor(world: &mut AppWorld, ca_name: String) {
+    super::consulta_inscricao_eventos::when_switch_active_ca(world, ca_name).await;
 }
 
 /// Pendente: o gestor {string} remove {string} da gestão de {string}.
@@ -356,10 +361,10 @@ fn when_o_gestor_valor_tenta_vincular_valor_ao_cargo_valor_em_valor(
     pending_step("o gestor {string} tenta vincular {string} ao cargo {string} em {string}");
 }
 
-/// Pendente: solicito minha inscrição no evento {string}.
+/// Solicita a inscrição do estudante autenticado no evento informado.
 #[when(regex = r#"^solicito minha inscrição no evento "([^"]*)"$"#)]
-fn when_solicito_minha_inscricao_no_evento_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("solicito minha inscrição no evento {string}");
+async fn when_solicito_minha_inscricao_no_evento_valor(world: &mut AppWorld, title: String) {
+    super::consulta_inscricao_eventos::when_request_event_registration(world, title).await;
 }
 
 /// Pendente: nenhum vencedor ou posse é produzido.
