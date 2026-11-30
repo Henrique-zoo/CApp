@@ -50,6 +50,7 @@ void main() {
     for (final module in [
       'identity',
       'elections',
+      'events',
       'materials',
       'demands',
       'faq',
@@ -74,7 +75,7 @@ void main() {
         .absolute
         .uri
         .toString();
-    for (final moduleName in ['identity', 'demands']) {
+    for (final moduleName in ['identity', 'events', 'demands']) {
       final moduleRoot = Directory('lib/src/modules/$moduleName').absolute.uri
           .toString();
       for (final source in _sources(
@@ -165,6 +166,8 @@ void main() {
       ('lib/src/modules/identity/identity.dart', 'application/'),
       ('lib/src/modules/identity/identity_widgets.dart', 'presentation/'),
       ('lib/src/modules/elections/elections.dart', 'application/'),
+      ('lib/src/modules/events/events.dart', 'application/'),
+      ('lib/src/modules/events/events_widgets.dart', 'presentation/'),
       ('lib/src/modules/materials/materials.dart', 'application/'),
       ('lib/src/modules/materials/materials_widgets.dart', 'presentation/'),
       ('lib/src/modules/demands/demands.dart', 'application/'),

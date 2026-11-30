@@ -9,6 +9,8 @@ import 'package:uuid/uuid.dart';
 import '../modules/demands/demands.dart';
 import '../modules/demands/demands_widgets.dart';
 import '../modules/elections/elections_widgets.dart';
+import '../modules/events/events.dart';
+import '../modules/events/events_widgets.dart';
 import '../modules/faq/faq.dart';
 import '../modules/faq/faq_widgets.dart';
 import '../modules/identity/identity.dart';
@@ -236,6 +238,22 @@ class _AppRootState extends State<AppRoot> {
     );
   }
 
+  Widget _buildEventsHome(BuildContext context) {
+    final caId = _resolvedAcademicCenterId();
+    final caName = _resolvedAcademicCenterName() ?? 'Centro Acadêmico';
+    final centers = caId == null
+        ? const <AcademicCenterContext>[]
+        : [AcademicCenterContext(id: caId, name: caName)];
+    final controller = EventsScheduleController(
+      gateway: widget.dependencies.eventsGateway,
+      academicCenters: centers,
+    );
+    return EventsSchedulePage(
+      key: ValueKey((widget.dependencies.eventsGateway, caId)),
+      controller: controller,
+    );
+  }
+
   Widget _buildDemandsHome(BuildContext context, SessionSignedIn state) {
     final rawCenterId = _localAcademicCenterId ?? widget.academicCenterId;
     if (rawCenterId.isEmpty) {
@@ -308,6 +326,12 @@ class _AppRootState extends State<AppRoot> {
     );
   }
 
+  /// Monta a interface com os controladores da composição atual.
+  ///
+  /// A identidade da composição preserva a interface em reconstruções
+  /// normais e a recria quando as dependências são substituídas.
+  ///
+  /// Ambos os controladores já devem estar iniciados pelo chamador.
   @override
   Widget build(BuildContext context) {
     return SessionLifecycleObserver(
@@ -315,6 +339,7 @@ class _AppRootState extends State<AppRoot> {
       controller: widget.dependencies.sessionController,
       child: CApp(
         electionHome: Builder(builder: _buildElectionHome),
+        eventsHome: Builder(builder: _buildEventsHome),
         materialsBuilder: (accountId) => MaterialsPage(
           key: ValueKey(accountId),
           gateway: widget.dependencies.materialsFor(accountId),

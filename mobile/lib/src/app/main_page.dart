@@ -1,4 +1,4 @@
-/// Navegação da área autenticada entre Início, Materiais, Demandas, FAQ e Conta.
+/// Navegação da área autenticada entre Início, Eventos, Materiais, Demandas, FAQ e Conta.
 library;
 
 import 'package:flutter/material.dart';
@@ -13,6 +13,7 @@ class MainPage extends StatefulWidget {
     required this.state,
     required this.onSignOut,
     this.electionHome,
+    this.eventsHome,
     this.materialsHome,
     this.demandsHome,
     this.faqHome,
@@ -23,6 +24,9 @@ class MainPage extends StatefulWidget {
 
   /// Eleição apresentada na aba Início da sessão atual.
   final Widget? electionHome;
+
+  /// Agenda de eventos publicados do Centro Acadêmico ativo.
+  final Widget? eventsHome;
 
   /// Área de materiais disponível para a sessão estudantil.
   final Widget? materialsHome;
@@ -42,6 +46,7 @@ class MainPage extends StatefulWidget {
 
 enum _Destination {
   home('CApp', 'Início', Icons.home_outlined, Icons.home),
+  events('Eventos', 'Eventos', Icons.event_outlined, Icons.event),
   materials('Materiais', 'Materiais', Icons.school_outlined, Icons.school),
   demands('Demandas', 'Demandas', Icons.forum_outlined, Icons.forum),
   faq('FAQ', 'FAQ', Icons.help_outline, Icons.help),
@@ -62,6 +67,7 @@ class _MainPageState extends State<MainPage> {
   Widget build(BuildContext context) {
     final destinations = [
       _Destination.home,
+      if (widget.eventsHome != null) _Destination.events,
       if (widget.materialsHome != null) _Destination.materials,
       if (widget.demandsHome != null) _Destination.demands,
       if (widget.faqHome != null) _Destination.faq,
@@ -87,6 +93,7 @@ class _MainPageState extends State<MainPage> {
             child: switch (current) {
               _Destination.home =>
                 widget.electionHome ?? const SizedBox.expand(),
+              _Destination.events => widget.eventsHome!,
               _Destination.materials => widget.materialsHome!,
               _Destination.demands => widget.demandsHome!,
               _Destination.faq => widget.faqHome!,

@@ -70,6 +70,7 @@ class CApp extends StatelessWidget {
     required this.sessionController,
     required this.backendReadinessController,
     this.electionHome,
+    this.eventsHome,
     this.materialsBuilder,
     this.demandsHome,
     this.demandsHomeBuilder,
@@ -84,6 +85,9 @@ class CApp extends StatelessWidget {
 
   /// Conteúdo eleitoral apresentado no Início após o login institucional.
   final Widget? electionHome;
+
+  /// Agenda de eventos publicados apresentada na aba Eventos.
+  final Widget? eventsHome;
 
   /// Entrada do módulo de materiais vinculada à conta da sessão.
   final Widget Function(UuidValue)? materialsBuilder;
@@ -176,6 +180,7 @@ class CApp extends StatelessWidget {
             child: MainPage(
               state: state,
               electionHome: electionHome,
+              eventsHome: eventsHome,
               materialsHome: student && accountId != null
                   ? materialsBuilder?.call(accountId)
                   : null,
