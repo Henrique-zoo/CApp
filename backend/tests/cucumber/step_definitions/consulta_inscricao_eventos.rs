@@ -70,15 +70,29 @@ pub(super) fn ca_uuid_from_name(ca_name: &str) -> Uuid {
     Uuid::from_u128(high | low)
 }
 
-/// Garante que o usuário `user_id` exista na tabela `app_user` (necessário para FKs de `event` e `event_registration`).
+/// Garante que o usuário `user_id` exista na tabela `app_user` (necessário para FKs de `event` e `event_registration`
+/// e para a resolução de conta autenticada em `AuthenticatedAccount`).
 pub(super) async fn ensure_app_user_exists(pool: &PgPool, user_id: Uuid) {
+    let uid = user_id.to_string();
+    let email = format!("{user_id}@aluno.unb.br");
     sqlx::query(
-        "INSERT INTO app_user (id, firebase_uid, status)
-         VALUES ($1, $2, 'active')
+        "INSERT INTO app_user (
+            id,
+            firebase_uid,
+            name,
+            nickname,
+            email,
+            current_semester,
+            institution_entry_semester,
+            status,
+            profile_completed_at
+         )
+         VALUES ($1, $2, 'Estudante BDD', 'Estudante', $3, 4, '2024.1', 'active', CURRENT_TIMESTAMP)
          ON CONFLICT (id) DO NOTHING",
     )
     .bind(user_id)
-    .bind(user_id.to_string())
+    .bind(uid)
+    .bind(email)
     .execute(pool)
     .await
     .expect("deve garantir existência do usuário em app_user");
