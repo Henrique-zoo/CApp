@@ -162,6 +162,7 @@ class _CenterMaterialsState extends State<_CenterMaterials> {
   }
 
   Future<void> _load({bool more = false}) async {
+    if (more && _loadingMore) return;
     final query = ++_query;
     final offset = more ? _nextOffset! : 0;
     setState(() {
@@ -236,16 +237,24 @@ class _CenterMaterialsState extends State<_CenterMaterials> {
         );
       }
       if (_detailId case final id?) {
-        return _MaterialDetails(
-          key: ValueKey(id),
-          caId: widget.center.id,
-          id: id,
-          disciplines: disciplines,
-          canManage: widget.center.canPublish,
-          gateway: widget.gateway,
-          device: widget.device,
-          onBack: () => setState(() => _detailId = null),
-          onDisciplineChanged: _load,
+        void closeDetails() => setState(() => _detailId = null);
+
+        return PopScope<Object?>(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) closeDetails();
+          },
+          child: _MaterialDetails(
+            key: ValueKey(id),
+            caId: widget.center.id,
+            id: id,
+            disciplines: disciplines,
+            canManage: widget.center.canPublish,
+            gateway: widget.gateway,
+            device: widget.device,
+            onBack: closeDetails,
+            onDisciplineChanged: _load,
+          ),
         );
       }
       return Column(

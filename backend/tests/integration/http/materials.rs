@@ -20,6 +20,8 @@ use crate::{materials_fixtures as fixtures, support::TestDatabase};
 mod auth;
 use auth::LocalMaterialAuth;
 
+const PDF_NAME: &str = "Revisão + cálculo.pdf";
+
 struct HttpFixture {
     auth: LocalMaterialAuth,
     root: std::path::PathBuf,
@@ -84,7 +86,7 @@ impl HttpFixture {
         let boundary = "capp-test-material-boundary";
         let mut body = format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"metadata\"\r\n\r\n{metadata}\r\n\
-             --{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"resumo.pdf\"\r\n\
+             --{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{PDF_NAME}\"\r\n\
              Content-Type: application/pdf\r\n\r\n"
         ).into_bytes();
         body.extend_from_slice(pdf);
@@ -242,8 +244,45 @@ async fn materials_authorize_publish_and_read_by_ca() {
     );
     let mut changed = input.clone();
     changed["disciplineId"] = json!(next_discipline);
-    api.link(&path, data.author, key, changed, StatusCode::CONFLICT)
+    api.link(
+        &path,
+        data.author,
+        key,
+        changed.clone(),
+        StatusCode::CONFLICT,
+    )
+    .await;
+
+    changed["title"] = json!("Segunda publicação");
+    let second = api
+        .link(
+            &path,
+            data.author,
+            Uuid::new_v4(),
+            changed,
+            StatusCode::CREATED,
+        )
         .await;
+    let mut page_ids = Vec::new();
+    for (offset, next_offset) in [(0, json!(1)), (1, Value::Null)] {
+        let request = api
+            .request(
+                "GET",
+                &format!("{path}?disciplineId={next_discipline}&limit=1&offset={offset}"),
+                data.students[0],
+            )
+            .body(Body::empty())
+            .unwrap();
+        let page = api.json(request, StatusCode::OK).await;
+        assert_eq!(page["nextOffset"], next_offset);
+        let items = page["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        page_ids.push(items[0]["id"].as_str().unwrap().to_owned());
+    }
+    let mut expected_ids = [&reassigned, &second].map(|item| item["id"].as_str().unwrap());
+    expected_ids.sort_unstable();
+    page_ids.sort_unstable();
+    assert_eq!(page_ids, expected_ids);
 
     sqlx::query(
         "DELETE FROM academic_center_material_publisher WHERE ca_id = $1 AND account_id = $2",
@@ -294,7 +333,7 @@ async fn materials_serve_only_published_pdf_at_exact_limit() {
         .await;
     assert_eq!(
         published["content"],
-        json!({"type":"file","fileName":"resumo.pdf","sizeBytes":MAX_PDF_BYTES})
+        json!({"type":"file","fileName":PDF_NAME,"sizeBytes":MAX_PDF_BYTES})
     );
     let recovered = api
         .json(
@@ -312,6 +351,10 @@ async fn materials_serve_only_published_pdf_at_exact_limit() {
     let response = api.auth.app.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CONTENT_TYPE], "application/pdf");
+    assert_eq!(
+        response.headers()[header::CONTENT_DISPOSITION],
+        "attachment; filename=\"material.pdf\"; filename*=UTF-8''Revis%C3%A3o%20%2B%20c%C3%A1lculo.pdf"
+    );
     assert_eq!(
         response.headers()[header::CACHE_CONTROL],
         "private, no-store"
