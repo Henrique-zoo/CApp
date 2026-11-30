@@ -33,6 +33,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../modules/elections/elections_widgets.dart';
+import '../modules/mentorship/mentorship_widgets.dart';
 import 'app_dependencies.dart';
 import 'capp.dart';
 import 'session_lifecycle_observer.dart';
@@ -63,6 +64,8 @@ class AppRoot extends StatefulWidget {
     required this.dependencies,
     this.electionId = '',
     this.manifestHash = '',
+    this.mentorshipProgramId = '',
+    this.mentorshipCaId = '',
   });
 
   /// Composição utilizada pela interface e pertencente a este proprietário.
@@ -76,6 +79,13 @@ class AppRoot extends StatefulWidget {
 
   /// Âncora independente usada para conferir o manifesto servido pela API.
   final String manifestHash;
+
+  /// Programa de apadrinhamento a configurar (§ 9.4); vazio quando não há.
+  final String mentorshipProgramId;
+
+  /// Centro acadêmico para criar o programa quando [mentorshipProgramId] é
+  /// vazio. Sem nenhum dos dois, a aba de apadrinhamento não é apresentada.
+  final String mentorshipCaId;
 
   /// Cria o estado responsável pela montagem e pelo descarte da composição.
   @override
@@ -213,6 +223,18 @@ class _AppRootState extends State<AppRoot> {
     );
   }
 
+  Widget? _buildMentorshipHome() {
+    final programId = widget.mentorshipProgramId;
+    final caId = widget.mentorshipCaId;
+    if (programId.isEmpty && caId.isEmpty) return null;
+    return ProgramConfigurationPage(
+      key: ValueKey((programId, caId)),
+      service: widget.dependencies.programConfiguration,
+      programId: programId.isEmpty ? null : programId,
+      caId: caId.isEmpty ? null : caId,
+    );
+  }
+
   /// Monta a interface com os controladores da composição atual.
   ///
   /// A identidade da composição preserva a interface em reconstruções
@@ -226,6 +248,7 @@ class _AppRootState extends State<AppRoot> {
       controller: widget.dependencies.sessionController,
       child: CApp(
         electionHome: Builder(builder: _buildElectionHome),
+        mentorshipHome: _buildMentorshipHome(),
         sessionController: widget.dependencies.sessionController,
         backendReadinessController:
             widget.dependencies.backendReadinessController,

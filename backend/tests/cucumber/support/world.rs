@@ -17,6 +17,7 @@ use tower::ServiceExt;
 
 use super::{
     database::{SuiteDatabase, TestDatabase},
+    mentorship::MentorshipScenario,
     results::{TestDatabaseMutation, TestResponse},
 };
 
@@ -47,6 +48,8 @@ pub(crate) struct AppWorld {
     /// Inclui chamadas via `get_json` e aumenta antes de construir a requisição;
     /// uma URI inválida ou falha de leitura também pode incrementar o contador.
     pub(crate) request_count: usize,
+    /// Estado dos cenários de configuração do programa de apadrinhamento.
+    pub(crate) mentorship: MentorshipScenario,
 }
 
 impl fmt::Debug for AppWorld {
@@ -72,6 +75,7 @@ impl fmt::Debug for AppWorld {
             .field("last_database_mutation", &self.last_database_mutation)
             .field("last_response", &self.last_response)
             .field("request_count", &self.request_count)
+            .field("mentorship", &self.mentorship)
             .finish()
     }
 }

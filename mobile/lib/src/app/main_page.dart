@@ -11,6 +11,8 @@
 /// visível tanto no início quanto na conta, sem bloquear a entrada.
 /// O espaço inicial está disponível para as funcionalidades principais, sem
 /// apresentar automaticamente os dados pessoais da conta.
+/// Com a configuração do apadrinhamento disponível, uma aba própria fica entre
+/// Início e Conta; sem ela, o rodapé mantém apenas Início e Conta.
 /// O rodapé mostra somente ícones; os rótulos identificam os destinos para
 /// leitores de tela e dicas de acessibilidade.
 library;
@@ -27,6 +29,7 @@ class MainPage extends StatefulWidget {
     required this.state,
     required this.onSignOut,
     this.electionHome,
+    this.mentorshipHome,
   });
 
   /// Fotografia do ramo pronto; a identidade da subárvore pertence ao gate.
@@ -34,6 +37,10 @@ class MainPage extends StatefulWidget {
 
   /// Eleição apresentada na aba Início da sessão atual.
   final Widget? electionHome;
+
+  /// Configuração do apadrinhamento; quando presente, acrescenta a aba
+  /// Apadrinhamento ao rodapé. A permissão é decidida pelo servidor.
+  final Widget? mentorshipHome;
 
   /// Executa o modo confirmado na Conta, com tratamento de falhas na composição.
   final Future<void> Function(AccountSignOutMode mode) onSignOut;
@@ -45,9 +52,30 @@ class MainPage extends StatefulWidget {
 class _MainPageState extends State<MainPage> {
   int _selectedIndex = 0;
 
+  bool get _hasMentorship => widget.mentorshipHome != null;
+
+  /// Aba da Conta: sempre a última.
+  int get _accountIndex => _hasMentorship ? 2 : 1;
+
+  String get _title => switch (_selectedIndex) {
+    0 => 'CApp',
+    1 when _hasMentorship => 'Apadrinhamento',
+    _ => 'Conta',
+  };
+
+  Widget get _body {
+    if (_selectedIndex == 0) {
+      return widget.electionHome ?? const SizedBox.expand();
+    }
+    if (_selectedIndex == _accountIndex) {
+      return AccountPage(state: widget.state, onSignOut: widget.onSignOut);
+    }
+    return widget.mentorshipHome!;
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(_selectedIndex == 0 ? 'CApp' : 'Conta')),
+    appBar: AppBar(title: Text(_title)),
     body: Column(
       children: [
         if (widget.state.verification!.profile.affiliation
@@ -59,11 +87,7 @@ class _MainPageState extends State<MainPage> {
               child: LimitedStudentAccessNotice(),
             ),
           ),
-        Expanded(
-          child: _selectedIndex == 0
-              ? (widget.electionHome ?? const SizedBox.expand())
-              : AccountPage(state: widget.state, onSignOut: widget.onSignOut),
-        ),
+        Expanded(child: _body),
       ],
     ),
     bottomNavigationBar: NavigationBar(
@@ -72,13 +96,19 @@ class _MainPageState extends State<MainPage> {
       onDestinationSelected: widget.state.isBusy
           ? null
           : (index) => setState(() => _selectedIndex = index),
-      destinations: const [
-        NavigationDestination(
+      destinations: [
+        const NavigationDestination(
           icon: Icon(Icons.home_outlined),
           selectedIcon: Icon(Icons.home),
           label: 'Início',
         ),
-        NavigationDestination(
+        if (_hasMentorship)
+          const NavigationDestination(
+            icon: Icon(Icons.group_outlined),
+            selectedIcon: Icon(Icons.group),
+            label: 'Apadrinhamento',
+          ),
+        const NavigationDestination(
           icon: Icon(Icons.person_outline),
           selectedIcon: Icon(Icons.person),
           label: 'Conta',

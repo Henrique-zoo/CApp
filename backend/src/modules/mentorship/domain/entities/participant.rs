@@ -95,6 +95,20 @@ impl MentorshipParticipant {
         self.is_active()
     }
 
+    /// Indica se a preferência de outros cursos ficou incompatível com a política.
+    ///
+    /// Verdadeiro quando a inscrição ativa marca `include_other_courses_in_quiz`
+    /// e `allow_other_courses` é falso, por exemplo depois que o programa deixou
+    /// de admitir outros cursos. A inscrição não é removida: a política só vale
+    /// para novas inscrições, e a preferência pode ser limpa com
+    /// [`Self::set_include_other_courses_in_quiz`].
+    pub fn conflicts_with_course_policy(&self, allow_other_courses: bool) -> bool {
+        self.is_active()
+            && self.role == MentorshipParticipantRole::Veterano
+            && self.include_other_courses_in_quiz
+            && !allow_other_courses
+    }
+
     /// Cria a inscrição ativa no programa, com papel e preferência validados.
     ///
     /// # Parâmetros e pré-condições
@@ -505,5 +519,73 @@ mod tests {
                 .set_include_other_courses_in_quiz(false, true)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn disabling_other_courses_marks_existing_preference_without_removing_participant() {
+        let mut program = open_program(true);
+        let mut mentor = enroll_ok(
+            &program,
+            Uuid::new_v4(),
+            MentorshipParticipantRole::Veterano,
+            true,
+            &[],
+        );
+        let own_course_mentor = enroll_ok(
+            &program,
+            Uuid::new_v4(),
+            MentorshipParticipantRole::Veterano,
+            false,
+            &[],
+        );
+        let mentee = enroll_ok(
+            &program,
+            Uuid::new_v4(),
+            MentorshipParticipantRole::Calouro,
+            false,
+            &[],
+        );
+        assert!(!mentor.conflicts_with_course_policy(program.allow_other_courses()));
+
+        let effect = program.reconfigure(config(false)).unwrap();
+        assert!(effect.other_courses_disabled());
+
+        let allow = program.allow_other_courses();
+        assert!(mentor.is_active());
+        assert!(mentor.conflicts_with_course_policy(allow));
+        assert!(!own_course_mentor.conflicts_with_course_policy(allow));
+        assert!(!mentee.conflicts_with_course_policy(allow));
+
+        // Novas inscrições obedecem à política restrita.
+        assert_eq!(
+            MentorshipParticipant::enroll(
+                Uuid::new_v4(),
+                &program,
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                MentorshipParticipantRole::Veterano,
+                true,
+                at(2026, 4, 1),
+                &[],
+            )
+            .err(),
+            Some(InvalidParticipant)
+        );
+
+        mentor
+            .set_include_other_courses_in_quiz(false, allow)
+            .unwrap();
+        assert!(!mentor.conflicts_with_course_policy(allow));
+
+        // Inscrição encerrada é histórico e não conflita.
+        let mut left = enroll_ok(
+            &open_program(true),
+            Uuid::new_v4(),
+            MentorshipParticipantRole::Veterano,
+            true,
+            &[],
+        );
+        left.leave(at(2026, 5, 1)).unwrap();
+        assert!(!left.conflicts_with_course_policy(false));
     }
 }

@@ -48,10 +48,92 @@ pub struct ProgramConfig {
     pub ends_at: Option<DateTime<Utc>>,
 }
 
+impl ProgramConfig {
+    /// Confere se a estratégia é uma das habilitadas no MVP.
+    ///
+    /// Serve à criação e à reconfiguração expostas ao usuário. Não valida o
+    /// restante da configuração.
+    ///
+    /// # Erros
+    ///
+    /// Retorna [`UnavailableStrategy`] se a estratégia não está em
+    /// [`MatchingStrategy::ENABLED_IN_MVP`].
+    pub fn ensure_strategy_enabled(&self) -> Result<(), UnavailableStrategy> {
+        if self.matching_strategy.is_enabled() {
+            Ok(())
+        } else {
+            Err(UnavailableStrategy(self.matching_strategy))
+        }
+    }
+}
+
 /// Uma criação, transição ou reconfiguração que não preservaria as regras do programa.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[error("Configuração ou transição de programa inválida")]
 pub struct InvalidProgram;
+
+/// Estratégia existente no tipo, mas ainda não habilitada no MVP.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[error("Estratégia de matching indisponível: {}", .0.as_str())]
+pub struct UnavailableStrategy(pub MatchingStrategy);
+
+/// Falha de [`MentorshipProgram::reconfigure_enabled`].
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ReconfigurationError {
+    /// Configuração ou estado do programa inválido.
+    #[error(transparent)]
+    Invalid(#[from] InvalidProgram),
+    /// Estratégia ainda não habilitada.
+    #[error(transparent)]
+    StrategyUnavailable(#[from] UnavailableStrategy),
+}
+
+/// O que uma reconfiguração aceita alterou, sem tocar participantes ou vínculos.
+///
+/// As entidades de participante e vínculo vivem em outras linhas; o caso de uso
+/// usa estes indicadores para revisá-las. Nada aqui é retroativo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReconfigurationEffect {
+    previous_strategy: MatchingStrategy,
+    strategy_changed: bool,
+    previous_mentors_per_mentee: i32,
+    mentors_per_mentee_reduced: bool,
+    other_courses_disabled: bool,
+}
+
+impl ReconfigurationEffect {
+    /// Estratégia ativa antes da mudança.
+    pub fn previous_strategy(&self) -> MatchingStrategy {
+        self.previous_strategy
+    }
+
+    /// Se a estratégia ativa mudou. Execuções existentes mantêm a anterior.
+    pub fn strategy_changed(&self) -> bool {
+        self.strategy_changed
+    }
+
+    /// Limite de padrinhos por calouro antes da mudança.
+    pub fn previous_mentors_per_mentee(&self) -> i32 {
+        self.previous_mentors_per_mentee
+    }
+
+    /// Se o limite diminuiu. Vínculos vigentes acima dele permanecem; só deixam
+    /// de caber novos.
+    pub fn mentors_per_mentee_reduced(&self) -> bool {
+        self.mentors_per_mentee_reduced
+    }
+
+    /// Se `allow_other_courses` passou de verdadeiro para falso. Vale para novas
+    /// inscrições; veteranos já inscritos não são removidos.
+    pub fn other_courses_disabled(&self) -> bool {
+        self.other_courses_disabled
+    }
+
+    /// Se participantes ou vínculos existentes merecem revisão após a mudança.
+    pub fn requires_existing_review(&self) -> bool {
+        self.mentors_per_mentee_reduced || self.other_courses_disabled
+    }
+}
 
 impl MentorshipProgram {
     /// Identificador interno estável deste programa.
@@ -176,20 +258,45 @@ impl MentorshipProgram {
 
     /// Atualiza a configuração enquanto o programa não estiver encerrado.
     ///
-    /// Reduzir `mentors_per_mentee` não encerra vínculos já vigentes: apenas
-    /// altera o limite usado nas próximas checagens. Estado e identidades
-    /// permanecem intactos.
+    /// Não consulta participantes nem vínculos, e a mudança não retroage:
+    ///
+    /// - Reduzir `mentors_per_mentee` não encerra vínculos já vigentes; apenas
+    ///   altera o limite usado nas próximas checagens.
+    /// - Desligar `allow_other_courses` não remove participantes. Vale só para
+    ///   novas inscrições; veteranos já inscritos com a preferência de outros
+    ///   cursos ficam marcados como incompatíveis
+    ///   ([`MentorshipParticipant::conflicts_with_course_policy`](crate::modules::mentorship::domain::entities::MentorshipParticipant::conflicts_with_course_policy)).
+    /// - Trocar a estratégia não altera execuções já criadas, que congelam a
+    ///   estratégia e o snapshot da época.
+    ///
+    /// Este método não restringe a estratégia ao que o MVP habilita; quem expõe a
+    /// configuração ao usuário deve usar [`Self::reconfigure_enabled`].
+    ///
+    /// Estado e identidades permanecem intactos. O [`ReconfigurationEffect`]
+    /// devolvido descreve o que mudou, para o chamador revisar participantes e
+    /// vínculos existentes.
     ///
     /// # Erros
     ///
     /// Retorna [`InvalidProgram`] para programa encerrado, nome vazio, limite
     /// não positivo ou janela de datas inválida. Em erro, o objeto fica intacto.
-    pub fn reconfigure(&mut self, config: ProgramConfig) -> Result<(), InvalidProgram> {
+    pub fn reconfigure(
+        &mut self,
+        config: ProgramConfig,
+    ) -> Result<ReconfigurationEffect, InvalidProgram> {
         if self.status == MentorshipProgramStatus::Closed {
             return Err(InvalidProgram);
         }
 
         let (name, mentors_per_mentee, starts_at, ends_at) = validate_config(&config)?;
+
+        let effect = ReconfigurationEffect {
+            previous_strategy: self.matching_strategy,
+            strategy_changed: self.matching_strategy != config.matching_strategy,
+            previous_mentors_per_mentee: self.mentors_per_mentee,
+            mentors_per_mentee_reduced: mentors_per_mentee < self.mentors_per_mentee,
+            other_courses_disabled: self.allow_other_courses && !config.allow_other_courses,
+        };
 
         self.name = name;
         self.matching_strategy = config.matching_strategy;
@@ -197,7 +304,41 @@ impl MentorshipProgram {
         self.allow_other_courses = config.allow_other_courses;
         self.starts_at = starts_at;
         self.ends_at = ends_at;
-        Ok(())
+        Ok(effect)
+    }
+
+    /// Como [`Self::reconfigure`], mas recusa estratégia não habilitada no MVP.
+    ///
+    /// A estratégia é conferida antes de qualquer alteração. Para manter uma
+    /// estratégia já gravada que deixou de ser habilitada, a configuração
+    /// precisa informar uma habilitada.
+    ///
+    /// # Erros
+    ///
+    /// [`ReconfigurationError::StrategyUnavailable`] se a estratégia não está em
+    /// [`MatchingStrategy::ENABLED_IN_MVP`]; [`ReconfigurationError::Invalid`]
+    /// pelos motivos de [`Self::reconfigure`]. Em erro, o objeto fica intacto.
+    pub fn reconfigure_enabled(
+        &mut self,
+        config: ProgramConfig,
+    ) -> Result<ReconfigurationEffect, ReconfigurationError> {
+        config.ensure_strategy_enabled()?;
+        Ok(self.reconfigure(config)?)
+    }
+
+    /// Fotografia da configuração para gravar em `matching_run.configuration_snapshot`.
+    ///
+    /// Objeto JSON com estratégia, padrinhos por calouro, alcance entre cursos e
+    /// vigência. Não contém segredos nem dados de participantes. Gravada na
+    /// execução, impede que reconfigurações futuras reescrevam o histórico.
+    pub fn configuration_snapshot(&self) -> serde_json::Value {
+        serde_json::json!({
+            "matching_strategy": self.matching_strategy.as_str(),
+            "mentors_per_mentee": self.mentors_per_mentee,
+            "allow_other_courses": self.allow_other_courses,
+            "starts_at": self.starts_at.to_rfc3339(),
+            "ends_at": self.ends_at.map(|ends_at| ends_at.to_rfc3339()),
+        })
     }
 
     /// Indica se novas inscrições são aceitas neste instante.
@@ -411,5 +552,159 @@ mod tests {
         assert_eq!(program.name(), before.name());
         assert_eq!(program.mentors_per_mentee(), before.mentors_per_mentee());
         assert_eq!(program.status(), MentorshipProgramStatus::Closed);
+    }
+
+    #[test]
+    fn only_manual_strategy_is_enabled_in_mvp() {
+        assert!(MatchingStrategy::Manual.is_enabled());
+        for strategy in [
+            MatchingStrategy::Criteria,
+            MatchingStrategy::Secrets,
+            MatchingStrategy::Neural,
+        ] {
+            assert!(!strategy.is_enabled());
+            let config = ProgramConfig {
+                matching_strategy: strategy,
+                ..config()
+            };
+            assert_eq!(
+                config.ensure_strategy_enabled(),
+                Err(UnavailableStrategy(strategy))
+            );
+        }
+        assert!(config().ensure_strategy_enabled().is_ok());
+    }
+
+    #[test]
+    fn reconfigure_enabled_rejects_unavailable_strategy_and_leaves_program_intact() {
+        let mut program = draft_program();
+        let before = program.clone();
+
+        let result = program.reconfigure_enabled(ProgramConfig {
+            name: "Outro nome".into(),
+            matching_strategy: MatchingStrategy::Neural,
+            mentors_per_mentee: 5,
+            ..config()
+        });
+
+        assert_eq!(
+            result.err(),
+            Some(ReconfigurationError::StrategyUnavailable(
+                UnavailableStrategy(MatchingStrategy::Neural)
+            ))
+        );
+        assert_eq!(program.name(), before.name());
+        assert_eq!(program.matching_strategy(), MatchingStrategy::Manual);
+        assert_eq!(program.mentors_per_mentee(), before.mentors_per_mentee());
+
+        let invalid = program.reconfigure_enabled(ProgramConfig {
+            mentors_per_mentee: 0,
+            ..config()
+        });
+        assert_eq!(
+            invalid.err(),
+            Some(ReconfigurationError::Invalid(InvalidProgram))
+        );
+
+        assert!(
+            program
+                .reconfigure_enabled(ProgramConfig {
+                    mentors_per_mentee: 4,
+                    ..config()
+                })
+                .is_ok()
+        );
+        assert_eq!(program.mentors_per_mentee(), 4);
+    }
+
+    #[test]
+    fn reconfigure_reports_effect_on_existing_participants_and_matches() {
+        let mut program = MentorshipProgram::draft(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            ProgramConfig {
+                allow_other_courses: true,
+                mentors_per_mentee: 3,
+                ..config()
+            },
+        )
+        .unwrap();
+        program.open().unwrap();
+
+        let unchanged = program
+            .reconfigure(ProgramConfig {
+                allow_other_courses: true,
+                mentors_per_mentee: 3,
+                ..config()
+            })
+            .unwrap();
+        assert!(!unchanged.strategy_changed());
+        assert!(!unchanged.mentors_per_mentee_reduced());
+        assert!(!unchanged.other_courses_disabled());
+        assert!(!unchanged.requires_existing_review());
+
+        let raised = program
+            .reconfigure(ProgramConfig {
+                allow_other_courses: true,
+                mentors_per_mentee: 5,
+                ..config()
+            })
+            .unwrap();
+        assert!(!raised.mentors_per_mentee_reduced());
+        assert_eq!(raised.previous_mentors_per_mentee(), 3);
+
+        let restricted = program
+            .reconfigure(ProgramConfig {
+                matching_strategy: MatchingStrategy::Criteria,
+                allow_other_courses: false,
+                mentors_per_mentee: 1,
+                ..config()
+            })
+            .unwrap();
+        assert!(restricted.strategy_changed());
+        assert_eq!(restricted.previous_strategy(), MatchingStrategy::Manual);
+        assert!(restricted.mentors_per_mentee_reduced());
+        assert_eq!(restricted.previous_mentors_per_mentee(), 5);
+        assert!(restricted.other_courses_disabled());
+        assert!(restricted.requires_existing_review());
+        assert_eq!(program.status(), MentorshipProgramStatus::Open);
+
+        // Ligar de novo não é uma restrição.
+        let reopened_scope = program
+            .reconfigure(ProgramConfig {
+                matching_strategy: MatchingStrategy::Criteria,
+                allow_other_courses: true,
+                mentors_per_mentee: 1,
+                ..config()
+            })
+            .unwrap();
+        assert!(!reopened_scope.other_courses_disabled());
+    }
+
+    #[test]
+    fn configuration_snapshot_describes_current_configuration() {
+        let mut program = draft_program();
+        let snapshot = program.configuration_snapshot();
+
+        assert_eq!(snapshot["matching_strategy"], "manual");
+        assert_eq!(snapshot["mentors_per_mentee"], 2);
+        assert_eq!(snapshot["allow_other_courses"], false);
+        assert_eq!(snapshot["starts_at"], at(2026, 3, 1).to_rfc3339());
+        assert_eq!(snapshot["ends_at"], at(2026, 7, 1).to_rfc3339());
+
+        program
+            .reconfigure(ProgramConfig {
+                mentors_per_mentee: 1,
+                ends_at: None,
+                ..config()
+            })
+            .unwrap();
+
+        // Fotografia anterior não muda; a nova reflete a reconfiguração.
+        assert_eq!(snapshot["mentors_per_mentee"], 2);
+        let updated = program.configuration_snapshot();
+        assert_eq!(updated["mentors_per_mentee"], 1);
+        assert!(updated["ends_at"].is_null());
     }
 }

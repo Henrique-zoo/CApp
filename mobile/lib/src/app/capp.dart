@@ -69,6 +69,7 @@ class CApp extends StatelessWidget {
     required this.sessionController,
     required this.backendReadinessController,
     this.electionHome,
+    this.mentorshipHome,
   });
 
   /// Fonte do estado e das operações de entrada.
@@ -79,6 +80,9 @@ class CApp extends StatelessWidget {
 
   /// Conteúdo eleitoral apresentado no Início após o login institucional.
   final Widget? electionHome;
+
+  /// Configuração do apadrinhamento (§ 9.4), apresentada em aba própria.
+  final Widget? mentorshipHome;
 
   /// Solicita saída apenas para uma conta conhecida e sem outra operação.
   ///
@@ -155,6 +159,7 @@ class CApp extends StatelessWidget {
             child: MainPage(
               state: state,
               electionHome: electionHome,
+              mentorshipHome: mentorshipHome,
               onSignOut: (mode) => _signOut(mode: mode),
             ),
           ),

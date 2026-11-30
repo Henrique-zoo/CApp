@@ -40,6 +40,41 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('aba Apadrinhamento só existe com a configuração composta', (
+    tester,
+  ) async {
+    final h = IdentityHarness();
+
+    try {
+      h.controller.start();
+      await tester.pumpWidget(
+        CApp(
+          sessionController: h.controller,
+          backendReadinessController: readiness,
+          electionHome: const Text('Eleição do Centro Acadêmico'),
+          mentorshipHome: const Text('Configuração do apadrinhamento'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Entrar com Microsoft'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NavigationDestination), findsNWidgets(3));
+      expect(find.text('Configuração do apadrinhamento'), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.group_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('Configuração do apadrinhamento'), findsOneWidget);
+      expect(find.text('Eleição do Centro Acadêmico'), findsNothing);
+
+      await openAccount(tester);
+      expect(find.byType(AccountPage), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(h.dispose);
+    }
+  });
+
   testWidgets('não estudante entra sem uma etapa manual de verificação', (
     tester,
   ) async {

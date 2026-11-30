@@ -15,6 +15,7 @@ use crate::{
     modules::{
         elections::api as elections_api,
         identity::{api as identity_api, infrastructure::firebase::AppCheckVerifier},
+        mentorship::api as mentorship_api,
     },
 };
 
@@ -31,6 +32,11 @@ use crate::{
 /// | `GET /elections/{id}/registration/me` | Consulta chave e participação da conta autenticada. |
 /// | `PUT /elections/{id}/registration/me` | Cadastra a chave com uma prova assinada antes da votação. |
 /// | `POST /elections/{id}/ballots` | Confirma uma cédula cifrada e assinada ou recupera seu recibo. |
+/// | `POST /ca/{ca_id}/mentorship/programs` | Cria um programa de apadrinhamento em rascunho (§ 9.4). |
+/// | `GET /mentorship/programs/{id}/configuration` | Lê a configuração e o estado do programa. |
+/// | `PUT /mentorship/programs/{id}/configuration` | Substitui a configuração do programa. |
+/// | `POST /mentorship/programs/{id}/open` | Abre um programa em rascunho. |
+/// | `POST /mentorship/programs/{id}/close` | Encerra um programa aberto. |
 /// | `GET /ready` | Executa `SELECT 1 AS ok` no pool; retorna HTTP 200 no sucesso e HTTP 503 em erro ou timeout. |
 ///
 /// A prontidão limita a espera pela aquisição da conexão e execução da consulta
@@ -94,6 +100,7 @@ pub fn create_router(state: AppState, app_check: AppCheckVerifier) -> Router {
     Router::new()
         .merge(identity_api::router())
         .merge(elections_api::protected_json_routes())
+        .merge(mentorship_api::protected_routes())
         .route("/health", get(|| async { "O servidor está saudável." }))
         .route(
             "/ready",
