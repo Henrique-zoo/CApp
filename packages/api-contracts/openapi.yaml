@@ -319,7 +319,7 @@ paths:
           description: PDF publicado entregue como anexo privado.
           headers:
             Content-Disposition:
-              description: Indica que o PDF é um anexo.
+              description: Indica um anexo e informa em filename* o nome UTF-8 da publicação.
               schema: {type: string}
           content:
             application/pdf:

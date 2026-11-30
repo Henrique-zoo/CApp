@@ -127,7 +127,7 @@ pub(super) async fn download(
     path: Result<Path<(Uuid, Uuid)>, axum::extract::rejection::PathRejection>,
 ) -> ApiResult<impl IntoResponse> {
     let Path((ca_id, id)) = path.map_err(|_| ApiError::bad_request())?;
-    let (_, bytes) = services::download(
+    let (file, bytes) = services::download(
         &state.pg_database,
         state.material_storage.as_deref(),
         actor(account),
@@ -135,12 +135,20 @@ pub(super) async fn download(
         id,
     )
     .await?;
+    // Ajusta o codificador de formulários à sintaxe de filename* (RFC 8187).
+    let filename = url::form_urlencoded::byte_serialize(file.name.as_bytes())
+        .collect::<String>()
+        .replace('+', "%20")
+        .replace('*', "%2A");
     Ok((
         [
             (CONTENT_TYPE, "application/pdf"),
-            (CONTENT_DISPOSITION, "attachment; filename=\"material.pdf\""),
             (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ],
+        [(
+            CONTENT_DISPOSITION,
+            format!("attachment; filename=\"material.pdf\"; filename*=UTF-8''{filename}"),
+        )],
         Bytes::from(bytes),
     ))
 }
