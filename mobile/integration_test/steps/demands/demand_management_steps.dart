@@ -41,17 +41,11 @@ final demandManagementSteps = <StepDefinition>[
   pendingStep(
     r'^existe a demanda institucional "([^"]*)" no "([^"]*)" com o status "([^"]*)"$',
   ),
-  pendingStep(
-    r'^filtro as demandas institucionais pelo status "([^"]*)"$',
-  ),
+  pendingStep(r'^filtro as demandas institucionais pelo status "([^"]*)"$'),
   pendingStep(r'^não vejo a demanda "([^"]*)" na listagem$'),
-  pendingStep(
-    r'^o histórico registra a alteração realizada por "([^"]*)"$',
-  ),
+  pendingStep(r'^o histórico registra a alteração realizada por "([^"]*)"$'),
   pendingStep(r'^o parecer registrado na demanda é "([^"]*)"$'),
-  pendingStep(
-    r'^o status atual da demanda "([^"]*)" passa a ser "([^"]*)"$',
-  ),
+  pendingStep(r'^o status atual da demanda "([^"]*)" passa a ser "([^"]*)"$'),
   pendingStep(r'^o status da demanda "([^"]*)" permanece "([^"]*)"$'),
   pendingStep(
     r'^que a demanda institucional "([^"]*)" possui o status "([^"]*)"$',

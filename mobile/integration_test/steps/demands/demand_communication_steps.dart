@@ -76,16 +76,10 @@ final demandCommunicationSteps = <StepDefinition>[
   pendingStep(
     r'^o gestor "([^"]*)" atualiza o status da demanda "([^"]*)" para "([^"]*)"$',
   ),
-  pendingStep(
-    r'^o gestor "([^"]*)" envia uma resposta na demanda "([^"]*)"$',
-  ),
+  pendingStep(r'^o gestor "([^"]*)" envia uma resposta na demanda "([^"]*)"$'),
   pendingStep(r'^o gestor "([^"]*)" está autenticado no CApp$'),
-  pendingStep(
-    r'^publico um comentário na demanda com o texto "([^"]*)"$',
-  ),
-  pendingStep(
-    r'^publico uma resposta na demanda com o texto "([^"]*)"$',
-  ),
+  pendingStep(r'^publico um comentário na demanda com o texto "([^"]*)"$'),
+  pendingStep(r'^publico uma resposta na demanda com o texto "([^"]*)"$'),
   pendingStep(
     r'^que existe a demanda institucional "([^"]*)" registrada por "([^"]*)"$',
   ),

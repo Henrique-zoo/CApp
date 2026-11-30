@@ -35,9 +35,7 @@ final sharedSteps = <StepDefinition>[
   pendingStep(r'^não vejo "([^"]*)"$'),
   pendingStep(r'^o CA "([^"]*)" deixa de possuir o cargo "([^"]*)"$'),
   pendingStep(r'^o CA "([^"]*)" mantém o cargo "([^"]*)"$'),
-  pendingStep(
-    r'^o CA "([^"]*)" possui os cargos "([^"]*)" e "([^"]*)"$',
-  ),
+  pendingStep(r'^o CA "([^"]*)" possui os cargos "([^"]*)" e "([^"]*)"$'),
   pendingStep(
     r'^o CA "([^"]*)" possui os cargos "([^"]*)", "([^"]*)" e "([^"]*)"$',
   ),
