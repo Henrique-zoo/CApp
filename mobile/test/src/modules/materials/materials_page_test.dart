@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:capp/src/app/app.dart';
@@ -34,6 +35,7 @@ class _Fixture implements MaterialsGateway, MaterialDevice {
   final List<Uri> opened = [];
   final List<PdfSelection> saved = [];
   final failOnce = <String>{};
+  FutureOr<PublishedMaterialPage> Function(int offset)? pageAt;
   bool failPdf = false;
   Uint8List? downloadedPdf;
 
@@ -68,6 +70,7 @@ class _Fixture implements MaterialsGateway, MaterialDevice {
     int offset = 0,
   }) async {
     _checkFailure('lista');
+    if (pageAt case final load?) return load(offset);
     return (
       items: [
         for (final entry in entries)
@@ -208,6 +211,39 @@ Future<void> _form(WidgetTester tester, String title) async {
 }
 
 void main() {
+  testWidgets('repete a página que falhou sem duplicar materiais', (
+    tester,
+  ) async {
+    final data = _Fixture()
+      ..addLink(_computing, _calculus, 'Apostila I')
+      ..addLink(_computing, _calculus, 'Apostila II');
+    final first = data.entries.first.value;
+    final pending = Completer<PublishedMaterialPage>();
+    final offsets = <int>[];
+    data.pageAt = (offset) {
+      offsets.add(offset);
+      if (offset == 0) return (items: [first], nextOffset: 1);
+      if (offsets.length == 2) return pending.future;
+      return (items: [first, data.entries.last.value], nextOffset: null);
+    };
+
+    await _open(tester, data);
+    await tester.tap(find.text('Carregar mais'));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Apostila I'), findsOneWidget);
+    pending.completeError(const MaterialFailure('Falha na próxima página.'));
+    await tester.pumpAndSettle();
+    expect(find.text('Falha na próxima página.'), findsOneWidget);
+    expect(find.text('Apostila I'), findsOneWidget);
+    await _tap(tester, 'Tentar novamente');
+
+    expect(offsets, [0, 1, 1]);
+    expect(find.text('Apostila I'), findsOneWidget);
+    expect(find.text('Apostila II'), findsOneWidget);
+    expect(find.text('Carregar mais'), findsNothing);
+  });
+
   testWidgets('repete as consultas após falhas temporárias', (tester) async {
     final data = _Fixture()..addLink(_computing, _calculus, 'Apostila I');
     data.failOnce.addAll(['CAs', 'disciplinas', 'lista', 'detalhes']);
