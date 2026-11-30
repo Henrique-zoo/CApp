@@ -1,4 +1,9 @@
-//! Espaço reservado para serviços de aplicação do módulo de identidade institucional.
+//! Serviços de aplicação implementados como funções livres.
 //!
-//! Ainda não possui serviços. Sua responsabilidade prevista é coordenar
-//! regras de domínio, persistência e integrações durante os casos de uso.
+//! [`authentication`] coordena verificação institucional com persistência e
+//! reutilização da evidência; [`accounts`] cuida da restauração e perfil;
+//! [`academic_data`] gerencia consulta e associação das informações acadêmicas.
+
+pub mod academic_data;
+pub mod accounts;
+pub mod authentication;

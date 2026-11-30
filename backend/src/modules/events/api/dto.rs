@@ -1,14 +1,16 @@
 //! Contratos HTTP (DTOs) de entrada e saída para os endpoints de eventos.
 
-use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use crate::modules::events::domain::Event;
+use crate::modules::events::domain::EventDomainError;
+use crate::modules::events::domain::EventPublicationStatus;
+use crate::modules::events::domain::EventRegistration;
+use crate::modules::events::domain::EventRegistrationPolicy;
+use crate::modules::events::domain::RegistrationStatus;
+use chrono::DateTime;
+use chrono::Utc;
+use serde::Deserialize;
+use serde::Serialize;
 use uuid::Uuid;
-
-use crate::modules::events::domain::{
-    Event, EventDomainError, EventPublicationStatus, EventRegistration, EventRegistrationInfo,
-    RegistrationStatus,
-};
-
 /// Dados do formulário para criação de um novo evento (rascunho ou publicação direta).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateEventRequest {
@@ -31,27 +33,28 @@ pub struct CreateEventRequest {
     pub publish_directly: bool,
     /// Indica se o evento aceita inscrições (padrão `true`).
     pub requires_registration: Option<bool>,
-    /// Limite máximo opcional de participantes (`None` / `null` significa sem limite de vagas).
-    pub max_capacity: Option<i64>,
-    /// Prazo opcional limite para inscrição.
+    /// Limite máximo opcional de participantes.
+    pub max_capacity: Option<u32>,
+    /// Instante opcional de abertura das inscrições.
+    pub registration_opens_at: Option<DateTime<Utc>>,
+    /// Prazo opcional limite para inscrição (`closes_at` da política).
     pub registration_deadline: Option<DateTime<Utc>>,
 }
-
 impl CreateEventRequest {
-    /// Constrói e valida a configuração de inscrição correspondente aos campos opcionais informados.
-    ///
-    /// # Erros
-    ///
-    /// Retorna [`EventDomainError::InvalidMaxCapacity`] caso `max_capacity` seja `<= 0`.
-    pub fn try_into_registration_info(&self) -> Result<EventRegistrationInfo, EventDomainError> {
-        EventRegistrationInfo::from_optional_signed_capacity(
+    /// Converte o limite HTTP (`u32`) para a capacidade de domínio (`i32`).
+    pub fn capacity(&self) -> Result<Option<i32>, EventDomainError> {
+        map_capacity(self.max_capacity)
+    }
+
+    /// Constrói a política de inscrição correspondente aos campos opcionais informados.
+    pub fn registration_policy(&self) -> Result<EventRegistrationPolicy, EventDomainError> {
+        EventRegistrationPolicy::new(
             self.requires_registration.unwrap_or(true),
-            self.max_capacity,
+            self.registration_opens_at,
             self.registration_deadline,
         )
     }
 }
-
 /// Dados do formulário para edição das informações de um evento existente.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateEventRequest {
@@ -71,25 +74,46 @@ pub struct UpdateEventRequest {
     pub ends_at: DateTime<Utc>,
     /// Atualização opcional da necessidade de inscrição.
     pub requires_registration: Option<bool>,
-    /// Atualização opcional do limite máximo de participantes (`None` / `null` remove o limite).
-    pub max_capacity: Option<i64>,
+    /// Atualização opcional do limite máximo de participantes.
+    #[serde(default, deserialize_with = "deserialize_capacity_update")]
+    pub max_capacity: Option<Option<u32>>,
+    /// Atualização opcional do instante de abertura das inscrições.
+    pub registration_opens_at: Option<DateTime<Utc>>,
     /// Atualização opcional do prazo de inscrição.
     pub registration_deadline: Option<DateTime<Utc>>,
 }
-
 impl UpdateEventRequest {
-    /// Constrói e valida a configuração de inscrição correspondente aos campos informados na edição.
-    ///
-    /// # Erros
-    ///
-    /// Retorna [`EventDomainError::InvalidMaxCapacity`] caso `max_capacity` seja `<= 0`.
-    pub fn try_into_registration_info(&self) -> Result<EventRegistrationInfo, EventDomainError> {
-        EventRegistrationInfo::from_optional_signed_capacity(
-            self.requires_registration.unwrap_or(true),
-            self.max_capacity,
-            self.registration_deadline,
+    /// Indica se o corpo solicita alteração de capacidade ou política de inscrição.
+    pub fn touches_registration(&self) -> bool {
+        self.requires_registration.is_some()
+            || self.max_capacity.is_some()
+            || self.registration_opens_at.is_some()
+            || self.registration_deadline.is_some()
+    }
+
+    /// Converte o limite HTTP (`u32`) para a capacidade de domínio (`i32`).
+    pub fn capacity(&self) -> Result<Option<Option<i32>>, EventDomainError> {
+        self.max_capacity.map(map_capacity).transpose()
+    }
+
+    /// Constrói a política de inscrição a partir dos campos enviados e da política atual.
+    pub fn registration_policy(
+        &self,
+        current: &EventRegistrationPolicy,
+    ) -> Result<EventRegistrationPolicy, EventDomainError> {
+        EventRegistrationPolicy::new(
+            self.requires_registration
+                .unwrap_or_else(|| current.requires_registration()),
+            self.registration_opens_at.or_else(|| current.opens_at()),
+            self.registration_deadline.or_else(|| current.closes_at()),
         )
     }
+}
+fn deserialize_capacity_update<'de, D>(deserializer: D) -> Result<Option<Option<u32>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<u32>::deserialize(deserializer).map(Some)
 }
 
 /// Corpo opcional para a ação de publicação direta de um rascunho de evento.
@@ -100,7 +124,6 @@ pub struct PublishEventRequest {
     /// Identificador opcional do gestor que realiza a publicação direta.
     pub actor_id: Option<Uuid>,
 }
-
 /// Parâmetros de query string para listagem e consulta de detalhes de eventos de um Centro Acadêmico.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ListEventsQueryParams {
@@ -111,7 +134,6 @@ pub struct ListEventsQueryParams {
     /// Quando omitido nas consultas públicas da agenda, assume `true` por padrão.
     pub only_published: Option<bool>,
 }
-
 impl ListEventsQueryParams {
     /// Retorna se a consulta deve filtrar exclusivamente eventos publicados (`true` por padrão).
     pub const fn should_filter_only_published(&self) -> bool {
@@ -121,7 +143,6 @@ impl ListEventsQueryParams {
         }
     }
 }
-
 /// Representação resumida de um evento publicado na listagem da agenda do CA ativo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventSummaryResponse {
@@ -139,34 +160,28 @@ pub struct EventSummaryResponse {
     pub ends_at: DateTime<Utc>,
     /// Situação de publicação do evento.
     pub status: EventPublicationStatus,
-    /// Limite máximo opcional de vagas configurado (`None` para eventos sem limite).
-    pub max_capacity: Option<u32>,
     /// Indica se o evento aceita novas inscrições diretas no momento.
     pub has_available_spots: bool,
     /// Número de vagas restantes quando há limite configurado (`None` para eventos sem limite).
     pub remaining_spots: Option<u32>,
 }
-
 impl From<Event> for EventSummaryResponse {
     fn from(event: Event) -> Self {
-        let max_capacity = event.registration.max_capacity;
-        let remaining_spots = event.registration.remaining_spots();
-        let has_available_spots = event.registration.has_available_spots();
+        let remaining_spots = event.remaining_spots(0);
+        let has_available_spots = event.has_available_spots(0);
         Self {
-            id: event.id,
-            academic_center_id: event.academic_center_id,
-            title: event.title,
-            location: event.location,
-            starts_at: event.starts_at,
-            ends_at: event.ends_at,
-            status: event.status,
-            max_capacity,
+            id: event.id(),
+            academic_center_id: event.academic_center_id(),
+            title: event.title().to_owned(),
+            location: event.location().to_owned(),
+            starts_at: event.starts_at(),
+            ends_at: event.ends_at(),
+            status: event.status(),
             has_available_spots,
             remaining_spots,
         }
     }
 }
-
 /// Representação completa JSON de um evento retornada pela API (listagem e detalhes).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventResponse {
@@ -188,56 +203,80 @@ pub struct EventResponse {
     pub ends_at: DateTime<Utc>,
     /// Situação de publicação do evento.
     pub status: EventPublicationStatus,
+    /// Número da revisão do conteúdo.
+    pub revision: i32,
     /// Indica se requer inscrição.
     pub requires_registration: bool,
     /// Limite máximo opcional de vagas.
     pub max_capacity: Option<u32>,
-    /// Total atual de inscrições confirmadas.
-    pub confirmed_registrations: u32,
-    /// Número de vagas restantes quando há limite configurado (`None` para eventos sem limite).
+    /// Número de vagas restantes quando há limite e contagem conhecida (`None` sem limite).
     pub remaining_spots: Option<u32>,
-    /// Indica se o evento aceita novas inscrições diretas no momento.
+    /// Indica se o evento aceita novas inscrições diretas considerando capacidade zero confirmada.
     pub has_available_spots: bool,
+    /// Instante opcional de abertura das inscrições.
+    pub registration_opens_at: Option<DateTime<Utc>>,
     /// Prazo opcional de inscrição.
     pub registration_deadline: Option<DateTime<Utc>>,
-    /// Data/hora de publicação.
-    pub published_at: Option<DateTime<Utc>>,
-    /// Data/hora de criação.
-    pub created_at: DateTime<Utc>,
-    /// Data/hora da última atualização.
-    pub updated_at: DateTime<Utc>,
 }
-
 /// Alias semântico para a resposta de detalhes de um evento publicado.
 pub type EventDetailResponse = EventResponse;
-
 impl From<Event> for EventResponse {
     fn from(event: Event) -> Self {
-        let remaining_spots = event.registration.remaining_spots();
-        let has_available_spots = event.registration.has_available_spots();
-        Self {
-            id: event.id,
-            academic_center_id: event.academic_center_id,
-            author_id: event.author_id,
-            title: event.title,
-            description: event.description,
-            location: event.location,
-            starts_at: event.starts_at,
-            ends_at: event.ends_at,
-            status: event.status,
-            requires_registration: event.registration.requires_registration,
-            max_capacity: event.registration.max_capacity,
-            confirmed_registrations: event.registration.confirmed_registrations,
-            remaining_spots,
-            has_available_spots,
-            registration_deadline: event.registration.registration_deadline,
-            published_at: event.published_at,
-            created_at: event.created_at,
-            updated_at: event.updated_at,
-        }
+        Self::with_registration_count(event, 0)
     }
 }
 
+impl EventResponse {
+    /// Calcula vagas com base nas inscrições confirmadas no armazenamento.
+    pub fn with_registration_count(event: Event, registered_count: u32) -> Self {
+        let remaining_spots = event.remaining_spots(registered_count);
+        let has_available_spots = event.has_available_spots(registered_count);
+        let capacity = event.capacity().and_then(|value| u32::try_from(value).ok());
+        let policy = event.registration();
+
+        Self {
+            id: event.id(),
+            academic_center_id: event.academic_center_id(),
+            author_id: event.author_id(),
+            title: event.title().to_owned(),
+            description: event.description().to_owned(),
+            location: event.location().to_owned(),
+            starts_at: event.starts_at(),
+            ends_at: event.ends_at(),
+            status: event.status(),
+            revision: event.revision(),
+            requires_registration: policy.requires_registration(),
+            max_capacity: capacity,
+            remaining_spots,
+            has_available_spots,
+            registration_opens_at: policy.opens_at(),
+            registration_deadline: policy.closes_at(),
+        }
+    }
+}
+/// Resposta padronizada de erro para operações da API de eventos.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventErrorResponse {
+    /// Código semântico do erro para inspeção programática.
+    pub code: String,
+    /// Mensagem descritiva em português.
+    pub message: String,
+}
+fn map_capacity(max_capacity: Option<u32>) -> Result<Option<i32>, EventDomainError> {
+    max_capacity
+        .map(|value| {
+            i32::try_from(value)
+                .map_err(|_| EventDomainError::InvalidMaxCapacity(value))
+                .and_then(|capacity| {
+                    if capacity <= 0 {
+                        Err(EventDomainError::InvalidMaxCapacity(value))
+                    } else {
+                        Ok(capacity)
+                    }
+                })
+        })
+        .transpose()
+}
 /// Representação JSON de uma inscrição (ativa ou cancelada) de um participante em um evento.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventRegistrationResponse {
@@ -256,17 +295,16 @@ pub struct EventRegistrationResponse {
     /// Mensagem informativa sobre o resultado da operação.
     pub message: String,
 }
-
 impl EventRegistrationResponse {
     /// Constrói a resposta para uma inscrição confirmada com sucesso.
     pub fn confirmed(registration: EventRegistration) -> Self {
         Self {
-            id: registration.id,
-            event_id: registration.event_id,
-            participant_id: registration.participant_id,
-            status: registration.status,
-            registered_at: registration.registered_at,
-            cancelled_at: registration.cancelled_at,
+            id: registration.id(),
+            event_id: registration.event_id(),
+            participant_id: registration.participant_id(),
+            status: registration.status(),
+            registered_at: registration.registered_at(),
+            cancelled_at: registration.cancelled_at(),
             message: "Inscrição realizada com sucesso.".to_string(),
         }
     }
@@ -274,17 +312,16 @@ impl EventRegistrationResponse {
     /// Constrói a resposta para o cancelamento de inscrição realizado com sucesso.
     pub fn cancelled(registration: EventRegistration) -> Self {
         Self {
-            id: registration.id,
-            event_id: registration.event_id,
-            participant_id: registration.participant_id,
-            status: registration.status,
-            registered_at: registration.registered_at,
-            cancelled_at: registration.cancelled_at,
+            id: registration.id(),
+            event_id: registration.event_id(),
+            participant_id: registration.participant_id(),
+            status: registration.status(),
+            registered_at: registration.registered_at(),
+            cancelled_at: registration.cancelled_at(),
             message: "Cancelamento realizado com sucesso.".to_string(),
         }
     }
 }
-
 impl From<EventRegistration> for EventRegistrationResponse {
     fn from(registration: EventRegistration) -> Self {
         if registration.is_active() {
@@ -293,13 +330,4 @@ impl From<EventRegistration> for EventRegistrationResponse {
             Self::cancelled(registration)
         }
     }
-}
-
-/// Resposta padronizada de erro para operações da API de eventos.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EventErrorResponse {
-    /// Código semântico do erro para inspeção programática.
-    pub code: String,
-    /// Mensagem descritiva em português.
-    pub message: String,
 }

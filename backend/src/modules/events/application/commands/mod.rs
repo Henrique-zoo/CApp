@@ -1,14 +1,13 @@
-//! Comandos e casos de uso de escrita da camada de aplicação para criação, edição,
-//! publicação direta, inscrição e cancelamento de inscrição em eventos.
+//! Comandos da camada de aplicação para criação, edição e publicação de eventos.
 
+use super::services::EventApplicationError;
+use super::services::EventRepository;
+use crate::modules::events::domain::EventRegistration;
+use crate::modules::events::domain::EventRegistrationPolicy;
+use chrono::DateTime;
+use chrono::Utc;
 use std::sync::Arc;
-
-use chrono::{DateTime, Utc};
 use uuid::Uuid;
-
-use super::services::{EventApplicationError, EventRepository};
-use crate::modules::events::domain::{EventRegistration, EventRegistrationInfo};
-
 /// Comando para criar um novo evento (em rascunho ou publicado diretamente) em um Centro Acadêmico.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreateEventCommand {
@@ -28,10 +27,11 @@ pub struct CreateEventCommand {
     pub ends_at: DateTime<Utc>,
     /// Quando `true`, publica o evento diretamente sem exigir homologação; quando `false`, salva como rascunho.
     pub publish_directly: bool,
-    /// Configuração de inscrição e limite opcional de vagas.
-    pub registration: EventRegistrationInfo,
+    /// Capacidade máxima opcional de participantes.
+    pub capacity: Option<i32>,
+    /// Política mínima de inscrição (`enabled` / `opens_at` / `closes_at`).
+    pub registration: EventRegistrationPolicy,
 }
-
 /// Comando para editar as informações de um evento existente no Centro Acadêmico.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateEventCommand {
@@ -51,10 +51,11 @@ pub struct UpdateEventCommand {
     pub starts_at: DateTime<Utc>,
     /// Nova data e horário de término do evento.
     pub ends_at: DateTime<Utc>,
-    /// Nova configuração opcional de inscrição.
-    pub registration: Option<EventRegistrationInfo>,
+    /// Nova capacidade máxima opcional (`Some(None)` limpa o limite; `None` preserva).
+    pub capacity: Option<Option<i32>>,
+    /// Nova política opcional de inscrição.
+    pub registration: Option<EventRegistrationPolicy>,
 }
-
 /// Comando para publicar diretamente um evento salvo em rascunho.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublishEventCommand {
@@ -65,7 +66,6 @@ pub struct PublishEventCommand {
     /// Identificador opcional do gestor que executa a publicação direta.
     pub actor_id: Option<Uuid>,
 }
-
 /// Comando para inscrever um usuário autenticado em um evento publicado.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RegisterInEventCommand {
@@ -76,7 +76,6 @@ pub struct RegisterInEventCommand {
     /// Identificador opcional do Centro Acadêmico ativo para validação de isolamento.
     pub academic_center_id: Option<Uuid>,
 }
-
 impl RegisterInEventCommand {
     /// Constrói um comando de inscrição em um evento.
     pub const fn new(event_id: Uuid, participant_id: Uuid) -> Self {
@@ -100,7 +99,6 @@ impl RegisterInEventCommand {
         }
     }
 }
-
 /// Comando para cancelar a inscrição ativa de um usuário autenticado em um evento.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CancelEventRegistrationCommand {
@@ -111,7 +109,6 @@ pub struct CancelEventRegistrationCommand {
     /// Identificador opcional do Centro Acadêmico ativo para validação de isolamento.
     pub academic_center_id: Option<Uuid>,
 }
-
 impl CancelEventRegistrationCommand {
     /// Constrói um comando de cancelamento de inscrição em um evento.
     pub const fn new(event_id: Uuid, participant_id: Uuid) -> Self {
@@ -135,7 +132,6 @@ impl CancelEventRegistrationCommand {
         }
     }
 }
-
 /// Caso de uso para registrar a inscrição de um usuário autenticado em um evento publicado.
 #[derive(Debug, Clone)]
 pub struct RegisterParticipantInEventUseCase<R>
@@ -144,7 +140,6 @@ where
 {
     repository: Arc<R>,
 }
-
 impl<R> RegisterParticipantInEventUseCase<R>
 where
     R: EventRepository + ?Sized,
@@ -176,7 +171,6 @@ where
             .await
     }
 }
-
 /// Caso de uso para cancelar a inscrição ativa de um usuário autenticado em um evento.
 #[derive(Debug, Clone)]
 pub struct CancelEventRegistrationUseCase<R>
@@ -185,7 +179,6 @@ where
 {
     repository: Arc<R>,
 }
-
 impl<R> CancelEventRegistrationUseCase<R>
 where
     R: EventRepository + ?Sized,

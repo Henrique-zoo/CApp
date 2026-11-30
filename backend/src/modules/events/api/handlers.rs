@@ -5,39 +5,45 @@
 //! permissão [`DIRECT_EVENT_MANAGEMENT_PERMISSION`](crate::modules::events::domain::DIRECT_EVENT_MANAGEMENT_PERMISSION)
 //! no respectivo Centro Acadêmico possam publicar diretamente (sem homologação) e editar eventos.
 
+use super::dto::CreateEventRequest;
+use super::dto::EventDetailResponse;
+use super::dto::EventErrorResponse;
+use super::dto::EventRegistrationResponse;
+use super::dto::EventResponse;
+use super::dto::ListEventsQueryParams;
+use super::dto::PublishEventRequest;
+use super::dto::UpdateEventRequest;
+use crate::api::state::AppState;
+use crate::modules::events::application::CancelEventRegistrationCommand;
+use crate::modules::events::application::CancelEventRegistrationUseCase;
+use crate::modules::events::application::CreateEventCommand;
+use crate::modules::events::application::EventApplicationError;
+use crate::modules::events::application::EventRepository;
+use crate::modules::events::application::EventService;
+use crate::modules::events::application::GetEventByIdQuery;
+use crate::modules::events::application::GetPublishedEventDetailQuery;
+use crate::modules::events::application::GetPublishedEventDetailUseCase;
+use crate::modules::events::application::ListCaEventsQuery;
+use crate::modules::events::application::ListPublishedEventsByCaQuery;
+use crate::modules::events::application::ListPublishedEventsByCaUseCase;
+use crate::modules::events::application::PublishEventCommand;
+use crate::modules::events::application::RegisterInEventCommand;
+use crate::modules::events::application::RegisterParticipantInEventUseCase;
+use crate::modules::events::application::UpdateEventCommand;
+use crate::modules::events::domain::EventDomainError;
+use crate::modules::events::infrastructure::PostgresEventAuthorizationService;
+use crate::modules::events::infrastructure::PostgresEventRepository;
+use crate::modules::identity::api::AuthenticatedUser;
+use axum::Json;
+use axum::extract::Path;
+use axum::extract::Query;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::response::Response;
 use std::sync::Arc;
-
-use axum::{
-    Json,
-    extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-};
 use uuid::Uuid;
-
-use super::dto::{
-    CreateEventRequest, EventDetailResponse, EventErrorResponse, EventRegistrationResponse,
-    EventResponse, ListEventsQueryParams, PublishEventRequest, UpdateEventRequest,
-};
-use crate::{
-    api::state::AppState,
-    modules::{
-        events::{
-            application::{
-                CancelEventRegistrationCommand, CancelEventRegistrationUseCase, CreateEventCommand,
-                EventApplicationError, EventAuthorizationPort, EventRepository, EventService,
-                GetEventByIdQuery, GetPublishedEventDetailQuery, GetPublishedEventDetailUseCase,
-                ListCaEventsQuery, ListPublishedEventsByCaQuery, ListPublishedEventsByCaUseCase,
-                PublishEventCommand, RegisterInEventCommand, RegisterParticipantInEventUseCase,
-                UpdateEventCommand,
-            },
-            domain::EventDomainError,
-            infrastructure::{PostgresEventAuthorizationService, PostgresEventRepository},
-        },
-        identity::api::AuthenticatedUser,
-    },
-};
-
 /// Extrai o identificador do Centro Acadêmico ativo a partir dos parâmetros de query
 /// (`ca_id` / `academic_center_id`) ou dos cabeçalhos HTTP (`X-Academic-Center-Id`, `X-Active-Ca-Id`).
 fn extract_active_ca_id(params: &ListEventsQueryParams, headers: &HeaderMap) -> Option<Uuid> {
@@ -55,7 +61,6 @@ fn extract_active_ca_id(params: &ListEventsQueryParams, headers: &HeaderMap) -> 
 
     None
 }
-
 /// Converte um [`EventApplicationError`] em resposta HTTP com status e código semântico adequados.
 fn map_application_error(error: EventApplicationError) -> Response {
     let (status, code) = match &error {
@@ -66,13 +71,10 @@ fn map_application_error(error: EventApplicationError) -> Response {
             EventDomainError::InvalidEventPeriod { .. } => {
                 (StatusCode::BAD_REQUEST, "invalid_period")
             }
-            EventDomainError::InvalidMaxCapacity(_) => {
-                (StatusCode::BAD_REQUEST, "invalid_max_capacity")
-            }
-            EventDomainError::CapacityExceeded { .. } => (StatusCode::CONFLICT, "event_full"),
             EventDomainError::EventNotPublished => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "event_not_available")
             }
+            EventDomainError::CapacityExceeded { .. } => (StatusCode::CONFLICT, "event_full"),
             _ => (StatusCode::BAD_REQUEST, "validation_error"),
         },
         EventApplicationError::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
@@ -85,11 +87,11 @@ fn map_application_error(error: EventApplicationError) -> Response {
         EventApplicationError::ActiveRegistrationNotFound { .. } => {
             (StatusCode::CONFLICT, "no_active_registration")
         }
-        EventApplicationError::EventFull { .. } => (StatusCode::CONFLICT, "event_full"),
         EventApplicationError::PermissionDenied => (StatusCode::FORBIDDEN, "permission_denied"),
         EventApplicationError::Repository(_) => {
             (StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
         }
+        EventApplicationError::EventFull { .. } => (StatusCode::CONFLICT, "event_full"),
     };
 
     let body = Json(EventErrorResponse {
@@ -98,42 +100,37 @@ fn map_application_error(error: EventApplicationError) -> Response {
     });
     (status, body).into_response()
 }
-
+fn repository(state: &AppState) -> PostgresEventRepository {
+    PostgresEventRepository::new(state.pg_database.pool.clone())
+}
+fn authorized_service(
+    state: &AppState,
+) -> EventService<PostgresEventRepository, PostgresEventAuthorizationService> {
+    EventService::with_authorizer(
+        repository(state),
+        PostgresEventAuthorizationService::new(state.pg_database.pool.clone()),
+    )
+}
 /// Handler `POST /api/v1/events` para criar um novo evento (rascunho ou publicado diretamente).
 ///
 /// Verifica se o usuário autenticado (ou autor informado) possui a permissão
 /// `DIRECT_EVENT_MANAGEMENT_PERMISSION` no Centro Acadêmico antes de criar/publicar diretamente.
 pub async fn create_event_handler(
     State(state): State<AppState>,
-    authenticated_user: Option<AuthenticatedUser>,
+    authenticated_user: AuthenticatedUser,
     Json(payload): Json<CreateEventRequest>,
 ) -> Response {
-    let service = EventService::with_authorizer(
-        PostgresEventRepository::new(state.pool.clone()),
-        PostgresEventAuthorizationService::new(state.pool),
-    );
-    execute_create_event(service, authenticated_user, payload).await
-}
-
-async fn execute_create_event<R, A>(
-    service: EventService<R, A>,
-    authenticated_user: Option<AuthenticatedUser>,
-    payload: CreateEventRequest,
-) -> Response
-where
-    R: EventRepository,
-    A: EventAuthorizationPort,
-{
-    let registration = match payload.try_into_registration_info() {
-        Ok(reg) => reg,
-        Err(domain_err) => {
-            return map_application_error(EventApplicationError::Domain(domain_err));
-        }
+    let capacity = match payload.capacity() {
+        Ok(capacity) => capacity,
+        Err(error) => return map_application_error(EventApplicationError::Domain(error)),
     };
-    let author_id = authenticated_user
-        .map(|user| user.user_id)
-        .unwrap_or(payload.author_id);
+    let registration = match payload.registration_policy() {
+        Ok(policy) => policy,
+        Err(error) => return map_application_error(EventApplicationError::Domain(error)),
+    };
 
+    let author_id = authenticated_user.user_id;
+    let service = authorized_service(&state);
     let command = CreateEventCommand {
         academic_center_id: payload.academic_center_id,
         author_id,
@@ -143,11 +140,51 @@ where
         starts_at: payload.starts_at,
         ends_at: payload.ends_at,
         publish_directly: payload.publish_directly,
+        capacity,
         registration,
     };
 
     match service.create_event(command).await {
         Ok(event) => (StatusCode::CREATED, Json(EventResponse::from(event))).into_response(),
+        Err(error) => map_application_error(error),
+    }
+}
+async fn response_event<R: EventRepository>(
+    repo: &R,
+    event: crate::modules::events::domain::Event,
+) -> Result<EventResponse, EventApplicationError> {
+    let count = repo
+        .list_registrations_by_event(event.id())
+        .await?
+        .iter()
+        .filter(|registration| registration.is_active())
+        .count();
+    Ok(EventDetailResponse::with_registration_count(
+        event,
+        u32::try_from(count).unwrap_or(u32::MAX),
+    ))
+}
+
+async fn respond_events<R: EventRepository>(
+    repo: &R,
+    events: Vec<crate::modules::events::domain::Event>,
+) -> Response {
+    let mut response = Vec::with_capacity(events.len());
+    for event in events {
+        match response_event(repo, event).await {
+            Ok(event) => response.push(event),
+            Err(error) => return map_application_error(error),
+        }
+    }
+    Json(response).into_response()
+}
+
+async fn respond_event<R: EventRepository>(
+    repo: &R,
+    event: crate::modules::events::domain::Event,
+) -> Response {
+    match response_event(repo, event).await {
+        Ok(event) => Json(event).into_response(),
         Err(error) => map_application_error(error),
     }
 }
@@ -158,10 +195,9 @@ pub async fn list_published_events_handler(
     headers: HeaderMap,
     Query(params): Query<ListEventsQueryParams>,
 ) -> Response {
-    let repo = Arc::new(PostgresEventRepository::new(state.pool));
+    let repo = Arc::new(repository(&state));
     execute_list_published_events(repo, &params, &headers).await
 }
-
 async fn execute_list_published_events<R: EventRepository>(
     repo: Arc<R>,
     params: &ListEventsQueryParams,
@@ -176,28 +212,19 @@ async fn execute_list_published_events<R: EventRepository>(
     };
 
     if params.should_filter_only_published() {
-        let use_case = ListPublishedEventsByCaUseCase::new(repo);
+        let use_case = ListPublishedEventsByCaUseCase::new(Arc::clone(&repo));
         let query = ListPublishedEventsByCaQuery::new(ca_id);
         match use_case.execute(query).await {
-            Ok(events) => {
-                let response: Vec<EventResponse> =
-                    events.into_iter().map(EventResponse::from).collect();
-                (StatusCode::OK, Json(response)).into_response()
-            }
+            Ok(events) => respond_events(repo.as_ref(), events).await,
             Err(error) => map_application_error(error),
         }
     } else {
         match repo.list_by_academic_center(ca_id, false).await {
-            Ok(events) => {
-                let response: Vec<EventResponse> =
-                    events.into_iter().map(EventResponse::from).collect();
-                (StatusCode::OK, Json(response)).into_response()
-            }
+            Ok(events) => respond_events(repo.as_ref(), events).await,
             Err(error) => map_application_error(error),
         }
     }
 }
-
 /// Handler `GET /api/v1/events/{id}` para consultar os detalhes de um evento pelo seu identificador.
 ///
 /// Respeita o isolamento por CA ativo (quando informado via query `ca_id` ou cabeçalho
@@ -208,11 +235,10 @@ pub async fn get_event_handler(
     Path(id): Path<Uuid>,
     Query(params): Query<ListEventsQueryParams>,
 ) -> Response {
-    let repo = PostgresEventRepository::new(state.pool);
+    let repo = repository(&state);
     execute_get_event_by_id(repo, id, &params, &headers).await
 }
-
-async fn execute_get_event_by_id<R: EventRepository>(
+async fn execute_get_event_by_id<R: EventRepository + Clone>(
     repo: R,
     id: Uuid,
     params: &ListEventsQueryParams,
@@ -222,63 +248,72 @@ async fn execute_get_event_by_id<R: EventRepository>(
     let only_published = params.should_filter_only_published();
 
     if only_published {
-        let use_case = GetPublishedEventDetailUseCase::new(Arc::new(repo));
+        let use_case = GetPublishedEventDetailUseCase::new(Arc::new(repo.clone()));
         let query = match active_ca_id {
             Some(ca_id) => GetPublishedEventDetailQuery::for_academic_center(id, ca_id),
             None => GetPublishedEventDetailQuery::new(id),
         };
         match use_case.execute(query).await {
-            Ok(event) => (StatusCode::OK, Json(EventDetailResponse::from(event))).into_response(),
+            Ok(event) => respond_event(&repo, event).await,
             Err(error) => map_application_error(error),
         }
     } else {
-        let service = EventService::new(repo);
+        let service = EventService::new(repo.clone());
         let query = GetEventByIdQuery {
             event_id: id,
             academic_center_id: active_ca_id,
             only_published: false,
         };
         match service.get_event_by_id(query).await {
-            Ok(event) => (StatusCode::OK, Json(EventDetailResponse::from(event))).into_response(),
+            Ok(event) => respond_event(&repo, event).await,
             Err(error) => map_application_error(error),
         }
     }
 }
-
 /// Handler `PUT /api/v1/events/{id}` para editar as informações de um evento existente.
 pub async fn update_event_handler(
     State(state): State<AppState>,
-    authenticated_user: Option<AuthenticatedUser>,
+    authenticated_user: AuthenticatedUser,
     Path(id): Path<Uuid>,
     Json(payload): Json<UpdateEventRequest>,
 ) -> Response {
-    let service = EventService::with_authorizer(
-        PostgresEventRepository::new(state.pool.clone()),
-        PostgresEventAuthorizationService::new(state.pool),
-    );
-    execute_update_event(service, authenticated_user, id, payload).await
-}
+    let service = authorized_service(&state);
 
-async fn execute_update_event<R, A>(
-    service: EventService<R, A>,
-    authenticated_user: Option<AuthenticatedUser>,
-    id: Uuid,
-    payload: UpdateEventRequest,
-) -> Response
-where
-    R: EventRepository,
-    A: EventAuthorizationPort,
-{
-    let registration = match payload.try_into_registration_info() {
-        Ok(reg) => Some(reg),
-        Err(domain_err) => {
-            return map_application_error(EventApplicationError::Domain(domain_err));
-        }
+    let (capacity, registration) = if payload.touches_registration() {
+        let existing = match service
+            .get_event_by_id(GetEventByIdQuery {
+                event_id: id,
+                academic_center_id: None,
+                only_published: false,
+            })
+            .await
+        {
+            Ok(event) => event,
+            Err(error) => return map_application_error(error),
+        };
+
+        let capacity = if payload.max_capacity.is_some() {
+            match payload.capacity() {
+                Ok(capacity) => capacity,
+                Err(error) => {
+                    return map_application_error(EventApplicationError::Domain(error));
+                }
+            }
+        } else {
+            None
+        };
+
+        let registration = match payload.registration_policy(existing.registration()) {
+            Ok(policy) => Some(policy),
+            Err(error) => return map_application_error(EventApplicationError::Domain(error)),
+        };
+
+        (capacity, registration)
+    } else {
+        (None, None)
     };
 
-    let actor_id = authenticated_user
-        .map(|user| user.user_id)
-        .or(payload.actor_id);
+    let actor_id = Some(authenticated_user.user_id);
 
     let command = UpdateEventCommand {
         event_id: id,
@@ -289,6 +324,7 @@ where
         location: payload.location,
         starts_at: payload.starts_at,
         ends_at: payload.ends_at,
+        capacity,
         registration,
     };
 
@@ -297,7 +333,6 @@ where
         Err(error) => map_application_error(error),
     }
 }
-
 /// Handler `POST /api/v1/events/{id}/publish` para publicar diretamente um evento em rascunho.
 ///
 /// Extrai o usuário autenticado via [`AuthenticatedUser`] e verifica por meio de
@@ -309,10 +344,7 @@ pub async fn publish_event_handler(
     Path(id): Path<Uuid>,
     payload: Option<Json<PublishEventRequest>>,
 ) -> Response {
-    let service = EventService::with_authorizer(
-        PostgresEventRepository::new(state.pool.clone()),
-        PostgresEventAuthorizationService::new(state.pool),
-    );
+    let service = authorized_service(&state);
     let body = payload.map(|json| json.0).unwrap_or_default();
 
     let command = PublishEventCommand {
@@ -326,74 +358,61 @@ pub async fn publish_event_handler(
         Err(error) => map_application_error(error),
     }
 }
-
 /// Handler `GET /api/v1/academic-centers/{ca_id}/events` para listar eventos de um Centro Acadêmico.
 pub async fn list_ca_events_handler(
     State(state): State<AppState>,
     Path(ca_id): Path<Uuid>,
     Query(params): Query<ListEventsQueryParams>,
 ) -> Response {
-    let repo = PostgresEventRepository::new(state.pool);
+    let repo = repository(&state);
     execute_list_ca_events(repo, ca_id, &params).await
 }
-
-async fn execute_list_ca_events<R: EventRepository>(
+async fn execute_list_ca_events<R: EventRepository + Clone>(
     repo: R,
     ca_id: Uuid,
     params: &ListEventsQueryParams,
 ) -> Response {
     let only_published = params.should_filter_only_published();
     if only_published {
-        let use_case = ListPublishedEventsByCaUseCase::new(Arc::new(repo));
+        let use_case = ListPublishedEventsByCaUseCase::new(Arc::new(repo.clone()));
         let query = ListPublishedEventsByCaQuery::new(ca_id);
         match use_case.execute(query).await {
-            Ok(events) => {
-                let response: Vec<EventResponse> =
-                    events.into_iter().map(EventResponse::from).collect();
-                (StatusCode::OK, Json(response)).into_response()
-            }
+            Ok(events) => respond_events(&repo, events).await,
             Err(error) => map_application_error(error),
         }
     } else {
-        let service = EventService::new(repo);
+        let service = EventService::new(repo.clone());
         let query = ListCaEventsQuery {
             academic_center_id: ca_id,
             only_published: false,
         };
         match service.list_ca_events(query).await {
-            Ok(events) => {
-                let response: Vec<EventResponse> =
-                    events.into_iter().map(EventResponse::from).collect();
-                (StatusCode::OK, Json(response)).into_response()
-            }
+            Ok(events) => respond_events(&repo, events).await,
             Err(error) => map_application_error(error),
         }
     }
 }
-
 /// Handler `GET /api/v1/academic-centers/{ca_id}/events/{id}` para consultar detalhes de um evento publicado de um CA específico.
 pub async fn get_ca_event_detail_handler(
     State(state): State<AppState>,
     Path((ca_id, id)): Path<(Uuid, Uuid)>,
 ) -> Response {
-    let repo = Arc::new(PostgresEventRepository::new(state.pool));
+    let repo = Arc::new(repository(&state));
     execute_get_ca_event_detail(repo, ca_id, id).await
 }
-
 async fn execute_get_ca_event_detail<R: EventRepository>(
     repo: Arc<R>,
     ca_id: Uuid,
     id: Uuid,
 ) -> Response {
-    let use_case = GetPublishedEventDetailUseCase::new(repo);
+    let use_case = GetPublishedEventDetailUseCase::new(Arc::clone(&repo));
     let query = GetPublishedEventDetailQuery::for_academic_center(id, ca_id);
 
     match use_case.execute(query).await {
-        Ok(event) => (StatusCode::OK, Json(EventDetailResponse::from(event))).into_response(),
+        Ok(event) => respond_event(repo.as_ref(), event).await,
         Err(error) => map_application_error(error),
     }
 }
-
 /// Handler `POST /api/v1/events/{id}/registrations` para inscrever o usuário autenticado em um evento publicado.
 pub async fn register_in_event_handler(
     State(state): State<AppState>,
@@ -402,21 +421,19 @@ pub async fn register_in_event_handler(
     Path(id): Path<Uuid>,
     Query(params): Query<ListEventsQueryParams>,
 ) -> Response {
-    let repo = Arc::new(PostgresEventRepository::new(state.pool));
+    let repo = Arc::new(repository(&state));
     let active_ca_id = extract_active_ca_id(&params, &headers);
     execute_register_in_event(repo, id, authenticated_user.user_id, active_ca_id).await
 }
-
 /// Handler `POST /api/v1/academic-centers/{ca_id}/events/{id}/registrations` para inscrever o usuário autenticado em um evento publicado de um CA específico.
 pub async fn register_in_ca_event_handler(
     State(state): State<AppState>,
     authenticated_user: AuthenticatedUser,
     Path((ca_id, id)): Path<(Uuid, Uuid)>,
 ) -> Response {
-    let repo = Arc::new(PostgresEventRepository::new(state.pool));
+    let repo = Arc::new(repository(&state));
     execute_register_in_event(repo, id, authenticated_user.user_id, Some(ca_id)).await
 }
-
 async fn execute_register_in_event<R: EventRepository>(
     repo: Arc<R>,
     event_id: Uuid,
@@ -439,7 +456,6 @@ async fn execute_register_in_event<R: EventRepository>(
         Err(error) => map_application_error(error),
     }
 }
-
 /// Handler `DELETE /api/v1/events/{id}/registrations` para cancelar a inscrição ativa do usuário autenticado em um evento.
 pub async fn cancel_event_registration_handler(
     State(state): State<AppState>,
@@ -448,21 +464,19 @@ pub async fn cancel_event_registration_handler(
     Path(id): Path<Uuid>,
     Query(params): Query<ListEventsQueryParams>,
 ) -> Response {
-    let repo = Arc::new(PostgresEventRepository::new(state.pool));
+    let repo = Arc::new(repository(&state));
     let active_ca_id = extract_active_ca_id(&params, &headers);
     execute_cancel_event_registration(repo, id, authenticated_user.user_id, active_ca_id).await
 }
-
 /// Handler `DELETE /api/v1/academic-centers/{ca_id}/events/{id}/registrations` para cancelar a inscrição ativa do usuário autenticado em um evento de um CA específico.
 pub async fn cancel_ca_event_registration_handler(
     State(state): State<AppState>,
     authenticated_user: AuthenticatedUser,
     Path((ca_id, id)): Path<(Uuid, Uuid)>,
 ) -> Response {
-    let repo = Arc::new(PostgresEventRepository::new(state.pool));
+    let repo = Arc::new(repository(&state));
     execute_cancel_event_registration(repo, id, authenticated_user.user_id, Some(ca_id)).await
 }
-
 async fn execute_cancel_event_registration<R: EventRepository>(
     repo: Arc<R>,
     event_id: Uuid,
@@ -485,11 +499,14 @@ async fn execute_cancel_event_registration<R: EventRepository>(
         Err(error) => map_application_error(error),
     }
 }
-
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
+    use super::*;
+    use crate::modules::events::domain::EventRegistrationInfo;
+    use crate::modules::events::{
+        application::InMemoryEventRepository,
+        domain::{Event, EventPublicationStatus, RegistrationStatus},
+    };
     use axum::{
         Router,
         body::{Body, to_bytes},
@@ -497,14 +514,8 @@ mod tests {
         routing::{get, post},
     };
     use chrono::{Duration, Utc};
+    use std::sync::Arc;
     use tower::ServiceExt;
-
-    use super::*;
-    use crate::modules::events::{
-        application::InMemoryEventRepository,
-        domain::{Event, EventPublicationStatus, EventRegistrationInfo, RegistrationStatus},
-    };
-
     fn test_read_router(repo: Arc<InMemoryEventRepository>) -> Router {
         Router::new()
             .route(
@@ -514,14 +525,6 @@ mod tests {
                      headers: HeaderMap,
                      Query(params): Query<ListEventsQueryParams>| async move {
                         execute_list_published_events(repo, &params, &headers).await
-                    },
-                )
-                .post(
-                    |State(repo): State<Arc<InMemoryEventRepository>>,
-                     authenticated_user: Option<AuthenticatedUser>,
-                     Json(payload): Json<CreateEventRequest>| async move {
-                        let service = EventService::new(repo.as_ref().clone());
-                        execute_create_event(service, authenticated_user, payload).await
                     },
                 ),
             )
@@ -533,15 +536,6 @@ mod tests {
                      Path(id): Path<Uuid>,
                      Query(params): Query<ListEventsQueryParams>| async move {
                         execute_get_event_by_id(repo.as_ref().clone(), id, &params, &headers).await
-                    },
-                )
-                .put(
-                    |State(repo): State<Arc<InMemoryEventRepository>>,
-                     authenticated_user: Option<AuthenticatedUser>,
-                     Path(id): Path<Uuid>,
-                     Json(payload): Json<UpdateEventRequest>| async move {
-                        let service = EventService::new(repo.as_ref().clone());
-                        execute_update_event(service, authenticated_user, id, payload).await
                     },
                 ),
             )
@@ -625,7 +619,6 @@ mod tests {
             )
             .with_state(repo)
     }
-
     fn build_event(
         ca_id: Uuid,
         title: &str,
@@ -635,30 +628,23 @@ mod tests {
         let now = Utc::now();
         let starts_at = now + Duration::hours(starts_in_hours);
         let ends_at = starts_at + Duration::hours(2);
-        let published_at = if status == EventPublicationStatus::Published {
-            Some(now)
-        } else {
-            None
-        };
 
-        Event {
-            id: Uuid::new_v4(),
-            academic_center_id: ca_id,
-            author_id: Uuid::new_v4(),
-            title: title.to_string(),
-            description: format!("Descrição detalhada de {title}"),
-            location: "Auditório Principal".to_string(),
+        Event::new(
+            Uuid::new_v4(),
+            ca_id,
+            Uuid::new_v4(),
+            title.to_string(),
+            format!("Descrição detalhada de {title}"),
+            "Auditório Principal".to_string(),
             starts_at,
             ends_at,
+            Some(100),
             status,
-            registration: EventRegistrationInfo::with_capacity(100)
-                .expect("configuração de inscrição válida"),
-            published_at,
-            created_at: now,
-            updated_at: now,
-        }
+            1,
+            EventRegistrationInfo::unrestricted(),
+        )
+        .unwrap()
     }
-
     #[tokio::test]
     async fn get_events_lists_only_published_events_for_active_ca() {
         let ca_cc = Uuid::new_v4();
@@ -680,7 +666,7 @@ mod tests {
         let pending = build_event(
             ca_cc,
             "Proposta Pendente",
-            EventPublicationStatus::PendingApproval,
+            EventPublicationStatus::PendingReview,
             96,
         );
         let other_ca = build_event(
@@ -714,12 +700,11 @@ mod tests {
         let listed: Vec<EventResponse> = serde_json::from_slice(&body).unwrap();
 
         assert_eq!(listed.len(), 2);
-        assert_eq!(listed[0].id, published_1.id);
+        assert_eq!(listed[0].id, published_1.id());
         assert_eq!(listed[0].title, "Semana da Computação");
-        assert_eq!(listed[1].id, published_2.id);
+        assert_eq!(listed[1].id, published_2.id());
         assert_eq!(listed[1].title, "Torneio de Programação");
     }
-
     #[tokio::test]
     async fn get_events_returns_empty_list_when_ca_has_no_published_events() {
         let ca_cc = Uuid::new_v4();
@@ -742,7 +727,6 @@ mod tests {
         let listed: Vec<EventResponse> = serde_json::from_slice(&body).unwrap();
         assert!(listed.is_empty());
     }
-
     #[tokio::test]
     async fn get_event_details_enforces_published_status_and_ca_isolation() {
         let ca_cc = Uuid::new_v4();
@@ -763,7 +747,7 @@ mod tests {
         let pending_cc = build_event(
             ca_cc,
             "Proposta Não Homologada",
-            EventPublicationStatus::PendingApproval,
+            EventPublicationStatus::PendingReview,
             72,
         );
         let published_fisica = build_event(
@@ -788,7 +772,7 @@ mod tests {
                 Request::builder()
                     .uri(format!(
                         "/api/v1/academic-centers/{ca_cc}/events/{}",
-                        published_cc.id
+                        published_cc.id()
                     ))
                     .body(Body::empty())
                     .unwrap(),
@@ -798,7 +782,7 @@ mod tests {
         assert_eq!(ok_response.status(), StatusCode::OK);
         let body = to_bytes(ok_response.into_body(), usize::MAX).await.unwrap();
         let detail: EventDetailResponse = serde_json::from_slice(&body).unwrap();
-        assert_eq!(detail.id, published_cc.id);
+        assert_eq!(detail.id, published_cc.id());
         assert_eq!(detail.title, "Hackathon de Inverno");
         assert_eq!(detail.max_capacity, Some(100));
 
@@ -809,7 +793,7 @@ mod tests {
                 Request::builder()
                     .uri(format!(
                         "/api/v1/events/{}?ca_id={ca_cc}",
-                        published_fisica.id
+                        published_fisica.id()
                     ))
                     .body(Body::empty())
                     .unwrap(),
@@ -823,7 +807,7 @@ mod tests {
             .clone()
             .oneshot(
                 Request::builder()
-                    .uri(format!("/api/v1/events/{}?ca_id={ca_cc}", draft_cc.id))
+                    .uri(format!("/api/v1/events/{}?ca_id={ca_cc}", draft_cc.id()))
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -837,7 +821,7 @@ mod tests {
                 Request::builder()
                     .uri(format!(
                         "/api/v1/academic-centers/{ca_cc}/events/{}",
-                        pending_cc.id
+                        pending_cc.id()
                     ))
                     .body(Body::empty())
                     .unwrap(),
@@ -846,7 +830,6 @@ mod tests {
             .unwrap();
         assert_eq!(pending_response.status(), StatusCode::NOT_FOUND);
     }
-
     #[tokio::test]
     async fn post_and_delete_event_registration_succeeds_for_published_event() {
         let ca_cc = Uuid::new_v4();
@@ -871,7 +854,7 @@ mod tests {
                     .method("POST")
                     .uri(format!(
                         "/api/v1/academic-centers/{ca_cc}/events/{}/registrations",
-                        published.id
+                        published.id()
                     ))
                     .header("X-User-Id", student.to_string())
                     .body(Body::empty())
@@ -884,9 +867,9 @@ mod tests {
             .await
             .unwrap();
         let registration: EventRegistrationResponse = serde_json::from_slice(&body).unwrap();
-        assert_eq!(registration.event_id, published.id);
+        assert_eq!(registration.event_id, published.id());
         assert_eq!(registration.participant_id, student);
-        assert_eq!(registration.status, RegistrationStatus::Confirmed);
+        assert_eq!(registration.status, RegistrationStatus::Registered);
         assert!(registration.cancelled_at.is_none());
 
         // 2. DELETE /api/v1/academic-centers/{ca_id}/events/{id}/registrations -> 200 OK
@@ -896,7 +879,7 @@ mod tests {
                     .method("DELETE")
                     .uri(format!(
                         "/api/v1/academic-centers/{ca_cc}/events/{}/registrations",
-                        published.id
+                        published.id()
                     ))
                     .header("X-User-Id", student.to_string())
                     .body(Body::empty())
@@ -907,12 +890,11 @@ mod tests {
         assert_eq!(cancel_res.status(), StatusCode::OK);
         let body = to_bytes(cancel_res.into_body(), usize::MAX).await.unwrap();
         let cancelled: EventRegistrationResponse = serde_json::from_slice(&body).unwrap();
-        assert_eq!(cancelled.event_id, published.id);
+        assert_eq!(cancelled.event_id, published.id());
         assert_eq!(cancelled.participant_id, student);
         assert_eq!(cancelled.status, RegistrationStatus::Cancelled);
         assert!(cancelled.cancelled_at.is_some());
     }
-
     #[tokio::test]
     async fn post_event_registration_rejects_duplicate_and_unpublished_or_other_ca() {
         let ca_cc = Uuid::new_v4();
@@ -928,7 +910,7 @@ mod tests {
         let pending_cc = build_event(
             ca_cc,
             "Hackathon em análise",
-            EventPublicationStatus::PendingApproval,
+            EventPublicationStatus::PendingReview,
             48,
         );
         let draft_cc = build_event(ca_cc, "Oficina Rascunho", EventPublicationStatus::Draft, 72);
@@ -948,7 +930,7 @@ mod tests {
                     .method("POST")
                     .uri(format!(
                         "/api/v1/events/{}/registrations?ca_id={ca_cc}",
-                        published_cc.id
+                        published_cc.id()
                     ))
                     .header("X-User-Id", student.to_string())
                     .body(Body::empty())
@@ -966,7 +948,7 @@ mod tests {
                     .method("POST")
                     .uri(format!(
                         "/api/v1/events/{}/registrations?ca_id={ca_cc}",
-                        published_cc.id
+                        published_cc.id()
                     ))
                     .header("X-User-Id", student.to_string())
                     .body(Body::empty())
@@ -990,7 +972,7 @@ mod tests {
                         .method("POST")
                         .uri(format!(
                             "/api/v1/events/{}/registrations?ca_id={ca_cc}",
-                            unpublished.id
+                            unpublished.id()
                         ))
                         .header("X-User-Id", student.to_string())
                         .body(Body::empty())
@@ -1011,7 +993,7 @@ mod tests {
                     .method("POST")
                     .uri(format!(
                         "/api/v1/academic-centers/{ca_fisica}/events/{}/registrations",
-                        published_cc.id
+                        published_cc.id()
                     ))
                     .header("X-User-Id", student.to_string())
                     .body(Body::empty())
@@ -1021,7 +1003,6 @@ mod tests {
             .unwrap();
         assert_eq!(cross_ca_res.status(), StatusCode::NOT_FOUND);
     }
-
     #[tokio::test]
     async fn delete_event_registration_rejects_when_no_active_registration_exists() {
         let ca_cc = Uuid::new_v4();
@@ -1045,7 +1026,7 @@ mod tests {
                     .method("DELETE")
                     .uri(format!(
                         "/api/v1/events/{}/registrations?ca_id={ca_cc}",
-                        published.id
+                        published.id()
                     ))
                     .header("X-User-Id", student.to_string())
                     .body(Body::empty())
@@ -1058,171 +1039,6 @@ mod tests {
         let err: EventErrorResponse = serde_json::from_slice(&body).unwrap();
         assert_eq!(err.code, "no_active_registration");
     }
-
-    #[tokio::test]
-    async fn create_and_update_event_with_optional_and_invalid_max_capacity() {
-        let ca_cc = Uuid::new_v4();
-        let author = Uuid::new_v4();
-        let starts_at = Utc::now() + Duration::hours(24);
-        let ends_at = starts_at + Duration::hours(2);
-
-        let repo = Arc::new(InMemoryEventRepository::new());
-        let app = test_read_router(repo.clone());
-
-        // 1. Criar evento com limite válido (3 vagas) retorna 201 Created com max_capacity = Some(3)
-        let create_with_limit = serde_json::json!({
-            "academic_center_id": ca_cc,
-            "author_id": author,
-            "title": "Palestra de IA",
-            "description": "Introdução a agentes autônomos",
-            "location": "Auditório 1",
-            "starts_at": starts_at,
-            "ends_at": ends_at,
-            "publish_directly": true,
-            "max_capacity": 3
-        });
-
-        let res = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/api/v1/events")
-                    .header("Content-Type", "application/json")
-                    .body(Body::from(create_with_limit.to_string()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::CREATED);
-        let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
-        let created_with_limit: EventResponse = serde_json::from_slice(&body).unwrap();
-        assert_eq!(created_with_limit.max_capacity, Some(3));
-        assert_eq!(created_with_limit.remaining_spots, Some(3));
-
-        // 2. Criar evento sem limite de vagas (max_capacity: null) retorna 201 Created com max_capacity = None
-        let create_unlimited = serde_json::json!({
-            "academic_center_id": ca_cc,
-            "author_id": author,
-            "title": "Semana Acadêmica",
-            "description": "Abertura geral da semana acadêmica",
-            "location": "Anfiteatro",
-            "starts_at": starts_at,
-            "ends_at": ends_at,
-            "publish_directly": true,
-            "max_capacity": null
-        });
-
-        let res_unlimited = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/api/v1/events")
-                    .header("Content-Type", "application/json")
-                    .body(Body::from(create_unlimited.to_string()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(res_unlimited.status(), StatusCode::CREATED);
-        let body = to_bytes(res_unlimited.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        let created_unlimited: EventResponse = serde_json::from_slice(&body).unwrap();
-        assert_eq!(created_unlimited.max_capacity, None);
-        assert_eq!(created_unlimited.remaining_spots, None);
-
-        // 3. Criar evento com limite inválido (0 ou negativo) retorna 400 Bad Request ("invalid_max_capacity")
-        for invalid_capacity in [0, -1, -25] {
-            let create_invalid = serde_json::json!({
-                "academic_center_id": ca_cc,
-                "author_id": author,
-                "title": "Evento Inválido",
-                "description": "Capacidade inválida",
-                "location": "Sala 1",
-                "starts_at": starts_at,
-                "ends_at": ends_at,
-                "max_capacity": invalid_capacity
-            });
-
-            let bad_res = app
-                .clone()
-                .oneshot(
-                    Request::builder()
-                        .method("POST")
-                        .uri("/api/v1/events")
-                        .header("Content-Type", "application/json")
-                        .body(Body::from(create_invalid.to_string()))
-                        .unwrap(),
-                )
-                .await
-                .unwrap();
-            assert_eq!(bad_res.status(), StatusCode::BAD_REQUEST);
-            let body = to_bytes(bad_res.into_body(), usize::MAX).await.unwrap();
-            let err: EventErrorResponse = serde_json::from_slice(&body).unwrap();
-            assert_eq!(err.code, "invalid_max_capacity");
-        }
-
-        // 4. Editar evento existente para remover o limite (max_capacity: null) e depois definir novo limite (50)
-        let update_remove_limit = serde_json::json!({
-            "academic_center_id": ca_cc,
-            "actor_id": author,
-            "title": "Palestra de IA",
-            "description": "Introdução a agentes autônomos",
-            "location": "Auditório 1",
-            "starts_at": starts_at,
-            "ends_at": ends_at,
-            "max_capacity": null
-        });
-        let res_remove = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("PUT")
-                    .uri(format!("/api/v1/events/{}", created_with_limit.id))
-                    .header("Content-Type", "application/json")
-                    .body(Body::from(update_remove_limit.to_string()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(res_remove.status(), StatusCode::OK);
-        let body = to_bytes(res_remove.into_body(), usize::MAX).await.unwrap();
-        let updated_unlimited: EventResponse = serde_json::from_slice(&body).unwrap();
-        assert_eq!(updated_unlimited.max_capacity, None);
-
-        // 5. Editar evento com limite inválido (0 ou negativo) retorna 400 Bad Request ("invalid_max_capacity")
-        for invalid_capacity in [0, -10] {
-            let update_invalid = serde_json::json!({
-                "academic_center_id": ca_cc,
-                "actor_id": author,
-                "title": "Palestra de IA",
-                "description": "Introdução a agentes autônomos",
-                "location": "Auditório 1",
-                "starts_at": starts_at,
-                "ends_at": ends_at,
-                "max_capacity": invalid_capacity
-            });
-            let bad_update = app
-                .clone()
-                .oneshot(
-                    Request::builder()
-                        .method("PUT")
-                        .uri(format!("/api/v1/events/{}", created_with_limit.id))
-                        .header("Content-Type", "application/json")
-                        .body(Body::from(update_invalid.to_string()))
-                        .unwrap(),
-                )
-                .await
-                .unwrap();
-            assert_eq!(bad_update.status(), StatusCode::BAD_REQUEST);
-            let body = to_bytes(bad_update.into_body(), usize::MAX).await.unwrap();
-            let err: EventErrorResponse = serde_json::from_slice(&body).unwrap();
-            assert_eq!(err.code, "invalid_max_capacity");
-        }
-    }
-
     #[tokio::test]
     async fn registration_endpoints_enforce_capacity_spot_release_and_concurrency() {
         let ca_cc = Uuid::new_v4();
@@ -1230,37 +1046,37 @@ mod tests {
         let starts_at = now + Duration::hours(24);
         let ends_at = starts_at + Duration::hours(2);
 
-        let limited_event = Event {
-            id: Uuid::new_v4(),
-            academic_center_id: ca_cc,
-            author_id: Uuid::new_v4(),
-            title: "Palestra de IA".to_string(),
-            description: "Evento com 2 vagas".to_string(),
-            location: "Auditório 1".to_string(),
+        let limited_event = Event::new(
+            Uuid::new_v4(),
+            ca_cc,
+            Uuid::new_v4(),
+            "Palestra de IA".to_string(),
+            "Evento com 2 vagas".to_string(),
+            "Auditório 1".to_string(),
             starts_at,
             ends_at,
-            status: EventPublicationStatus::Published,
-            registration: EventRegistrationInfo::with_capacity(2).unwrap(),
-            published_at: Some(now),
-            created_at: now,
-            updated_at: now,
-        };
+            Some(2),
+            EventPublicationStatus::Published,
+            1,
+            EventRegistrationInfo::unrestricted(),
+        )
+        .unwrap();
 
-        let unlimited_event = Event {
-            id: Uuid::new_v4(),
-            academic_center_id: ca_cc,
-            author_id: Uuid::new_v4(),
-            title: "Semana Acadêmica".to_string(),
-            description: "Evento sem limite".to_string(),
-            location: "Anfiteatro".to_string(),
+        let unlimited_event = Event::new(
+            Uuid::new_v4(),
+            ca_cc,
+            Uuid::new_v4(),
+            "Semana Acadêmica".to_string(),
+            "Evento sem limite".to_string(),
+            "Anfiteatro".to_string(),
             starts_at,
             ends_at,
-            status: EventPublicationStatus::Published,
-            registration: EventRegistrationInfo::unrestricted(),
-            published_at: Some(now),
-            created_at: now,
-            updated_at: now,
-        };
+            None,
+            EventPublicationStatus::Published,
+            1,
+            EventRegistrationInfo::unrestricted(),
+        )
+        .unwrap();
 
         let repo = Arc::new(InMemoryEventRepository::with_events(vec![
             limited_event.clone(),
@@ -1280,7 +1096,7 @@ mod tests {
                     .method("POST")
                     .uri(format!(
                         "/api/v1/academic-centers/{ca_cc}/events/{}/registrations",
-                        limited_event.id
+                        limited_event.id()
                     ))
                     .header("X-User-Id", student_1.to_string())
                     .body(Body::empty())
@@ -1298,7 +1114,7 @@ mod tests {
                     .method("POST")
                     .uri(format!(
                         "/api/v1/academic-centers/{ca_cc}/events/{}/registrations",
-                        limited_event.id
+                        limited_event.id()
                     ))
                     .header("X-User-Id", student_1.to_string())
                     .body(Body::empty())
@@ -1317,7 +1133,7 @@ mod tests {
         for candidate in [student_2, student_3] {
             let router = app.clone();
             let bar = barrier.clone();
-            let event_id = limited_event.id;
+            let event_id = limited_event.id();
             handles.push(tokio::spawn(async move {
                 bar.wait().await;
                 let response = router
@@ -1363,7 +1179,7 @@ mod tests {
                     .method("DELETE")
                     .uri(format!(
                         "/api/v1/academic-centers/{ca_cc}/events/{}/registrations",
-                        limited_event.id
+                        limited_event.id()
                     ))
                     .header("X-User-Id", student_1.to_string())
                     .body(Body::empty())
@@ -1380,7 +1196,7 @@ mod tests {
                     .method("POST")
                     .uri(format!(
                         "/api/v1/academic-centers/{ca_cc}/events/{}/registrations",
-                        limited_event.id
+                        limited_event.id()
                     ))
                     .header("X-User-Id", waiting_candidate.to_string())
                     .body(Body::empty())
@@ -1399,7 +1215,7 @@ mod tests {
                         .method("POST")
                         .uri(format!(
                             "/api/v1/academic-centers/{ca_cc}/events/{}/registrations",
-                            unlimited_event.id
+                            unlimited_event.id()
                         ))
                         .header("X-User-Id", Uuid::new_v4().to_string())
                         .body(Body::empty())
