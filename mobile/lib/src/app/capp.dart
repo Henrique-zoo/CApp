@@ -71,6 +71,9 @@ class CApp extends StatelessWidget {
     required this.backendReadinessController,
     this.electionHome,
     this.materialsBuilder,
+    this.demandsHome,
+    this.demandsHomeBuilder,
+    this.faqHome,
   });
 
   /// Fonte do estado e das operações de entrada.
@@ -84,6 +87,16 @@ class CApp extends StatelessWidget {
 
   /// Entrada do módulo de materiais vinculada à conta da sessão.
   final Widget Function(UuidValue)? materialsBuilder;
+
+  /// Conteúdo de demandas apresentado diretamente na aba Demandas.
+  final Widget? demandsHome;
+
+  /// Construtor opcional da aba Demandas com acesso ao estado da sessão atual.
+  final Widget Function(BuildContext context, SessionSignedIn state)?
+  demandsHomeBuilder;
+
+  /// Conteúdo de FAQ apresentado na aba FAQ.
+  final Widget? faqHome;
 
   /// Solicita saída apenas para uma conta conhecida e sem outra operação.
   ///
@@ -166,6 +179,9 @@ class CApp extends StatelessWidget {
               materialsHome: student && accountId != null
                   ? materialsBuilder?.call(accountId)
                   : null,
+              demandsHome:
+                  demandsHomeBuilder?.call(context, state) ?? demandsHome,
+              faqHome: faqHome,
               onSignOut: (mode) => _signOut(mode: mode),
             ),
           ),

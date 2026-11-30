@@ -50,6 +50,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../infrastructure/backend/backend_api.dart';
+import '../modules/demands/demands.dart';
+import '../modules/demands/infrastructure/backend/backend_demands_gateway.dart';
 import '../modules/elections/elections.dart';
 import '../modules/elections/infrastructure/backend/voter_registration_gateway.dart';
 import '../modules/elections/infrastructure/device_voter_keys.dart';
@@ -127,6 +129,26 @@ final class AppDependencies {
           throw const MaterialFailure('A conta ativa mudou.');
         }
       });
+
+  /// Porta de acesso remoto do módulo de demandas.
+  late final DemandsGateway demandsGateway = BackendDemandsGateway(
+    _backendApi.demands,
+  );
+
+  /// Gateway de acesso ao módulo de FAQ no backend CApp.
+  late final FaqGateway faqGateway = BackendFaqGateway(_backendApi.faq);
+
+  /// Cria um controlador de FAQ vinculado ao Centro Acadêmico ativo.
+  FaqController createFaqController({
+    UuidValue? academicCenterId,
+    String? academicCenterName,
+    bool canManage = false,
+  }) => FaqController(
+    gateway: faqGateway,
+    academicCenterId: academicCenterId,
+    academicCenterName: academicCenterName,
+    canManage: canManage,
+  );
 
   /// Coordenação exposta à interface pela API pública do módulo.
   ///

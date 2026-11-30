@@ -30,6 +30,7 @@ import 'package:dio/dio.dart';
 
 import 'auth/firebase_bearer_interceptor.dart';
 import 'auth/firebase_app_check_interceptor.dart';
+import 'demands/demands.dart';
 import 'elections/ballot_api.dart';
 import 'elections/registration_api.dart';
 import 'identity/identity.dart';
@@ -131,6 +132,12 @@ final class BackendApi {
   late final BallotApi ballots = BallotApi(_dio);
 
   late final MaterialsApi materials = MaterialsApi(_dio);
+
+  /// Operações de consulta, criação e acompanhamento de demandas.
+  late final DemandsApi demands = DemandsApi(_dio);
+
+  /// Operações de consulta, busca e gestão do FAQ por Centro Acadêmico.
+  late final FaqApi faq = FaqApi(_dio);
 
   /// Verificações públicas de saúde e prontidão do backend.
   /// A composição consulta prontidão na abertura, sem bloquear login ou cache.
