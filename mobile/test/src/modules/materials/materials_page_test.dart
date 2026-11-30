@@ -229,7 +229,9 @@ void main() {
 
     await _open(tester, data);
     await tester.tap(find.text('Carregar mais'));
+    await tester.tap(find.text('Carregar mais'));
     await tester.pump();
+    expect(offsets, [0, 1]);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(find.text('Apostila I'), findsOneWidget);
     pending.completeError(const MaterialFailure('Falha na próxima página.'));
@@ -242,6 +244,25 @@ void main() {
     expect(find.text('Apostila I'), findsOneWidget);
     expect(find.text('Apostila II'), findsOneWidget);
     expect(find.text('Carregar mais'), findsNothing);
+  });
+
+  testWidgets('voltar pelo sistema mantém o filtro da lista', (tester) async {
+    final data = _Fixture()
+      ..addLink(_computing, _calculus, 'Apostila I')
+      ..addLink(_computing, _physics, 'Lista de Física');
+
+    await _open(tester, data);
+    await _tap(tester, 'Todas as disciplinas');
+    await _tap(tester, _calculus.name);
+    await _tap(tester, 'Apostila I');
+    expect(find.text('Descrição de teste'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Descrição de teste'), findsNothing);
+    expect(find.text(_computing.name), findsOneWidget);
+    expect(find.text('Apostila I'), findsOneWidget);
+    expect(find.text('Lista de Física'), findsNothing);
   });
 
   testWidgets('repete as consultas após falhas temporárias', (tester) async {
