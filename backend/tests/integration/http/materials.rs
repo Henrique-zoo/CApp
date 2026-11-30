@@ -324,6 +324,20 @@ async fn materials_serve_only_published_pdf_at_exact_limit() {
         pdf
     );
 
+    let mut files = tokio::fs::read_dir(api.root.join(data.ca[0].to_string()))
+        .await
+        .unwrap();
+    let stored = files.next_entry().await.unwrap().unwrap().path();
+    let mut damaged = pdf.clone();
+    damaged[0] ^= 1;
+    tokio::fs::write(stored, damaged).await.unwrap();
+    let request = api
+        .request("GET", &format!("{path}/{id}/file"), data.students[0])
+        .body(Body::empty())
+        .unwrap();
+    let error = api.json(request, StatusCode::SERVICE_UNAVAILABLE).await;
+    assert_eq!(error["error"]["code"], "material_storage_unavailable");
+
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM study_material")
         .fetch_one(&db.pool)
         .await

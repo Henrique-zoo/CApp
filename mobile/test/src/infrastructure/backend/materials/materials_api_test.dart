@@ -10,6 +10,48 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../../../support/http_fakes.dart';
 
 void main() {
+  test('download preserva a mensagem do backend e tem fallback', () async {
+    const unavailable =
+        'Armazenamento de materiais temporariamente indisponível.';
+    const notFound =
+        'Material publicado não encontrado neste Centro Acadêmico.';
+    final responses = [
+      jsonTestResponse({
+        'error': {'message': notFound},
+      }, status: 404),
+      jsonTestResponse({
+        'error': {'message': unavailable},
+      }, status: 503),
+      ResponseBody.fromString(
+        'Resposta inválida',
+        502,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      ),
+    ];
+    final api = BackendApi(
+      baseUrl: 'https://backend.example.invalid',
+      getFirebaseIdToken: () async => 'identity-test',
+      getFirebaseAppCheckToken: () async => 'attestation-test',
+      dio: createTestDio(FakeHttpAdapter((_) => responses.removeAt(0))),
+    );
+    final gateway = BackendMaterialsGateway(api.materials, () {});
+
+    for (final message in [
+      notFound,
+      unavailable,
+      'Não foi possível acessar o servidor de materiais.',
+    ]) {
+      await expectLater(
+        gateway.download('ca', 'material'),
+        throwsA(
+          isA<MaterialFailure>().having((e) => e.message, 'message', message),
+        ),
+      );
+    }
+  });
+
   test(
     'o transporte protege a publicação e envia o PDF com os metadados certos',
     () async {

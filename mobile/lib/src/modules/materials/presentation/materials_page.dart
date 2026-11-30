@@ -15,16 +15,32 @@ class MaterialsPage extends StatefulWidget {
 }
 
 class _MaterialsPageState extends State<MaterialsPage> {
-  late Future<List<MaterialCenter>> _centers;
+  static const _selectionKey = 'materials.activeCenter';
+  late Future<List<MaterialCenter>> _centers = _loadCenters();
   String? _caId;
 
-  @override
-  void initState() {
-    super.initState();
-    _centers = widget.gateway.centers();
+  Future<List<MaterialCenter>> _loadCenters() async {
+    final centers = await widget.gateway.centers();
+    if (!mounted) return centers;
+    final saved = PageStorage.maybeOf(
+      context,
+    )?.readState(context, identifier: _selectionKey) as String?;
+    final selected = _caId ?? saved;
+    _rememberCenter(
+      centers.any((center) => center.id == selected)
+          ? selected
+          : centers.firstOrNull?.id,
+    );
+    return centers;
   }
 
-  void _refresh() => setState(() => _centers = widget.gateway.centers());
+  void _rememberCenter(String? id) {
+    _caId = id;
+    PageStorage.maybeOf(context)
+        ?.writeState(context, id, identifier: _selectionKey);
+  }
+
+  void _refresh() => setState(() => _centers = _loadCenters());
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<MaterialCenter>>(
@@ -79,7 +95,7 @@ class _MaterialsPageState extends State<MaterialsPage> {
                               ),
                             ),
                         ],
-                        onChanged: (id) => setState(() => _caId = id),
+                        onChanged: (id) => setState(() => _rememberCenter(id)),
                       ),
                     ),
                   ),
@@ -316,7 +332,10 @@ class _CenterMaterialsState extends State<_CenterMaterials> {
                     : Icons.picture_as_pdf_outlined,
               ),
               title: Text(item.title),
-              subtitle: Text(_disciplineName(disciplines, item.disciplineId)),
+              subtitle: Text(
+                '${_disciplineName(disciplines, item.disciplineId)} · '
+                '${item.content is MaterialLink ? 'Link externo' : 'PDF'}',
+              ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => setState(() => _detailId = item.id),
             ),
@@ -539,7 +558,8 @@ class _MaterialDetailsState extends State<_MaterialDetails> {
                         : 'Salvar PDF',
                   ),
                 ),
-                if (_message case final message?) Text(message),
+                if (_message case final message?)
+                  Semantics(liveRegion: true, child: Text(message)),
               ],
             );
           },

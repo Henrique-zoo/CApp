@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -17,8 +18,21 @@ final class BackendMaterialsGateway implements MaterialsGateway {
       _guard();
       return result;
     } on DioException catch (error) {
-      final embedded = error.response?.data;
       if (error.error case final MaterialFailure failure) throw failure;
+      final response = error.response;
+      var embedded = response?.data;
+      if (embedded is List<int> &&
+          response?.headers
+                  .value(Headers.contentTypeHeader)
+                  ?.split(';')
+                  .first ==
+              Headers.jsonContentType) {
+        try {
+          embedded = jsonDecode(utf8.decode(embedded));
+        } on FormatException {
+          // Usa a mensagem genérica se o JSON de erro estiver inválido.
+        }
+      }
       if (embedded case {'error': {'message': final String message}}) {
         throw MaterialFailure(message);
       }
