@@ -12,7 +12,9 @@
 //! [`MentorshipParticipantStatus`] cobrem papel e situação da inscrição;
 //! [`MatchingRunStatus`] e [`MatchingSuggestionStatus`] cobrem execução e
 //! decisão sobre a sugestão; [`MentorshipMatchStatus`] cobre a vigência do
-//! vínculo. [`rules`] e [`events`] permanecem reservados.
+//! vínculo. [`rules`] expõe [`ParticipationPolicy`](rules::ParticipationPolicy),
+//! usada pelo pareamento manual e pelo filtro de candidatos automáticos;
+//! [`events`] permanece reservado.
 //!
 //! O esquema PostgreSQL correspondente é criado pela migration
 //! `20261129120000_create_mentorship_tables.sql`. Os tipos não executam SQL nem

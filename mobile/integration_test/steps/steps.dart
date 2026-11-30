@@ -26,6 +26,7 @@ import 'materials/material_publication_steps.dart';
 import 'materials/material_viewing_steps.dart';
 import 'mentoring/manual_pairing_steps.dart';
 import 'mentoring/participant_registration_steps.dart';
+import 'mentoring/program_configuration_steps.dart';
 import 'news/news_publication_steps.dart';
 import 'news/news_viewing_steps.dart';
 import 'occurrences/occurrence_registration_steps.dart';
@@ -64,6 +65,7 @@ final stepDefinitions = <StepDefinition>[
   ...newsPublicationSteps,
   ...newsViewingSteps,
   ...occurrenceRegistrationSteps,
+  ...programConfigurationSteps,
   ...roleDeletionSteps,
   ...sessionSteps,
   ...sharedSteps,

@@ -1,4 +1,8 @@
-/// Navegação da área autenticada entre Início, Eventos, Materiais, Demandas, FAQ e Conta.
+/// Navegação da área autenticada entre Início, Eventos, Materiais, Demandas, FAQ,
+/// Apadrinhamento e Conta.
+///
+/// Com a configuração do apadrinhamento disponível, uma aba própria fica antes
+/// de Conta; sem ela, o rodapé não a apresenta.
 library;
 
 import 'package:flutter/material.dart';
@@ -17,6 +21,7 @@ class MainPage extends StatefulWidget {
     this.materialsHome,
     this.demandsHome,
     this.faqHome,
+    this.mentorshipHome,
   });
 
   /// Fotografia do ramo pronto; a identidade da subárvore pertence ao gate.
@@ -37,6 +42,10 @@ class MainPage extends StatefulWidget {
   /// Consulta e gestão do FAQ na aba FAQ.
   final Widget? faqHome;
 
+  /// Configuração do apadrinhamento; quando presente, acrescenta a aba
+  /// Apadrinhamento ao rodapé. A permissão é decidida pelo servidor.
+  final Widget? mentorshipHome;
+
   /// Executa o modo confirmado na Conta, com tratamento de falhas na composição.
   final Future<void> Function(AccountSignOutMode mode) onSignOut;
 
@@ -50,6 +59,12 @@ enum _Destination {
   materials('Materiais', 'Materiais', Icons.school_outlined, Icons.school),
   demands('Demandas', 'Demandas', Icons.forum_outlined, Icons.forum),
   faq('FAQ', 'FAQ', Icons.help_outline, Icons.help),
+  mentorship(
+    'Apadrinhamento',
+    'Apadrinhamento',
+    Icons.group_outlined,
+    Icons.group,
+  ),
   account('Conta', 'Conta', Icons.person_outline, Icons.person);
 
   const _Destination(this.title, this.label, this.icon, this.selectedIcon);
@@ -71,6 +86,7 @@ class _MainPageState extends State<MainPage> {
       if (widget.materialsHome != null) _Destination.materials,
       if (widget.demandsHome != null) _Destination.demands,
       if (widget.faqHome != null) _Destination.faq,
+      if (widget.mentorshipHome != null) _Destination.mentorship,
       _Destination.account,
     ];
     final current = destinations.contains(_selected)
@@ -97,6 +113,7 @@ class _MainPageState extends State<MainPage> {
               _Destination.materials => widget.materialsHome!,
               _Destination.demands => widget.demandsHome!,
               _Destination.faq => widget.faqHome!,
+              _Destination.mentorship => widget.mentorshipHome!,
               _Destination.account => AccountPage(
                 state: widget.state,
                 onSignOut: widget.onSignOut,

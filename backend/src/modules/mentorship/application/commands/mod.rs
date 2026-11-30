@@ -1,4 +1,9 @@
-//! Espaço reservado para comandos do módulo de apadrinhamento.
+//! Comandos do módulo de apadrinhamento.
 //!
-//! Ainda não define operações. Este módulo organizará os casos de uso
-//! que alteram o estado do domínio.
+//! [`program`] reúne os comandos de criação, configuração, abertura e encerramento
+//! do programa. Os casos de uso que os executam estão em
+//! [`services`](super::services).
+
+pub mod program;
+
+pub use program::{CloseProgram, ConfigureProgram, CreateProgram, OpenProgram};

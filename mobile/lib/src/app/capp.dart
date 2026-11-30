@@ -75,6 +75,7 @@ class CApp extends StatelessWidget {
     this.demandsHome,
     this.demandsHomeBuilder,
     this.faqHome,
+    this.mentorshipHome,
   });
 
   /// Fonte do estado e das operações de entrada.
@@ -101,6 +102,9 @@ class CApp extends StatelessWidget {
 
   /// Conteúdo de FAQ apresentado na aba FAQ.
   final Widget? faqHome;
+
+  /// Configuração do apadrinhamento (§ 9.4), apresentada em aba própria.
+  final Widget? mentorshipHome;
 
   /// Solicita saída apenas para uma conta conhecida e sem outra operação.
   ///
@@ -187,6 +191,7 @@ class CApp extends StatelessWidget {
               demandsHome:
                   demandsHomeBuilder?.call(context, state) ?? demandsHome,
               faqHome: faqHome,
+              mentorshipHome: mentorshipHome,
               onSignOut: (mode) => _signOut(mode: mode),
             ),
           ),

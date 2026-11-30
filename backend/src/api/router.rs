@@ -18,6 +18,7 @@ use crate::{
         events::api as events_api,
         identity::{api as identity_api, infrastructure::firebase::AppCheckVerifier},
         materials::api as materials_api,
+        mentorship::api as mentorship_api,
     },
 };
 
@@ -34,6 +35,11 @@ use crate::{
 /// | `GET /elections/{id}/registration/me` | Consulta chave e participação da conta autenticada. |
 /// | `PUT /elections/{id}/registration/me` | Cadastra a chave com uma prova assinada antes da votação. |
 /// | `POST /elections/{id}/ballots` | Confirma uma cédula cifrada e assinada ou recupera seu recibo. |
+/// | `POST /ca/{ca_id}/mentorship/programs` | Cria um programa de apadrinhamento em rascunho (§ 9.4). |
+/// | `GET /mentorship/programs/{id}/configuration` | Lê a configuração e o estado do programa. |
+/// | `PUT /mentorship/programs/{id}/configuration` | Substitui a configuração do programa. |
+/// | `POST /mentorship/programs/{id}/open` | Abre um programa em rascunho. |
+/// | `POST /mentorship/programs/{id}/close` | Encerra um programa aberto. |
 /// | `GET /ready` | Executa `SELECT 1 AS ok` no pool; retorna HTTP 200 no sucesso e HTTP 503 em erro ou timeout. |
 /// | `GET /materials/contexts` | Lista os CAs disponíveis para a conta estudantil. |
 /// | `GET/POST /academic-centers/{ca_id}/materials` | Lista publicados ou publica no CA da rota. |
@@ -105,6 +111,7 @@ pub fn create_router(state: AppState, app_check: AppCheckVerifier) -> Router {
         .merge(crate::modules::demands::api::router())
         .merge(crate::modules::faq::api::router())
         .merge(materials_api::router())
+        .merge(mentorship_api::protected_routes())
         .route("/health", get(|| async { "O servidor está saudável." }))
         .route(
             "/ready",

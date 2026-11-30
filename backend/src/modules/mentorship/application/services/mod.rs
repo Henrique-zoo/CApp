@@ -1,4 +1,8 @@
-//! Espaço reservado para serviços de aplicação do módulo de apadrinhamento.
+//! Serviços de aplicação do módulo de apadrinhamento.
 //!
-//! Ainda não possui serviços. Sua responsabilidade prevista é coordenar
-//! regras de domínio, persistência e integrações durante os casos de uso.
+//! [`program_configuration`] coordena regras de domínio, autorização e
+//! persistência nos casos de uso de configuração do programa (§ 9.4).
+
+pub mod program_configuration;
+
+pub use program_configuration::{ConfiguredProgram, ProgramConfigurationService};

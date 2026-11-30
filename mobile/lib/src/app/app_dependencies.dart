@@ -69,6 +69,8 @@ import '../modules/identity/infrastructure/firebase/firebase_account_auth.dart';
 import '../modules/identity/infrastructure/preferences/account_registry.dart';
 import '../modules/identity/infrastructure/preferences/preferences_account_profile_store.dart';
 import '../modules/identity/infrastructure/preferences/preferences_session_store.dart';
+import '../modules/mentorship/infrastructure/backend/backend_program_configuration_gateway.dart';
+import '../modules/mentorship/mentorship.dart';
 import '../modules/identity/infrastructure/microsoft/msal_client.dart';
 import '../modules/identity/infrastructure/microsoft/msal_microsoft_token_provider.dart';
 import '../modules/materials/infrastructure/backend_materials_gateway.dart';
@@ -116,6 +118,24 @@ final class AppDependencies {
     DeviceVoterKeys(),
     _currentAccount,
   );
+
+  /// Configuração do programa de apadrinhamento (§ 9.4).
+  ///
+  /// A autorização é decidida pelo servidor; o serviço só recusa localmente
+  /// valores claramente inválidos.
+  late final programConfiguration = ProgramConfigurationService(
+    BackendProgramConfigurationGateway(_backendApi.mentorship),
+  );
+
+  /// Entrada de desenvolvimento do apadrinhamento (`MENTORSHIP_DEV_SESSION`).
+  ///
+  /// Autentica a conta Firebase de teste por e-mail e senha, sem a verificação
+  /// institucional Microsoft. Só deve ser chamada pela entrada de teste de
+  /// `MentorshipDevApp`, que não existe em builds de release.
+  Future<void> signInMentorshipDev({
+    required String email,
+    required String password,
+  }) => _accountAuth.signInWithPassword(email: email, password: password);
 
   final classifyVotingFailure = classifyElectionFailure;
 

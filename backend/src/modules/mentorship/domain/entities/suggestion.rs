@@ -5,9 +5,10 @@
 //! expirar não cria vínculo; aceitar só marca a sugestão e deixa a formação do
 //! vínculo para a entidade correspondente.
 
+use crate::modules::mentorship::domain::MatchingSuggestionStatus;
 use crate::modules::mentorship::domain::entities::participant::MentorshipParticipant;
 use crate::modules::mentorship::domain::entities::run::MatchingRun;
-use crate::modules::mentorship::domain::{MatchingSuggestionStatus, MentorshipParticipantRole};
+use crate::modules::mentorship::domain::rules::participation::is_eligible_pair;
 use uuid::Uuid;
 
 /// Fotografia persistida de uma sugestão de par. Não é um contrato HTTP.
@@ -176,18 +177,8 @@ fn validate_pair(
     mentor: &MentorshipParticipant,
     mentee: &MentorshipParticipant,
 ) -> Result<(), InvalidSuggestion> {
-    if mentor.id() == mentee.id() || mentor.user_id() == mentee.user_id() {
-        return Err(InvalidSuggestion);
-    }
-    if mentor.program_id() != run.program_id() || mentee.program_id() != run.program_id() {
-        return Err(InvalidSuggestion);
-    }
-    if mentor.role() != MentorshipParticipantRole::Veterano
-        || mentee.role() != MentorshipParticipantRole::Calouro
-    {
-        return Err(InvalidSuggestion);
-    }
-    if !mentor.can_enter_new_match() || !mentee.can_enter_new_match() {
+    // Mesma elegibilidade de par da política de participação.
+    if !is_eligible_pair(run.program_id(), mentor, mentee) {
         return Err(InvalidSuggestion);
     }
     Ok(())
@@ -210,10 +201,10 @@ fn validate_score(score: Option<f64>) -> Result<(), InvalidSuggestion> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::mentorship::domain::MatchingStrategy;
     use crate::modules::mentorship::domain::entities::participant::EnrollmentDetails;
     use crate::modules::mentorship::domain::entities::program::{MentorshipProgram, ProgramConfig};
     use crate::modules::mentorship::domain::entities::run::MatchingRun;
+    use crate::modules::mentorship::domain::{MatchingStrategy, MentorshipParticipantRole};
     use chrono::{DateTime, TimeZone, Utc};
     use serde_json::json;
 

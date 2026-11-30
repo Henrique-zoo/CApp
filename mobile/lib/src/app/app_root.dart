@@ -15,6 +15,7 @@ import '../modules/faq/faq.dart';
 import '../modules/faq/faq_widgets.dart';
 import '../modules/identity/identity.dart';
 import '../modules/materials/materials_widgets.dart';
+import '../modules/mentorship/mentorship_widgets.dart';
 import 'app_dependencies.dart';
 import 'capp.dart';
 import 'session_lifecycle_observer.dart';
@@ -30,6 +31,8 @@ class AppRoot extends StatefulWidget {
     this.academicCenterName = '',
     this.isCaManager = false,
     this.canManageFaq = false,
+    this.mentorshipProgramId = '',
+    this.mentorshipCaId = '',
   });
 
   final AppDependencies dependencies;
@@ -39,6 +42,13 @@ class AppRoot extends StatefulWidget {
   final String academicCenterName;
   final bool isCaManager;
   final bool canManageFaq;
+
+  /// Programa de apadrinhamento a configurar (§ 9.4); vazio quando não há.
+  final String mentorshipProgramId;
+
+  /// Centro acadêmico para criar o programa quando [mentorshipProgramId] é
+  /// vazio. Sem nenhum dos dois, a aba de apadrinhamento não é apresentada.
+  final String mentorshipCaId;
 
   @override
   State<AppRoot> createState() => _AppRootState();
@@ -326,6 +336,18 @@ class _AppRootState extends State<AppRoot> {
     );
   }
 
+  Widget? _buildMentorshipHome() {
+    final programId = widget.mentorshipProgramId;
+    final caId = widget.mentorshipCaId;
+    if (programId.isEmpty && caId.isEmpty) return null;
+    return ProgramConfigurationPage(
+      key: ValueKey((programId, caId)),
+      service: widget.dependencies.programConfiguration,
+      programId: programId.isEmpty ? null : programId,
+      caId: caId.isEmpty ? null : caId,
+    );
+  }
+
   /// Monta a interface com os controladores da composição atual.
   ///
   /// A identidade da composição preserva a interface em reconstruções
@@ -347,6 +369,7 @@ class _AppRootState extends State<AppRoot> {
         ),
         demandsHomeBuilder: _buildDemandsHome,
         faqHome: FaqPage(controller: _faqController),
+        mentorshipHome: _buildMentorshipHome(),
         sessionController: widget.dependencies.sessionController,
         backendReadinessController:
             widget.dependencies.backendReadinessController,

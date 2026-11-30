@@ -16,4 +16,4 @@
 /// disponibilizam tipos; importar esta biblioteca não executa nenhuma dessas etapas.
 library;
 
-export 'app/app.dart' show AppDependencies, AppRoot, CApp;
+export 'app/app.dart' show AppDependencies, AppRoot, CApp, MentorshipDevApp;
