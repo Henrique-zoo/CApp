@@ -33,6 +33,7 @@ class _Fixture implements MaterialsGateway, MaterialDevice {
   final List<_Entry> entries = [];
   final List<Uri> opened = [];
   final List<PdfSelection> saved = [];
+  final failOnce = <String>{};
   bool failPdf = false;
   Uint8List? downloadedPdf;
 
@@ -49,31 +50,47 @@ class _Fixture implements MaterialsGateway, MaterialDevice {
   }
 
   @override
-  Future<List<MaterialCenter>> centers() async => [_computing, _math];
+  Future<List<MaterialCenter>> centers() async {
+    _checkFailure('CAs');
+    return [_computing, _math];
+  }
 
   @override
-  Future<List<MaterialDiscipline>> disciplines(String caId) async =>
-      caId == _computing.id ? [_calculus, _physics] : [_algebra];
+  Future<List<MaterialDiscipline>> disciplines(String caId) async {
+    _checkFailure('disciplinas');
+    return caId == _computing.id ? [_calculus, _physics] : [_algebra];
+  }
 
   @override
   Future<PublishedMaterialPage> list(
     String caId, {
     String? disciplineId,
     int offset = 0,
-  }) async => (
-    items: [
-      for (final entry in entries)
-        if (entry.caId == caId &&
-            (disciplineId == null || entry.value.disciplineId == disciplineId))
-          entry.value,
-    ],
-    nextOffset: null,
-  );
+  }) async {
+    _checkFailure('lista');
+    return (
+      items: [
+        for (final entry in entries)
+          if (entry.caId == caId &&
+              (disciplineId == null ||
+                  entry.value.disciplineId == disciplineId))
+            entry.value,
+      ],
+      nextOffset: null,
+    );
+  }
 
   @override
-  Future<PublishedMaterial> details(String caId, String id) async => entries
-      .singleWhere((item) => item.caId == caId && item.value.id == id)
-      .value;
+  Future<PublishedMaterial> details(String caId, String id) async {
+    _checkFailure('detalhes');
+    return entries
+        .singleWhere((item) => item.caId == caId && item.value.id == id)
+        .value;
+  }
+
+  void _checkFailure(String request) {
+    if (failOnce.remove(request)) throw MaterialFailure('Falha em $request.');
+  }
 
   @override
   Future<PublishedMaterial> changeDiscipline(
@@ -191,6 +208,23 @@ Future<void> _form(WidgetTester tester, String title) async {
 }
 
 void main() {
+  testWidgets('repete as consultas após falhas temporárias', (tester) async {
+    final data = _Fixture()..addLink(_computing, _calculus, 'Apostila I');
+    data.failOnce.addAll(['CAs', 'disciplinas', 'lista', 'detalhes']);
+
+    await _open(tester, data);
+    for (final request in ['CAs', 'disciplinas', 'lista']) {
+      expect(find.text('Falha em $request.'), findsOneWidget);
+      await _tap(tester, 'Tentar novamente');
+    }
+    await _tap(tester, 'Apostila I');
+    expect(find.text('Falha em detalhes.'), findsOneWidget);
+    await _tap(tester, 'Tentar novamente');
+    expect(find.text('Descrição de teste'), findsOneWidget);
+    await _tap(tester, 'Abrir link');
+    expect(data.opened, [Uri.parse('https://exemplo.edu.br')]);
+  });
+
   testWidgets('preserva o CA entre abas da mesma sessão', (tester) async {
     final identity = IdentityHarness(uid: 'user-a');
     for (final uid in ['user-a', 'user-b']) {

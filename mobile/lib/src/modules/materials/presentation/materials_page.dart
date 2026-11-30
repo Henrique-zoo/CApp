@@ -40,7 +40,12 @@ class _MaterialsPageState extends State<MaterialsPage> {
         ?.writeState(context, id, identifier: _selectionKey);
   }
 
-  void _refresh() => setState(() => _centers = _loadCenters());
+  void _refresh() {
+    final centers = _loadCenters();
+    setState(() {
+      _centers = centers;
+    });
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<MaterialCenter>>(
@@ -203,9 +208,12 @@ class _CenterMaterialsState extends State<_CenterMaterials> {
             snapshot.error,
             'Não foi possível carregar as disciplinas.',
           ),
-          onRetry: () => setState(
-            () => _disciplines = widget.gateway.disciplines(widget.center.id),
-          ),
+          onRetry: () {
+            final disciplines = widget.gateway.disciplines(widget.center.id);
+            setState(() {
+              _disciplines = disciplines;
+            });
+          },
         );
       }
       final disciplines = snapshot.requireData;
@@ -513,10 +521,15 @@ class _MaterialDetailsState extends State<_MaterialDetails> {
                   snapshot.error,
                   'Não foi possível carregar o material.',
                 ),
-                onRetry: () => setState(
-                  () =>
-                      _details = widget.gateway.details(widget.caId, widget.id),
-                ),
+                onRetry: () {
+                  final details = widget.gateway.details(
+                    widget.caId,
+                    widget.id,
+                  );
+                  setState(() {
+                    _details = details;
+                  });
+                },
               );
             }
             final item = snapshot.requireData;
