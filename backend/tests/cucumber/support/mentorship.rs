@@ -1,28 +1,36 @@
-//! Estado e acesso ao banco dos cenários de configuração do apadrinhamento.
+//! Estado e acesso ao banco dos cenários de configuração e de inscrição do
+//! apadrinhamento.
 //!
-//! Os steps exercitam o serviço de configuração real sobre o PostgreSQL do
-//! cenário, com a autorização provisória (criador do programa ou do CA) e sem
-//! dublês. A camada HTTP é verificada à parte em `tests/integration/http`.
+//! Os steps exercitam os serviços de configuração e de inscrição reais sobre o
+//! PostgreSQL do cenário, com a autorização provisória (criador do programa ou do
+//! CA), a verificação estudantil gravada no banco e sem dublês. A camada HTTP é verificada à parte em `tests/integration/http`.
 //! O estado deste módulo pertence a um único cenário e nasce vazio.
 
 use backend::{
     infrastructure::database::PgDatabase,
     modules::mentorship::{
         application::{
-            commands::{ConfigureProgram, CreateProgram},
+            commands::{
+                CloseProgram, ConfigureProgram, CreateProgram, EnrollParticipant, LeaveProgram,
+                OpenProgram, RemoveParticipant,
+            },
             error::ProgramError,
-            ports::MentorshipProgramRepository,
-            queries::GetProgramConfiguration,
-            services::{ConfiguredProgram, ProgramConfigurationService},
+            ports::{
+                MentorshipParticipantRepository, MentorshipProgramRepository, ParticipantSummary,
+            },
+            queries::{GetProgramConfiguration, ListOpenPrograms, ListParticipants},
+            services::{
+                ConfiguredProgram, ParticipantEnrollmentService, ProgramConfigurationService,
+            },
         },
         domain::{
-            MatchingStrategy,
-            entities::{MentorshipProgram, program::ProgramConfig},
+            MatchingStrategy, MentorshipParticipantRole,
+            entities::{MentorshipParticipant, MentorshipProgram, program::ProgramConfig},
         },
-        infrastructure::ProvisionalMentorshipAuthorization,
+        infrastructure::{ProvisionalMentorshipAuthorization, VerifiedCourseLookup},
     },
 };
-use chrono::{TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -30,7 +38,20 @@ use uuid::Uuid;
 pub(crate) type ConfigurationService =
     ProgramConfigurationService<PgDatabase, ProvisionalMentorshipAuthorization>;
 
-/// Atores, programa e resultado da última tentativa de configuração.
+/// Serviço de inscrição ligado aos adaptadores PostgreSQL do cenário.
+pub(crate) type EnrollmentService = ParticipantEnrollmentService<
+    PgDatabase,
+    PgDatabase,
+    VerifiedCourseLookup,
+    ProvisionalMentorshipAuthorization,
+>;
+
+/// Instante das operações de inscrição, dentro da vigência da configuração inicial.
+pub(crate) fn enrollment_time() -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 4, 1, 12, 0, 0).unwrap()
+}
+
+/// Atores, programa e resultados das últimas operações do cenário.
 #[derive(Debug, Default)]
 pub(crate) struct MentorshipScenario {
     /// Quem criou o CA e o programa; é o gestor com permissão.
@@ -47,6 +68,22 @@ pub(crate) struct MentorshipScenario {
     pub(crate) outcome: Option<Result<ConfiguredProgram, ProgramError>>,
     /// Resultado da última consulta da configuração.
     pub(crate) consulted: Option<Result<MentorshipProgram, ProgramError>>,
+    /// Pessoa que se inscreve, sai ou consulta os programas abertos.
+    pub(crate) candidate: Option<Uuid>,
+    /// Inscrição do calouro criado por `existem um calouro e um veterano ...`.
+    pub(crate) mentee: Option<MentorshipParticipant>,
+    /// Inscrição do veterano criado por `existem um calouro e um veterano ...`.
+    pub(crate) mentor: Option<MentorshipParticipant>,
+    /// Resultado da última tentativa de inscrição da pessoa.
+    pub(crate) enrollment: Option<Result<MentorshipParticipant, ProgramError>>,
+    /// Resultado da última saída da pessoa.
+    pub(crate) leaving: Option<Result<MentorshipParticipant, ProgramError>>,
+    /// Resultado da última listagem de participantes.
+    pub(crate) listing: Option<Result<Vec<ParticipantSummary>, ProgramError>>,
+    /// Resultado da última retirada de participante pelo gestor.
+    pub(crate) removal: Option<Result<MentorshipParticipant, ProgramError>>,
+    /// Resultado da última consulta de programas abertos da pessoa.
+    pub(crate) open_programs: Option<Result<Vec<MentorshipProgram>, ProgramError>>,
 }
 
 /// Monta o serviço sobre o pool do cenário.
@@ -55,6 +92,18 @@ pub(crate) fn service(pool: &PgPool) -> ConfigurationService {
 
     ProgramConfigurationService::new(
         database.clone(),
+        ProvisionalMentorshipAuthorization::new(database),
+    )
+}
+
+/// Monta o serviço de inscrição sobre o pool do cenário.
+pub(crate) fn enrollment_service(pool: &PgPool) -> EnrollmentService {
+    let database = PgDatabase::new(pool.clone());
+
+    ParticipantEnrollmentService::new(
+        database.clone(),
+        database.clone(),
+        VerifiedCourseLookup::new(database.clone()),
         ProvisionalMentorshipAuthorization::new(database),
     )
 }
@@ -176,8 +225,7 @@ impl MentorshipScenario {
     ///
     /// Se o programa não existir ou a leitura falhar.
     pub(crate) async fn stored(&self, pool: &PgPool) -> MentorshipProgram {
-        PgDatabase::new(pool.clone())
-            .find(self.program_id())
+        MentorshipProgramRepository::find(&PgDatabase::new(pool.clone()), self.program_id())
             .await
             .expect("a leitura do programa deveria funcionar")
             .expect("o programa deveria existir")
@@ -238,5 +286,264 @@ impl MentorshipScenario {
         self.outcome
             .as_ref()
             .expect("o cenário deveria ter tentado alterar a configuração")
+    }
+
+    /// CA do programa preparado.
+    ///
+    /// # Panics
+    ///
+    /// Se o cenário ainda não preparou o programa.
+    pub(crate) fn ca_id(&self) -> Uuid {
+        self.ca_id
+            .expect("o programa de apadrinhamento deveria estar configurado")
+    }
+
+    /// Gestor que criou o CA e o programa.
+    ///
+    /// # Panics
+    ///
+    /// Se o cenário ainda não preparou o programa.
+    pub(crate) fn owner(&self) -> Uuid {
+        self.owner
+            .expect("o programa de apadrinhamento deveria estar configurado")
+    }
+
+    /// Pessoa do cenário que se inscreve ou consulta.
+    ///
+    /// # Panics
+    ///
+    /// Se nenhum step criou a pessoa.
+    pub(crate) fn candidate(&self) -> Uuid {
+        self.candidate
+            .expect("o cenário deveria definir a pessoa que se inscreve")
+    }
+
+    /// Abre o programa como gestor.
+    ///
+    /// # Panics
+    ///
+    /// Se o programa não puder ser aberto.
+    pub(crate) async fn open_program(&self, pool: &PgPool) {
+        service(pool)
+            .open(OpenProgram {
+                actor: self.owner(),
+                program_id: self.program_id(),
+            })
+            .await
+            .expect("o programa deveria ser aberto");
+    }
+
+    /// Abre e encerra o programa como gestor.
+    ///
+    /// # Panics
+    ///
+    /// Se o programa não puder ser aberto ou encerrado.
+    pub(crate) async fn close_program(&self, pool: &PgPool) {
+        self.open_program(pool).await;
+        service(pool)
+            .close(CloseProgram {
+                actor: self.owner(),
+                program_id: self.program_id(),
+            })
+            .await
+            .expect("o programa deveria ser encerrado");
+    }
+
+    /// Liga ou desliga o alcance multicurso como gestor, sem tocar no resultado
+    /// de `reconfigure`.
+    ///
+    /// # Panics
+    ///
+    /// Se a reconfiguração for recusada.
+    pub(crate) async fn set_allow_other_courses(&self, pool: &PgPool, allow: bool) {
+        let mut config = config_of(&self.stored(pool).await);
+        config.allow_other_courses = allow;
+        service(pool)
+            .configure(ConfigureProgram {
+                actor: self.owner(),
+                program_id: self.program_id(),
+                config,
+            })
+            .await
+            .expect("a reconfiguração do gestor deveria ser aceita");
+    }
+
+    /// Faz o CA do programa representar `course`.
+    ///
+    /// # Panics
+    ///
+    /// Se o curso não puder ser gravado.
+    pub(crate) async fn represent_course(&self, pool: &PgPool, course: &str) {
+        sqlx::query(
+            "INSERT INTO academic_center_course (academic_center_id, course_name)
+             SELECT $1, $2
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM academic_center_course
+                 WHERE academic_center_id = $1 AND course_name = $2
+             )",
+        )
+        .bind(self.ca_id())
+        .bind(course)
+        .execute(pool)
+        .await
+        .expect("o curso representado deveria ser inserido");
+    }
+
+    /// Cria uma conta com verificação estudantil válida no curso, perante a
+    /// instituição do CA do programa.
+    ///
+    /// # Panics
+    ///
+    /// Se a conta ou a verificação não puderem ser gravadas.
+    pub(crate) async fn insert_student(&self, pool: &PgPool, course: &str) -> Uuid {
+        let user = insert_user(pool).await;
+
+        sqlx::query(
+            "INSERT INTO institutional_verification
+                 (user_id, microsoft_object_id, institution_id, microsoft_tenant_id,
+                  microsoft_student_group_id, student_membership_confirmed, course_name,
+                  checked_at, expires_at)
+             SELECT $1, $1, i.id, i.microsoft_tenant_id, i.microsoft_student_group_id,
+                    true, $3, now() - interval '2 hours', now() + interval '1 hour'
+             FROM academic_center c JOIN institution i ON i.id = c.institution_id
+             WHERE c.id = $2",
+        )
+        .bind(user)
+        .bind(self.ca_id())
+        .bind(course)
+        .execute(pool)
+        .await
+        .expect("a verificação estudantil deveria ser inserida");
+        user
+    }
+
+    /// Inscreve `user` como o próprio ator, no instante padrão dos cenários.
+    pub(crate) async fn enroll(
+        &self,
+        pool: &PgPool,
+        user: Uuid,
+        role: MentorshipParticipantRole,
+    ) -> Result<MentorshipParticipant, ProgramError> {
+        enrollment_service(pool)
+            .enroll(EnrollParticipant {
+                actor: user,
+                program_id: self.program_id(),
+                role,
+                now: enrollment_time(),
+            })
+            .await
+    }
+
+    /// Inscreve a pessoa do cenário e guarda o resultado.
+    pub(crate) async fn enroll_candidate(
+        &mut self,
+        pool: &PgPool,
+        role: MentorshipParticipantRole,
+    ) {
+        let result = self.enroll(pool, self.candidate(), role).await;
+        self.enrollment = Some(result);
+    }
+
+    /// A pessoa do cenário sai do programa; guarda o resultado.
+    pub(crate) async fn leave_candidate(&mut self, pool: &PgPool) {
+        let result = enrollment_service(pool)
+            .leave(LeaveProgram {
+                actor: self.candidate(),
+                program_id: self.program_id(),
+                now: enrollment_time(),
+            })
+            .await;
+        self.leaving = Some(result);
+    }
+
+    /// Lista os participantes como o ator do cenário; guarda o resultado.
+    pub(crate) async fn list_as_actor(
+        &mut self,
+        pool: &PgPool,
+        role: Option<MentorshipParticipantRole>,
+    ) {
+        let result = enrollment_service(pool)
+            .list_participants(ListParticipants {
+                actor: self.actor(),
+                program_id: self.program_id(),
+                role,
+                status: None,
+            })
+            .await;
+        self.listing = Some(result);
+    }
+
+    /// Retira `participant_id` do programa como o ator do cenário; guarda o resultado.
+    pub(crate) async fn remove_as_actor(&mut self, pool: &PgPool, participant_id: Uuid) {
+        let result = enrollment_service(pool)
+            .remove(RemoveParticipant {
+                actor: self.actor(),
+                program_id: self.program_id(),
+                participant_id,
+                now: enrollment_time(),
+            })
+            .await;
+        self.removal = Some(result);
+    }
+
+    /// A pessoa consulta os programas abertos do CA; guarda o resultado.
+    pub(crate) async fn list_open_programs_of_candidate(&mut self, pool: &PgPool) {
+        let result = enrollment_service(pool)
+            .list_open_programs(ListOpenPrograms {
+                actor: self.candidate(),
+                ca_id: self.ca_id(),
+                now: enrollment_time(),
+            })
+            .await;
+        self.open_programs = Some(result);
+    }
+
+    /// Inscrição como está gravada agora, sem passar pela autorização.
+    ///
+    /// # Panics
+    ///
+    /// Se a leitura falhar.
+    pub(crate) async fn stored_participation(
+        &self,
+        pool: &PgPool,
+        user: Uuid,
+    ) -> Option<MentorshipParticipant> {
+        PgDatabase::new(pool.clone())
+            .find_by_user(self.program_id(), user)
+            .await
+            .expect("a leitura da inscrição deveria funcionar")
+    }
+
+    /// Quantas inscrições existem no programa do cenário.
+    ///
+    /// # Panics
+    ///
+    /// Se a contagem falhar.
+    pub(crate) async fn participant_count(&self, pool: &PgPool) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM mentorship_participant WHERE program_id = $1")
+            .bind(self.program_id())
+            .fetch_one(pool)
+            .await
+            .expect("a contagem de inscrições deveria funcionar")
+    }
+
+    /// Curso do vínculo acadêmico usado pela inscrição, como está gravado.
+    ///
+    /// # Panics
+    ///
+    /// Se o vínculo não existir.
+    pub(crate) async fn enrollment_course(
+        &self,
+        pool: &PgPool,
+        participant: &MentorshipParticipant,
+    ) -> String {
+        sqlx::query_scalar(
+            "SELECT course_name FROM academic_enrollment WHERE id = $1 AND user_id = $2",
+        )
+        .bind(participant.enrollment_id())
+        .bind(participant.user_id())
+        .fetch_one(pool)
+        .await
+        .expect("o vínculo acadêmico da inscrição deveria existir")
     }
 }

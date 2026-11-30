@@ -1,9 +1,13 @@
 /// API de apresentação do módulo de apadrinhamento.
 ///
-/// Expõe a tela de configuração do programa (§ 9.4) para a camada app, sem
+/// Expõe as telas de configuração do programa (§ 9.4), de inscrição do
+/// estudante e de gerenciamento de participantes (§ 9.1) para a camada app, sem
 /// revelar o caminho interno nem adaptadores de rede. A composição entrega o
 /// serviço já construído e os identificadores do programa ou do CA.
 library;
 
 export 'presentation/program_configuration_page.dart'
     show ProgramConfigurationPage;
+export 'presentation/participation_page.dart' show ParticipationPage;
+export 'presentation/participants_management_page.dart'
+    show ParticipantsManagementPage;

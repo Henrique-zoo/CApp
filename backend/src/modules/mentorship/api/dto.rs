@@ -1,4 +1,5 @@
-//! Contratos HTTP da configuração do programa de apadrinhamento (§ 9.4).
+//! Contratos HTTP da configuração do programa (§ 9.4) e da inscrição e gestão
+//! de participantes (§ 9.1) do apadrinhamento.
 //!
 //! Separam a mensagem da API do modelo de domínio: nomes em `camelCase`,
 //! estratégia e estado como textos estáveis e datas em RFC 3339 (UTC). As
@@ -13,11 +14,12 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::modules::mentorship::{
-    application::services::ConfiguredProgram,
+    application::{ports::ParticipantSummary, services::ConfiguredProgram},
     domain::{
-        MatchingStrategy, MentorshipProgramStatus,
+        MatchingStrategy, MentorshipParticipantRole, MentorshipParticipantStatus,
+        MentorshipProgramStatus,
         entities::{
-            MentorshipProgram,
+            MentorshipParticipant, MentorshipProgram,
             program::{ProgramConfig, ReconfigurationEffect},
         },
     },
@@ -200,6 +202,187 @@ impl From<ConfiguredProgram> for ConfiguredProgramResponse {
     }
 }
 
+/// Papel do participante como trafega na API: `veterano` (padrinho) ou `calouro`
+/// (afilhado). Rótulos idênticos aos do enum PostgreSQL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum ParticipantRoleDto {
+    Veterano,
+    Calouro,
+}
+
+impl From<MentorshipParticipantRole> for ParticipantRoleDto {
+    fn from(role: MentorshipParticipantRole) -> Self {
+        match role {
+            MentorshipParticipantRole::Veterano => Self::Veterano,
+            MentorshipParticipantRole::Calouro => Self::Calouro,
+        }
+    }
+}
+
+impl From<ParticipantRoleDto> for MentorshipParticipantRole {
+    fn from(role: ParticipantRoleDto) -> Self {
+        match role {
+            ParticipantRoleDto::Veterano => Self::Veterano,
+            ParticipantRoleDto::Calouro => Self::Calouro,
+        }
+    }
+}
+
+/// Situação da inscrição como trafega na API: `active` ou `inactive`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum ParticipantStatusDto {
+    Active,
+    Inactive,
+}
+
+impl From<MentorshipParticipantStatus> for ParticipantStatusDto {
+    fn from(status: MentorshipParticipantStatus) -> Self {
+        match status {
+            MentorshipParticipantStatus::Active => Self::Active,
+            MentorshipParticipantStatus::Inactive => Self::Inactive,
+        }
+    }
+}
+
+impl From<ParticipantStatusDto> for MentorshipParticipantStatus {
+    fn from(status: ParticipantStatusDto) -> Self {
+        match status {
+            ParticipantStatusDto::Active => Self::Active,
+            ParticipantStatusDto::Inactive => Self::Inactive,
+        }
+    }
+}
+
+/// Corpo da inscrição: o próprio usuário declara o papel.
+///
+/// O servidor só valida a elegibilidade; papel desconhecido, ausente ou campo
+/// extra é recusado na desserialização.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct EnrollmentRequest {
+    pub(super) role: ParticipantRoleDto,
+}
+
+/// Filtros opcionais da listagem de participantes (`?role=&status=`).
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ParticipantListQuery {
+    pub(super) role: Option<ParticipantRoleDto>,
+    pub(super) status: Option<ParticipantStatusDto>,
+}
+
+/// Inscrição de um usuário no programa.
+///
+/// `leftAt` só aparece preenchido depois da saída. O vínculo acadêmico interno
+/// não é exposto.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ParticipantResponse {
+    id: Uuid,
+    program_id: Uuid,
+    user_id: Uuid,
+    role: ParticipantRoleDto,
+    status: ParticipantStatusDto,
+    include_other_courses_in_quiz: bool,
+    joined_at: DateTime<Utc>,
+    left_at: Option<DateTime<Utc>>,
+}
+
+impl From<&MentorshipParticipant> for ParticipantResponse {
+    fn from(participant: &MentorshipParticipant) -> Self {
+        Self {
+            id: participant.id(),
+            program_id: participant.program_id(),
+            user_id: participant.user_id(),
+            role: participant.role().into(),
+            status: participant.status().into(),
+            include_other_courses_in_quiz: participant.include_other_courses_in_quiz(),
+            joined_at: participant.joined_at(),
+            left_at: participant.left_at(),
+        }
+    }
+}
+
+/// Linha da listagem do gestor: a inscrição, o nome de exibição e o curso.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ParticipantSummaryResponse {
+    #[serde(flatten)]
+    participant: ParticipantResponse,
+    display_name: String,
+    course_name: String,
+}
+
+impl From<ParticipantSummary> for ParticipantSummaryResponse {
+    fn from(summary: ParticipantSummary) -> Self {
+        Self {
+            participant: ParticipantResponse::from(&summary.participant),
+            display_name: summary.display_name,
+            course_name: summary.course_name,
+        }
+    }
+}
+
+/// Resposta da listagem do gestor.
+#[derive(Debug, Serialize)]
+pub(super) struct ParticipantListResponse {
+    participants: Vec<ParticipantSummaryResponse>,
+}
+
+impl From<Vec<ParticipantSummary>> for ParticipantListResponse {
+    fn from(summaries: Vec<ParticipantSummary>) -> Self {
+        Self {
+            participants: summaries.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+/// Programa aberto à inscrição, como o estudante o vê.
+///
+/// Omite dados de gestão (criador, estratégias habilitadas): o estudante só
+/// precisa saber o que escolher e se o alcance multicurso vale para veteranos.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct OpenProgramResponse {
+    id: Uuid,
+    ca_id: Uuid,
+    name: String,
+    mentors_per_mentee: i32,
+    allow_other_courses: bool,
+    starts_at: DateTime<Utc>,
+    ends_at: Option<DateTime<Utc>>,
+}
+
+impl From<&MentorshipProgram> for OpenProgramResponse {
+    fn from(program: &MentorshipProgram) -> Self {
+        Self {
+            id: program.id(),
+            ca_id: program.ca_id(),
+            name: program.name().to_owned(),
+            mentors_per_mentee: program.mentors_per_mentee(),
+            allow_other_courses: program.allow_other_courses(),
+            starts_at: program.starts_at(),
+            ends_at: program.ends_at(),
+        }
+    }
+}
+
+/// Resposta da listagem de programas abertos.
+#[derive(Debug, Serialize)]
+pub(super) struct OpenProgramListResponse {
+    programs: Vec<OpenProgramResponse>,
+}
+
+impl From<&[MentorshipProgram]> for OpenProgramListResponse {
+    fn from(programs: &[MentorshipProgram]) -> Self {
+        Self {
+            programs: programs.iter().map(Into::into).collect(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,5 +480,121 @@ mod tests {
         assert_eq!(value["endsAt"], json!(null));
         assert_eq!(value["startsAt"], "2026-03-01T12:00:00Z");
         assert_eq!(value["enabledStrategies"], json!(["manual"]));
+    }
+
+    fn open_program() -> MentorshipProgram {
+        let mut program = MentorshipProgram::draft(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            request(valid()).unwrap().into(),
+        )
+        .unwrap();
+        program.open().unwrap();
+        program
+    }
+
+    fn enrolled(program: &MentorshipProgram) -> MentorshipParticipant {
+        MentorshipParticipant::enroll(
+            Uuid::new_v4(),
+            program,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            MentorshipParticipantRole::Calouro,
+            false,
+            "2026-03-02T12:00:00Z".parse().unwrap(),
+            &[],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn enrollment_request_accepts_only_known_roles_and_fields() {
+        let ok = |value| serde_json::from_value::<EnrollmentRequest>(value);
+
+        assert_eq!(
+            MentorshipParticipantRole::from(ok(json!({ "role": "veterano" })).unwrap().role),
+            MentorshipParticipantRole::Veterano
+        );
+        assert_eq!(
+            MentorshipParticipantRole::from(ok(json!({ "role": "calouro" })).unwrap().role),
+            MentorshipParticipantRole::Calouro
+        );
+        assert!(ok(json!({ "role": "admin" })).is_err());
+        assert!(ok(json!({ "role": "Calouro" })).is_err());
+        assert!(ok(json!({ "role": null })).is_err());
+        assert!(ok(json!({})).is_err());
+        assert!(ok(json!({ "role": "calouro", "userId": "x" })).is_err());
+    }
+
+    #[test]
+    fn participant_labels_match_the_domain_labels() {
+        for role in [
+            MentorshipParticipantRole::Veterano,
+            MentorshipParticipantRole::Calouro,
+        ] {
+            let dto = ParticipantRoleDto::from(role);
+            assert_eq!(serde_json::to_value(dto).unwrap(), json!(role.as_str()));
+            assert_eq!(MentorshipParticipantRole::from(dto), role);
+        }
+        for (status, label) in [
+            (MentorshipParticipantStatus::Active, "active"),
+            (MentorshipParticipantStatus::Inactive, "inactive"),
+        ] {
+            let dto = ParticipantStatusDto::from(status);
+            assert_eq!(serde_json::to_value(dto).unwrap(), json!(label));
+            assert_eq!(MentorshipParticipantStatus::from(dto), status);
+        }
+    }
+
+    #[test]
+    fn participant_response_is_camel_case_and_hides_the_enrollment() {
+        let program = open_program();
+        let participant = enrolled(&program);
+
+        let value = serde_json::to_value(ParticipantResponse::from(&participant)).unwrap();
+
+        assert_eq!(value["role"], "calouro");
+        assert_eq!(value["status"], "active");
+        assert_eq!(value["includeOtherCoursesInQuiz"], false);
+        assert_eq!(value["joinedAt"], "2026-03-02T12:00:00Z");
+        assert_eq!(value["leftAt"], json!(null));
+        assert_eq!(value["programId"], json!(program.id()));
+        assert!(value.get("enrollmentId").is_none());
+    }
+
+    #[test]
+    fn summary_flattens_the_participant_next_to_the_display_fields() {
+        let program = open_program();
+        let participant = enrolled(&program);
+        let list = ParticipantListResponse::from(vec![ParticipantSummary {
+            participant,
+            display_name: "Ana".into(),
+            course_name: "Ciência da Computação".into(),
+        }]);
+
+        let value = serde_json::to_value(list).unwrap();
+        let item = &value["participants"][0];
+
+        assert_eq!(item["displayName"], "Ana");
+        assert_eq!(item["courseName"], "Ciência da Computação");
+        assert_eq!(item["role"], "calouro");
+    }
+
+    #[test]
+    fn open_program_response_omits_management_data() {
+        let program = open_program();
+
+        let value = serde_json::to_value(OpenProgramListResponse::from(std::slice::from_ref(
+            &program,
+        )))
+        .unwrap();
+        let item = &value["programs"][0];
+
+        assert_eq!(item["id"], json!(program.id()));
+        assert_eq!(item["allowOtherCourses"], true);
+        assert_eq!(item["mentorsPerMentee"], 2);
+        assert!(item.get("createdById").is_none());
+        assert!(item.get("enabledStrategies").is_none());
     }
 }

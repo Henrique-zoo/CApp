@@ -11,10 +11,28 @@ class _UnusedGateway implements ProgramConfigurationGateway {
       throw UnimplementedError('${invocation.memberName}');
 }
 
+/// Gateway de participação que responde sem programas nem participantes.
+class _EmptyParticipationGateway implements ParticipationGateway {
+  final opened = <String>[];
+
+  @override
+  Future<List<OpenProgram>> listOpenPrograms(String caId) async {
+    opened.add(caId);
+    return const [];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
 void main() {
+  final participationGateway = _EmptyParticipationGateway();
+
   Widget app(DevSignIn signIn) => MentorshipDevApp(
     signIn: signIn,
     service: ProgramConfigurationService(_UnusedGateway()),
+    participation: ParticipationService(participationGateway),
     caId: '00000000-0000-0000-0000-000000000001',
   );
 
@@ -74,5 +92,37 @@ void main() {
 
     expect(find.byType(ProgramConfigurationPage), findsOneWidget);
     expect(find.byKey(const Key('dev-submit')), findsNothing);
+  });
+
+  testWidgets('abas levam à participação e à gestão de participantes', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      app(({required email, required password}) async {}),
+    );
+    await tester.enterText(find.byKey(const Key('dev-email')), 'a@b.com');
+    await tester.enterText(find.byKey(const Key('dev-password')), 'certa');
+    await tester.tap(find.byKey(const Key('dev-submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Configuração'), findsOneWidget);
+    expect(find.text('Participação'), findsOneWidget);
+    expect(find.text('Participantes'), findsOneWidget);
+    expect(find.byType(ParticipationPage), findsNothing);
+
+    await tester.tap(find.text('Participação'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ParticipationPage), findsOneWidget);
+    expect(participationGateway.opened, [
+      '00000000-0000-0000-0000-000000000001',
+    ]);
+
+    // Sem programa informado, a gestão orienta a configurar o ambiente.
+    await tester.tap(find.text('Participantes'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ParticipantsManagementPage), findsNothing);
+    expect(find.textContaining('MENTORSHIP_PROGRAM_ID'), findsOneWidget);
   });
 }

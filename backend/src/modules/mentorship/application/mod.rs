@@ -1,7 +1,8 @@
 //! Camada de casos de uso do módulo de apadrinhamento.
 //!
-//! [`commands`] define as alterações de estado do programa, [`queries`] a leitura
-//! da configuração e [`services`] a coordenação dessas operações com o domínio.
+//! [`commands`] define as alterações de estado (programa e participantes),
+//! [`queries`] a leitura da configuração, da inscrição e dos programas abertos, e
+//! [`services`] a coordenação dessas operações com o domínio.
 //! [`ports`] declara as portas de persistência e de autorização, e [`error`] os
 //! erros tipados que a camada HTTP mapeia. Nada aqui depende de HTTP nem de SQL.
 //!

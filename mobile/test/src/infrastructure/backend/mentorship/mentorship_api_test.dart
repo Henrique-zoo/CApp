@@ -30,6 +30,43 @@ Map<String, Object?> programBody({
   'enabledStrategies': enabled,
 };
 
+const participantId = '3f2b8c1d-6a47-4e90-b1d2-7c5e9a0f4b68';
+
+Map<String, Object?> participantBody({
+  String role = 'calouro',
+  String status = 'active',
+  Object? leftAt,
+}) => {
+  'id': participantId,
+  'programId': programId,
+  'userId': accountId,
+  'role': role,
+  'status': status,
+  'includeOtherCoursesInQuiz': false,
+  'joinedAt': '2026-03-05T10:00:00Z',
+  'leftAt': leftAt,
+};
+
+Map<String, Object?> participantSummaryBody({
+  String role = 'calouro',
+  String status = 'active',
+  Object? leftAt,
+}) => {
+  ...participantBody(role: role, status: status, leftAt: leftAt),
+  'displayName': 'Ana',
+  'courseName': 'Medicina',
+};
+
+Map<String, Object?> openProgramBody() => {
+  'id': programId,
+  'caId': caId,
+  'name': 'Apadrinhamento 2026.1',
+  'mentorsPerMentee': 2,
+  'allowOtherCourses': true,
+  'startsAt': '2026-03-01T12:00:00Z',
+  'endsAt': null,
+};
+
 ProgramConfigurationRequest request({DateTime? endsAt}) =>
     ProgramConfigurationRequest(
       name: 'Apadrinhamento 2026.1',
@@ -201,5 +238,199 @@ void main() {
       () => ProgramResponse.fromJson(jsonDecode(jsonEncode(body))),
       throwsA(anything),
     );
+  });
+
+  group('inscrição e participantes', () {
+    final ca = UuidValue.withFormatValidation(caId);
+    final participant = UuidValue.withFormatValidation(participantId);
+
+    test('lista os programas abertos por GET sem corpo', () async {
+      final (api, http) = client({
+        'programs': [openProgramBody()],
+      });
+
+      final list = await api.listOpenPrograms(ca);
+
+      final sent = http.requests.single;
+      expect(sent.method, 'GET');
+      expect(sent.path, '/ca/$caId/mentorship/programs/open');
+      expect(sent.data, isNull);
+      expect(sent.extra['firebaseAuth'], isTrue);
+      expect(sent.extra['firebaseAppCheck'], isTrue);
+      expect(list.programs.single.id.uuid, programId);
+      expect(list.programs.single.mentorsPerMentee, 2);
+      expect(list.programs.single.allowOtherCourses, isTrue);
+      expect(list.programs.single.endsAt, isNull);
+    });
+
+    test('inscreve por POST com o papel e lê o 201', () async {
+      final (api, http) = client(
+        participantBody(role: 'veterano'),
+        status: 201,
+      );
+
+      final enrolled = await api.enroll(
+        program,
+        EnrollmentRequest(role: 'veterano'),
+      );
+
+      final sent = http.requests.single;
+      expect(sent.method, 'POST');
+      expect(sent.path, '/mentorship/programs/$programId/participants');
+      expect(sent.data, {'role': 'veterano'});
+      expect(sent.extra['firebaseAuth'], isTrue);
+      expect(enrolled.id.uuid, participantId);
+      expect(enrolled.role, 'veterano');
+      expect(enrolled.status, 'active');
+      expect(enrolled.includeOtherCoursesInQuiz, isFalse);
+      expect(enrolled.joinedAt, DateTime.utc(2026, 3, 5, 10));
+      expect(enrolled.leftAt, isNull);
+    });
+
+    test('inscrição só aceita 201', () async {
+      final (api, _) = client(participantBody());
+
+      await expectLater(
+        api.enroll(program, EnrollmentRequest(role: 'calouro')),
+        throwsA(isA<DioException>()),
+      );
+    });
+
+    test('lê a própria inscrição por GET em participants/me', () async {
+      final (api, http) = client(participantBody());
+
+      final own = await api.readOwnParticipation(program);
+
+      final sent = http.requests.single;
+      expect(sent.method, 'GET');
+      expect(sent.path, '/mentorship/programs/$programId/participants/me');
+      expect(sent.data, isNull);
+      expect(own.role, 'calouro');
+    });
+
+    test('sai do programa por DELETE e lê a inscrição inativa', () async {
+      final (api, http) = client(
+        participantBody(status: 'inactive', leftAt: '2026-04-01T09:00:00Z'),
+      );
+
+      final left = await api.leaveProgram(program);
+
+      final sent = http.requests.single;
+      expect(sent.method, 'DELETE');
+      expect(sent.path, '/mentorship/programs/$programId/participants/me');
+      expect(sent.data, isNull);
+      expect(left.status, 'inactive');
+      expect(left.leftAt, DateTime.utc(2026, 4, 1, 9));
+    });
+
+    test('lista participantes sem filtros quando omitidos', () async {
+      final (api, http) = client({
+        'participants': [participantSummaryBody()],
+      });
+
+      final list = await api.listParticipants(program);
+
+      final sent = http.requests.single;
+      expect(sent.method, 'GET');
+      expect(sent.path, '/mentorship/programs/$programId/participants');
+      expect(sent.queryParameters, isEmpty);
+      expect(list.participants.single.displayName, 'Ana');
+      expect(list.participants.single.courseName, 'Medicina');
+      expect(list.participants.single.role, 'calouro');
+    });
+
+    test('envia os filtros de papel e situação na query', () async {
+      final (api, http) = client({'participants': <Object?>[]});
+
+      final list = await api.listParticipants(
+        program,
+        role: 'veterano',
+        status: 'inactive',
+      );
+
+      expect(http.requests.single.queryParameters, {
+        'role': 'veterano',
+        'status': 'inactive',
+      });
+      expect(list.participants, isEmpty);
+    });
+
+    test('remove o participante por DELETE e lê a inscrição inativa', () async {
+      final (api, http) = client(
+        participantBody(status: 'inactive', leftAt: '2026-04-01T09:00:00Z'),
+      );
+
+      final removed = await api.removeParticipant(program, participant);
+
+      final sent = http.requests.single;
+      expect(sent.method, 'DELETE');
+      expect(
+        sent.path,
+        '/mentorship/programs/$programId/participants/$participantId',
+      );
+      expect(sent.data, isNull);
+      expect(removed.status, 'inactive');
+    });
+
+    test('preserva status e envelope de erro de elegibilidade', () async {
+      final (api, _) = client({
+        'error': {
+          'code': 'mentorship_not_eligible',
+          'message': 'Não elegível',
+          'details': {'reason': 'course_not_allowed'},
+        },
+      }, status: 403);
+
+      await expectLater(
+        api.enroll(program, EnrollmentRequest(role: 'veterano')),
+        throwsA(
+          isA<DioException>()
+              .having((e) => e.response?.statusCode, 'HTTP', 403)
+              .having(
+                (e) => e.response?.data['error']['details']['reason'],
+                'motivo',
+                'course_not_allowed',
+              ),
+        ),
+      );
+    });
+
+    test('recusa sucesso sem objeto JSON', () async {
+      final (api, _) = client([1]);
+
+      await expectLater(
+        api.readOwnParticipation(program),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('a resposta exige todas as propriedades do participante', () {
+      for (final key in ['role', 'status', 'joinedAt', 'leftAt']) {
+        final body = participantBody()..remove(key);
+
+        expect(
+          () => ParticipantResponse.fromJson(jsonDecode(jsonEncode(body))),
+          throwsA(anything),
+          reason: 'sem $key',
+        );
+      }
+    });
+
+    test('a listagem exige nome de exibição e curso', () {
+      for (final key in ['displayName', 'courseName']) {
+        final body = participantSummaryBody()..remove(key);
+
+        expect(
+          () =>
+              ParticipantSummaryResponse.fromJson(jsonDecode(jsonEncode(body))),
+          throwsA(anything),
+          reason: 'sem $key',
+        );
+      }
+    });
+
+    test('o pedido de inscrição serializa só o papel', () {
+      expect(EnrollmentRequest(role: 'calouro').toJson(), {'role': 'calouro'});
+    });
   });
 }

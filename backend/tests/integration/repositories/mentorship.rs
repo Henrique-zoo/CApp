@@ -216,11 +216,57 @@ impl From<&MentorshipParticipant> for RawParticipant {
     }
 }
 
-async fn try_insert_participant<'e, E: PgExecutor<'e>>(
-    exec: E,
+/// Vínculo acadêmico mínimo exigido pela FK de `mentorship_participant.enrollment_id`.
+async fn new_enrollment(pool: &PgPool, user_id: Uuid) -> Uuid {
+    let institution_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO institution (id, name, microsoft_tenant_id, microsoft_student_group_id) \
+         VALUES ($1, 'Instituição do vínculo', $2, $3)",
+    )
+    .bind(institution_id)
+    .bind(Uuid::new_v4())
+    .bind(Uuid::new_v4())
+    .execute(pool)
+    .await
+    .expect("should insert institution");
+
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO academic_enrollment (id, user_id, institution_id, course_name, \
+         last_verified_at) VALUES ($1, $2, $3, 'Ciência da Computação', $4)",
+    )
+    .bind(id)
+    .bind(user_id)
+    .bind(institution_id)
+    .bind(at(2026, 3, 1))
+    .execute(pool)
+    .await
+    .expect("should insert academic enrollment");
+    id
+}
+
+/// Vínculo para linhas cruas: o dono é o próprio usuário e, quando ele não existe
+/// (caso de FK rejeitada), um usuário descartável, para a falha ser a da inscrição.
+async fn enrollment_for_raw(pool: &PgPool, user_id: Uuid) -> Uuid {
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM app_user WHERE id = $1)")
+        .bind(user_id)
+        .fetch_one(pool)
+        .await
+        .expect("should check app user");
+    let owner = if exists {
+        user_id
+    } else {
+        new_user(pool).await
+    };
+    new_enrollment(pool, owner).await
+}
+
+async fn try_insert_participant(
+    pool: &PgPool,
     id: Uuid,
     p: &RawParticipant,
 ) -> Result<PgQueryResult, sqlx::Error> {
+    let enrollment_id = enrollment_for_raw(pool, p.user_id).await;
     sqlx::query(
         "INSERT INTO mentorship_participant \
          (id, program_id, user_id, enrollment_id, role, status, include_other_courses_in_quiz, \
@@ -230,13 +276,13 @@ async fn try_insert_participant<'e, E: PgExecutor<'e>>(
     .bind(id)
     .bind(p.program_id)
     .bind(p.user_id)
-    .bind(Uuid::new_v4())
+    .bind(enrollment_id)
     .bind(p.role)
     .bind(p.status)
     .bind(p.include_other_courses_in_quiz)
     .bind(p.joined_at)
     .bind(p.left_at)
-    .execute(exec)
+    .execute(pool)
     .await
 }
 
@@ -270,11 +316,12 @@ async fn build_participant(
     role: MentorshipParticipantRole,
     include_other_courses_in_quiz: bool,
 ) -> MentorshipParticipant {
+    let user_id = new_user(pool).await;
     MentorshipParticipant::enroll(
         Uuid::new_v4(),
         program,
-        new_user(pool).await,
-        Uuid::new_v4(),
+        user_id,
+        new_enrollment(pool, user_id).await,
         role,
         include_other_courses_in_quiz,
         at(2026, 4, 1),

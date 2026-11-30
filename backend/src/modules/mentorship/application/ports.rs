@@ -1,4 +1,5 @@
-//! Contratos dos casos de uso de configuração com os adaptadores de infraestrutura.
+//! Contratos dos casos de uso de configuração e de inscrição com os adaptadores
+//! de infraestrutura.
 //!
 //! A autorização e a persistência são portas: o serviço não conhece SQL, HTTP
 //! nem a regra de permissão vigente. A implementação provisória da autorização
@@ -8,8 +9,9 @@
 use uuid::Uuid;
 
 use super::error::ProgramError;
-use crate::modules::mentorship::domain::entities::MentorshipProgram;
+use crate::modules::mentorship::domain::entities::{MentorshipParticipant, MentorshipProgram};
 use crate::modules::mentorship::domain::rules::ParticipationPolicy;
+use crate::modules::mentorship::domain::{MentorshipParticipantRole, MentorshipParticipantStatus};
 
 /// Decide se um usuário pode gerir o apadrinhamento ("Gerenciar o apadrinhamento").
 ///
@@ -62,11 +64,12 @@ pub trait MentorshipProgramRepository: Send + Sync {
 
 /// Origem do curso do veterano e dos cursos representados pelo CA (§ 9.6).
 ///
-/// Alimenta [`ParticipationPolicy::can_enroll_mentor`]. Ainda não existe
-/// `academic_enrollment`, então a implementação vigente cruza a evidência
-/// institucional (`institutional_verification.course_name`) com
-/// `academic_center_course`. Quando a matrícula existir, basta outra
-/// implementação desta porta: a política e os casos de uso não mudam.
+/// Alimenta [`ParticipationPolicy::can_enroll_mentor`]. A implementação vigente
+/// cruza a evidência institucional (`institutional_verification.course_name`)
+/// com `academic_center_course`; `academic_enrollment` existe só na forma
+/// mínima (`course_name`) e é gravada por [`Self::ensure_enrollment`]. Trocar a
+/// origem do curso é outra implementação desta porta: a política e os casos de
+/// uso não mudam.
 ///
 /// Falha técnica é [`ProgramError::Storage`]; nunca vira "sem curso".
 #[async_trait::async_trait]
@@ -86,6 +89,19 @@ pub trait ParticipantCourseLookup: Send + Sync {
         ca_id: Uuid,
         user_id: Uuid,
     ) -> Result<Option<String>, ProgramError>;
+
+    /// Garante o vínculo acadêmico de `user_id` com a instituição do CA `ca_id`
+    /// e devolve o seu identificador (`academic_enrollment.id`).
+    ///
+    /// É um upsert idempotente a partir da verificação institucional vigente e
+    /// do semestre de ingresso do usuário: chamar de novo devolve o mesmo
+    /// identificador. As mesmas condições de [`Self::verified_course`] valem;
+    /// sem elas devolve `Ok(None)` e nada é gravado.
+    async fn ensure_enrollment(
+        &self,
+        ca_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Option<Uuid>, ProgramError>;
 
     /// Indica se `user_id` pode se inscrever como padrinho no CA `ca_id`.
     ///
@@ -113,6 +129,115 @@ pub trait ProgramTransaction: Send {
     async fn save(self, program: &MentorshipProgram) -> Result<(), ProgramError>;
 }
 
+/// Filtros opcionais da listagem de participantes. `None` não filtra.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ParticipantFilter {
+    /// Mantém só o papel informado.
+    pub role: Option<MentorshipParticipantRole>,
+    /// Mantém só a situação informada.
+    pub status: Option<MentorshipParticipantStatus>,
+}
+
+/// Linha da listagem do gestor: a inscrição e os dados para identificá-la.
+#[derive(Debug, Clone)]
+pub struct ParticipantSummary {
+    /// Inscrição no programa.
+    pub participant: MentorshipParticipant,
+    /// Apelido do usuário ou, na falta dele, o nome.
+    pub display_name: String,
+    /// Curso do vínculo acadêmico usado na inscrição.
+    pub course_name: String,
+}
+
+/// Persiste as inscrições de participantes.
+///
+/// A inscrição passa por [`Self::lock_for_enrollment`], que bloqueia o programa
+/// com `SELECT ... FOR SHARE`: serializa contra a reconfiguração (que usa
+/// `FOR UPDATE`) sem serializar inscrições entre si. A unicidade
+/// `(program_id, user_id)` fica a cargo do banco.
+#[async_trait::async_trait]
+pub trait MentorshipParticipantRepository: Send + Sync {
+    /// Transação que conserva o bloqueio compartilhado até confirmar ou descartar.
+    type Transaction: EnrollmentTransaction;
+
+    /// Lê o programa sob bloqueio compartilhado. `Ok(None)` indica que não existe.
+    ///
+    /// Descartar a transação sem [`EnrollmentTransaction::commit`] libera o
+    /// bloqueio sem gravar nada.
+    async fn lock_for_enrollment(
+        &self,
+        program_id: Uuid,
+    ) -> Result<Option<(MentorshipProgram, Self::Transaction)>, ProgramError>;
+
+    /// Lê o programa sem bloqueá-lo. `Ok(None)` indica que não existe.
+    async fn find_program(
+        &self,
+        program_id: Uuid,
+    ) -> Result<Option<MentorshipProgram>, ProgramError>;
+
+    /// Lê a inscrição `participant_id` do programa. `Ok(None)` se não pertence a ele.
+    async fn find(
+        &self,
+        program_id: Uuid,
+        participant_id: Uuid,
+    ) -> Result<Option<MentorshipParticipant>, ProgramError>;
+
+    /// Lê a inscrição de `user_id` no programa, de qualquer situação.
+    async fn find_by_user(
+        &self,
+        program_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Option<MentorshipParticipant>, ProgramError>;
+
+    /// Lista os participantes do programa conforme `filter`, em ordem estável
+    /// (entrada no programa, depois identificador).
+    async fn list(
+        &self,
+        program_id: Uuid,
+        filter: ParticipantFilter,
+    ) -> Result<Vec<ParticipantSummary>, ProgramError>;
+
+    /// Grava a saída de `participant` (situação e `left_at`).
+    ///
+    /// # Erros
+    ///
+    /// [`ProgramError::InvalidParticipant`] se a inscrição gravada já estava
+    /// inativa (saída concorrente) e [`ProgramError::ParticipantNotFound`] se
+    /// ela não existe mais.
+    async fn save_leave(&self, participant: &MentorshipParticipant) -> Result<(), ProgramError>;
+}
+
+/// Escrita da inscrição sob o bloqueio compartilhado do programa.
+#[async_trait::async_trait]
+pub trait EnrollmentTransaction: Send {
+    /// Inscrição já existente de `user_id` no programa bloqueado, de qualquer situação.
+    async fn existing_for_user(
+        &mut self,
+        user_id: Uuid,
+    ) -> Result<Option<MentorshipParticipant>, ProgramError>;
+
+    /// Grava a inscrição nova.
+    ///
+    /// # Erros
+    ///
+    /// [`ProgramError::AlreadyEnrolled`] se `(program_id, user_id)` já existe,
+    /// inclusive por inscrição concorrente.
+    async fn insert(&mut self, participant: &MentorshipParticipant) -> Result<(), ProgramError>;
+
+    /// Confirma a transação e libera o bloqueio.
+    async fn commit(self) -> Result<(), ProgramError>;
+}
+
+/// Leitura dos programas que aceitam inscrição, para a tela do estudante.
+#[async_trait::async_trait]
+pub trait OpenProgramCatalog: Send + Sync {
+    /// Programas do CA `ca_id` com status aberto, em ordem estável (início da
+    /// vigência, depois identificador). A vigência por data é conferida pelo
+    /// chamador com [`MentorshipProgram::accepts_enrollment`]. CA inexistente
+    /// devolve lista vazia.
+    async fn open_programs(&self, ca_id: Uuid) -> Result<Vec<MentorshipProgram>, ProgramError>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,6 +262,14 @@ mod tests {
             _user_id: Uuid,
         ) -> Result<Option<String>, ProgramError> {
             Ok(self.verified.clone())
+        }
+
+        async fn ensure_enrollment(
+            &self,
+            _ca_id: Uuid,
+            _user_id: Uuid,
+        ) -> Result<Option<Uuid>, ProgramError> {
+            Ok(self.verified.as_ref().map(|_| Uuid::new_v4()))
         }
     }
 

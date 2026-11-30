@@ -62,6 +62,7 @@ import '../modules/identity/infrastructure/firebase/firebase_account_auth.dart';
 import '../modules/identity/infrastructure/preferences/account_registry.dart';
 import '../modules/identity/infrastructure/preferences/preferences_account_profile_store.dart';
 import '../modules/identity/infrastructure/preferences/preferences_session_store.dart';
+import '../modules/mentorship/infrastructure/backend/backend_participation_gateway.dart';
 import '../modules/mentorship/infrastructure/backend/backend_program_configuration_gateway.dart';
 import '../modules/mentorship/mentorship.dart';
 import '../modules/identity/infrastructure/microsoft/msal_client.dart';
@@ -115,6 +116,14 @@ final class AppDependencies {
   /// valores claramente inválidos.
   late final programConfiguration = ProgramConfigurationService(
     BackendProgramConfigurationGateway(_backendApi.mentorship),
+  );
+
+  /// Inscrição e gerenciamento de participantes do apadrinhamento (§ 9.1).
+  ///
+  /// Elegibilidade, janela de inscrição e permissão de gestão são decididas
+  /// pelo servidor; o serviço apenas repassa e classifica as recusas.
+  late final participation = ParticipationService(
+    BackendParticipationGateway(_backendApi.mentorship),
   );
 
   /// Entrada de desenvolvimento do apadrinhamento (`MENTORSHIP_DEV_SESSION`).

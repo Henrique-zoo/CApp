@@ -15,3 +15,9 @@ export 'dto/program_response.dart' show ProgramResponse;
 export 'dto/reconfiguration_effect_response.dart'
     show ReconfigurationEffectResponse;
 export 'dto/configured_program_response.dart' show ConfiguredProgramResponse;
+export 'dto/enrollment_request.dart' show EnrollmentRequest;
+export 'dto/open_program_response.dart' show OpenProgramResponse;
+export 'dto/open_program_list_response.dart' show OpenProgramListResponse;
+export 'dto/participant_response.dart' show ParticipantResponse;
+export 'dto/participant_summary_response.dart' show ParticipantSummaryResponse;
+export 'dto/participant_list_response.dart' show ParticipantListResponse;

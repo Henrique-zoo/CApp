@@ -1,9 +1,13 @@
-//! Fluxos HTTP da configuração do programa de apadrinhamento (§ 9.4).
+//! Fluxos HTTP da configuração do programa de apadrinhamento (§ 9.4) e da inscrição
+//! e do gerenciamento de participantes (§ 9.1).
 //!
 //! Exercitam as rotas reais de `mentorship::api::protected_routes` com o extrator
 //! de conta real, PostgreSQL real e um JWKS local, sem Firebase, Graph ou App Check.
 //! Cobrem o ciclo criar → ler → reconfigurar → abrir → encerrar, o envelope de
-//! erro de cada recusa e a leitura sem nenhum efeito colateral em recusas.
+//! erro de cada recusa e a leitura sem nenhum efeito colateral em recusas. A inscrição
+//! cobre o ciclo inscrever → consultar → sair → listar → remover, a elegibilidade
+//! (verificação estudantil e curso do veterano), os programas que não aceitam
+//! inscrição e a restrição de listagem e remoção ao gestor.
 //! Execute `cargo test --test integration --features test-support http::mentorship::`.
 
 use crate::support::TestDatabase;
@@ -678,6 +682,705 @@ async fn should_refuse_closing_a_program_that_was_never_opened() {
     )
     .await;
     assert_eq!(read.body["status"], "draft");
+
+    db.close().await;
+}
+
+// --- Inscrição e gerenciamento de participantes (§ 9.1) -----------------------------
+
+/// Configuração vigente agora: começou em março de 2026 e não tem término.
+fn open_ended_config(allow_other_courses: bool) -> Value {
+    let mut body = config();
+    body["allowOtherCourses"] = json!(allow_other_courses);
+    body.as_object_mut().unwrap().remove("endsAt");
+    body
+}
+
+/// CA passa a representar `course`.
+async fn represent_course(pool: &PgPool, ca_id: Uuid, course: &str) {
+    sqlx::query(
+        "INSERT INTO academic_center_course (academic_center_id, course_name) VALUES ($1, $2)",
+    )
+    .bind(ca_id)
+    .bind(course)
+    .execute(pool)
+    .await
+    .expect("should insert academic center course");
+}
+
+/// Conta com verificação estudantil válida no curso, perante a instituição do CA.
+async fn verified_account(pool: &PgPool, ca_id: Uuid, course: &str) -> (Uuid, String) {
+    let (id, jwt) = new_account(pool).await;
+    sqlx::query(
+        "INSERT INTO institutional_verification
+             (user_id, microsoft_object_id, institution_id, microsoft_tenant_id,
+              microsoft_student_group_id, student_membership_confirmed, course_name,
+              checked_at, expires_at)
+         SELECT $1, $1, i.id, i.microsoft_tenant_id, i.microsoft_student_group_id,
+                true, $3, now() - interval '2 hours', now() + interval '1 hour'
+         FROM academic_center c JOIN institution i ON i.id = c.institution_id
+         WHERE c.id = $2",
+    )
+    .bind(id)
+    .bind(ca_id)
+    .bind(course)
+    .execute(pool)
+    .await
+    .expect("should insert institutional verification");
+    (id, jwt)
+}
+
+/// Cria o programa pelo gestor via HTTP e devolve o seu identificador.
+async fn create_program(app: &Router, jwt: &str, ca_id: Uuid, body: Value) -> String {
+    let created = json_request(
+        app,
+        "POST",
+        &format!("/ca/{ca_id}/mentorship/programs"),
+        jwt,
+        body,
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    created.body["id"].as_str().unwrap().to_owned()
+}
+
+async fn transition(app: &Router, jwt: &str, program_id: &str, action: &str) {
+    let reply = plain_request(
+        app,
+        "POST",
+        &format!("/mentorship/programs/{program_id}/{action}"),
+        jwt,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+}
+
+/// Programa criado e aberto pelo gestor.
+async fn open_program(app: &Router, jwt: &str, ca_id: Uuid, body: Value) -> String {
+    let program_id = create_program(app, jwt, ca_id, body).await;
+    transition(app, jwt, &program_id, "open").await;
+    program_id
+}
+
+fn enroll_uri(program_id: &str) -> String {
+    format!("/mentorship/programs/{program_id}/participants")
+}
+
+fn own_uri(program_id: &str) -> String {
+    format!("/mentorship/programs/{program_id}/participants/me")
+}
+
+async fn enroll_as(app: &Router, jwt: &str, program_id: &str, role: &str) -> Reply {
+    json_request(
+        app,
+        "POST",
+        &enroll_uri(program_id),
+        jwt,
+        json!({ "role": role }),
+    )
+    .await
+}
+
+/// Quantas inscrições existem; recusas não podem gravar nenhuma.
+async fn participant_count(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM mentorship_participant")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn should_run_the_enrollment_lifecycle_over_http() {
+    let db = TestDatabase::new().await;
+    let jwks = MockServer::start().await;
+    let app = app(&db.pool, &jwks).await;
+    let (owner, owner_jwt) = new_account(&db.pool).await;
+    let ca_id = new_ca(&db.pool, owner).await;
+    represent_course(&db.pool, ca_id, "Ciência da Computação").await;
+    let program_id = open_program(&app, &owner_jwt, ca_id, open_ended_config(false)).await;
+    // Rascunho e encerrado não aparecem na lista de programas abertos.
+    create_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+    let closed = open_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+    transition(&app, &owner_jwt, &closed, "close").await;
+
+    let (mentee, mentee_jwt) = verified_account(&db.pool, ca_id, "Medicina").await;
+    let (mentor, mentor_jwt) = verified_account(&db.pool, ca_id, "Ciência da Computação").await;
+
+    let open_uri = format!("/ca/{ca_id}/mentorship/programs/open");
+    let open = plain_request(&app, "GET", &open_uri, &mentee_jwt).await;
+    assert_eq!(open.status, StatusCode::OK, "{}", open.body);
+    assert_eq!(open.cache_control.as_deref(), Some("no-store"));
+    let programs = open.body["programs"].as_array().unwrap();
+    assert_eq!(programs.len(), 1, "{}", open.body);
+    assert_eq!(programs[0]["id"], program_id);
+    assert_eq!(programs[0]["caId"], ca_id.to_string());
+    assert_eq!(programs[0]["name"], "Apadrinhamento 2026.1");
+    assert_eq!(programs[0]["mentorsPerMentee"], 2);
+    assert_eq!(programs[0]["allowOtherCourses"], false);
+    assert_eq!(programs[0]["endsAt"], Value::Null);
+    // O estudante não vê dados de gestão.
+    assert!(programs[0].get("createdById").is_none());
+    assert!(programs[0].get("enabledStrategies").is_none());
+
+    let absent = plain_request(&app, "GET", &own_uri(&program_id), &mentee_jwt).await;
+    assert_error(&absent, StatusCode::NOT_FOUND, "participant_not_found");
+
+    let enrolled = enroll_as(&app, &mentee_jwt, &program_id, "calouro").await;
+    assert_eq!(enrolled.status, StatusCode::CREATED, "{}", enrolled.body);
+    assert_eq!(enrolled.cache_control.as_deref(), Some("no-store"));
+    assert_eq!(
+        enrolled.location.as_deref(),
+        Some(own_uri(&program_id).as_str())
+    );
+    assert_eq!(enrolled.body["programId"], program_id);
+    assert_eq!(enrolled.body["userId"], mentee.to_string());
+    assert_eq!(enrolled.body["role"], "calouro");
+    assert_eq!(enrolled.body["status"], "active");
+    assert_eq!(enrolled.body["includeOtherCoursesInQuiz"], false);
+    assert_eq!(enrolled.body["leftAt"], Value::Null);
+    assert!(enrolled.body["joinedAt"].is_string());
+    assert!(enrolled.body.get("enrollmentId").is_none());
+
+    let own = plain_request(&app, "GET", &own_uri(&program_id), &mentee_jwt).await;
+    assert_eq!(own.status, StatusCode::OK, "{}", own.body);
+    assert_eq!(own.cache_control.as_deref(), Some("no-store"));
+    assert_eq!(own.body, enrolled.body);
+
+    let mentor_enrolled = enroll_as(&app, &mentor_jwt, &program_id, "veterano").await;
+    assert_eq!(
+        mentor_enrolled.status,
+        StatusCode::CREATED,
+        "{}",
+        mentor_enrolled.body
+    );
+    assert_eq!(mentor_enrolled.body["role"], "veterano");
+    let mentor_participant = mentor_enrolled.body["id"].as_str().unwrap().to_owned();
+
+    // O gestor lista com nome de exibição e curso, e filtra por papel e situação.
+    sqlx::query("UPDATE app_user SET nickname = 'Calouro Apelido' WHERE id = $1")
+        .bind(mentee)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let list_uri = enroll_uri(&program_id);
+    let listed = plain_request(&app, "GET", &list_uri, &owner_jwt).await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
+    assert_eq!(listed.cache_control.as_deref(), Some("no-store"));
+    let rows = listed.body["participants"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{}", listed.body);
+    let mentee_row = rows
+        .iter()
+        .find(|r| r["userId"] == mentee.to_string())
+        .unwrap();
+    assert_eq!(mentee_row["id"], enrolled.body["id"]);
+    assert_eq!(mentee_row["displayName"], "Calouro Apelido");
+    assert_eq!(mentee_row["courseName"], "Medicina");
+    assert_eq!(mentee_row["role"], "calouro");
+    let mentor_row = rows
+        .iter()
+        .find(|r| r["userId"] == mentor.to_string())
+        .unwrap();
+    assert_eq!(mentor_row["courseName"], "Ciência da Computação");
+
+    for (query, expected) in [
+        ("?role=veterano", 1),
+        ("?role=calouro", 1),
+        ("?status=active", 2),
+        ("?status=inactive", 0),
+        ("?role=calouro&status=inactive", 0),
+        ("?role=veterano&status=active", 1),
+    ] {
+        let reply = plain_request(&app, "GET", &format!("{list_uri}{query}"), &owner_jwt).await;
+        assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.body);
+        assert_eq!(
+            reply.body["participants"].as_array().unwrap().len(),
+            expected,
+            "{query}"
+        );
+    }
+
+    // O calouro sai: a inscrição permanece como histórico.
+    let left = plain_request(&app, "DELETE", &own_uri(&program_id), &mentee_jwt).await;
+    assert_eq!(left.status, StatusCode::OK, "{}", left.body);
+    assert_eq!(left.cache_control.as_deref(), Some("no-store"));
+    assert_eq!(left.body["id"], enrolled.body["id"]);
+    assert_eq!(left.body["status"], "inactive");
+    assert!(left.body["leftAt"].is_string());
+    assert_eq!(left.body["role"], "calouro");
+
+    let history = plain_request(&app, "GET", &own_uri(&program_id), &mentee_jwt).await;
+    assert_eq!(history.body, left.body);
+    let again = plain_request(&app, "DELETE", &own_uri(&program_id), &mentee_jwt).await;
+    assert_error(&again, StatusCode::CONFLICT, "invalid_participant_state");
+    let reenroll = enroll_as(&app, &mentee_jwt, &program_id, "calouro").await;
+    assert_error(&reenroll, StatusCode::CONFLICT, "already_enrolled");
+
+    let inactive = plain_request(
+        &app,
+        "GET",
+        &format!("{list_uri}?status=inactive"),
+        &owner_jwt,
+    )
+    .await;
+    assert_eq!(inactive.body["participants"].as_array().unwrap().len(), 1);
+
+    // O gestor retira o padrinho.
+    let removed = plain_request(
+        &app,
+        "DELETE",
+        &format!("{list_uri}/{mentor_participant}"),
+        &owner_jwt,
+    )
+    .await;
+    assert_eq!(removed.status, StatusCode::OK, "{}", removed.body);
+    assert_eq!(removed.cache_control.as_deref(), Some("no-store"));
+    assert_eq!(removed.body["id"], mentor_participant);
+    assert_eq!(removed.body["status"], "inactive");
+    assert!(removed.body["leftAt"].is_string());
+    let removed_again = plain_request(
+        &app,
+        "DELETE",
+        &format!("{list_uri}/{mentor_participant}"),
+        &owner_jwt,
+    )
+    .await;
+    assert_error(
+        &removed_again,
+        StatusCode::CONFLICT,
+        "invalid_participant_state",
+    );
+
+    let stored: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT status::text, left_at IS NOT NULL FROM mentorship_participant ORDER BY joined_at",
+    )
+    .fetch_all(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        stored,
+        vec![("inactive".to_owned(), true), ("inactive".to_owned(), true)]
+    );
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn should_refuse_enrollment_without_eligibility_and_write_nothing() {
+    let db = TestDatabase::new().await;
+    let jwks = MockServer::start().await;
+    let app = app(&db.pool, &jwks).await;
+    let (owner, owner_jwt) = new_account(&db.pool).await;
+    let ca_id = new_ca(&db.pool, owner).await;
+    let other_ca = new_ca(&db.pool, owner).await;
+    represent_course(&db.pool, ca_id, "Ciência da Computação").await;
+    let restricted = open_program(&app, &owner_jwt, ca_id, open_ended_config(false)).await;
+    let multicourse = open_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+
+    let (_, unverified_jwt) = new_account(&db.pool).await;
+    let (_, outsider_jwt) = verified_account(&db.pool, ca_id, "Direito").await;
+    // Verificada, mas na instituição de outro CA.
+    let (_, elsewhere_jwt) = verified_account(&db.pool, other_ca, "Ciência da Computação").await;
+
+    for jwt in [&unverified_jwt, &elsewhere_jwt] {
+        for role in ["calouro", "veterano"] {
+            let reply = enroll_as(&app, jwt, &restricted, role).await;
+            assert_error(&reply, StatusCode::FORBIDDEN, "mentorship_not_eligible");
+            assert_eq!(
+                reply.body["error"]["details"]["reason"],
+                "not_verified_student"
+            );
+        }
+        let open = plain_request(
+            &app,
+            "GET",
+            &format!("/ca/{ca_id}/mentorship/programs/open"),
+            jwt,
+        )
+        .await;
+        assert_error(&open, StatusCode::FORBIDDEN, "mentorship_not_eligible");
+        assert_eq!(
+            open.body["error"]["details"]["reason"],
+            "not_verified_student"
+        );
+    }
+    // CA inexistente não revela que não existe.
+    let unknown_ca = plain_request(
+        &app,
+        "GET",
+        &format!("/ca/{}/mentorship/programs/open", Uuid::new_v4()),
+        &outsider_jwt,
+    )
+    .await;
+    assert_error(
+        &unknown_ca,
+        StatusCode::FORBIDDEN,
+        "mentorship_not_eligible",
+    );
+    assert_eq!(participant_count(&db.pool).await, 0);
+
+    // Veterano de outro curso só entra no programa que aceita outros cursos.
+    let refused = enroll_as(&app, &outsider_jwt, &restricted, "veterano").await;
+    assert_error(&refused, StatusCode::FORBIDDEN, "mentorship_not_eligible");
+    assert_eq!(
+        refused.body["error"]["details"]["reason"],
+        "course_not_allowed"
+    );
+    assert_eq!(participant_count(&db.pool).await, 0);
+
+    let mentee = enroll_as(&app, &outsider_jwt, &restricted, "calouro").await;
+    assert_eq!(mentee.status, StatusCode::CREATED, "{}", mentee.body);
+    let mentor = enroll_as(&app, &outsider_jwt, &multicourse, "veterano").await;
+    assert_eq!(mentor.status, StatusCode::CREATED, "{}", mentor.body);
+    assert_eq!(participant_count(&db.pool).await, 2);
+
+    // Inscrição duplicada é recusada, inclusive com outro papel.
+    let duplicate = enroll_as(&app, &outsider_jwt, &restricted, "calouro").await;
+    assert_error(&duplicate, StatusCode::CONFLICT, "already_enrolled");
+    assert_eq!(participant_count(&db.pool).await, 2);
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn should_refuse_enrollment_in_programs_that_do_not_accept_it() {
+    let db = TestDatabase::new().await;
+    let jwks = MockServer::start().await;
+    let app = app(&db.pool, &jwks).await;
+    let (owner, owner_jwt) = new_account(&db.pool).await;
+    let ca_id = new_ca(&db.pool, owner).await;
+    let (_, jwt) = verified_account(&db.pool, ca_id, "Medicina").await;
+
+    let draft = create_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+    let closed = open_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+    transition(&app, &owner_jwt, &closed, "close").await;
+    let mut future = open_ended_config(true);
+    future["startsAt"] = json!("2099-01-01T00:00:00Z");
+    let not_started = open_program(&app, &owner_jwt, ca_id, future).await;
+    let mut past = open_ended_config(true);
+    past["startsAt"] = json!("2020-01-01T00:00:00Z");
+    past["endsAt"] = json!("2021-01-01T00:00:00Z");
+    let ended = open_program(&app, &owner_jwt, ca_id, past).await;
+
+    for program_id in [&draft, &closed, &not_started, &ended] {
+        let reply = enroll_as(&app, &jwt, program_id, "calouro").await;
+        assert_error(&reply, StatusCode::CONFLICT, "enrollment_closed");
+    }
+    assert_eq!(participant_count(&db.pool).await, 0);
+
+    // Nenhum desses programas aparece como aberto à inscrição.
+    let open = plain_request(
+        &app,
+        "GET",
+        &format!("/ca/{ca_id}/mentorship/programs/open"),
+        &jwt,
+    )
+    .await;
+    assert_eq!(open.status, StatusCode::OK, "{}", open.body);
+    assert_eq!(open.body["programs"], json!([]));
+
+    let unknown = enroll_as(&app, &jwt, &Uuid::new_v4().to_string(), "calouro").await;
+    assert_error(&unknown, StatusCode::NOT_FOUND, "mentorship_not_found");
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn should_allow_leaving_after_the_program_closed() {
+    let db = TestDatabase::new().await;
+    let jwks = MockServer::start().await;
+    let app = app(&db.pool, &jwks).await;
+    let (owner, owner_jwt) = new_account(&db.pool).await;
+    let ca_id = new_ca(&db.pool, owner).await;
+    let (_, jwt) = verified_account(&db.pool, ca_id, "Medicina").await;
+    let program_id = open_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+
+    let enrolled = enroll_as(&app, &jwt, &program_id, "calouro").await;
+    assert_eq!(enrolled.status, StatusCode::CREATED, "{}", enrolled.body);
+    transition(&app, &owner_jwt, &program_id, "close").await;
+
+    let left = plain_request(&app, "DELETE", &own_uri(&program_id), &jwt).await;
+    assert_eq!(left.status, StatusCode::OK, "{}", left.body);
+    assert_eq!(left.body["status"], "inactive");
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn should_report_a_missing_own_participation_as_not_found() {
+    let db = TestDatabase::new().await;
+    let jwks = MockServer::start().await;
+    let app = app(&db.pool, &jwks).await;
+    let (owner, owner_jwt) = new_account(&db.pool).await;
+    let ca_id = new_ca(&db.pool, owner).await;
+    let (_, jwt) = verified_account(&db.pool, ca_id, "Medicina").await;
+    let program_id = open_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+
+    for program in [program_id, Uuid::new_v4().to_string()] {
+        for method in ["GET", "DELETE"] {
+            let reply = plain_request(&app, method, &own_uri(&program), &jwt).await;
+            assert_error(&reply, StatusCode::NOT_FOUND, "participant_not_found");
+        }
+    }
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn should_refuse_invalid_enrollment_bodies_without_writing() {
+    let db = TestDatabase::new().await;
+    let jwks = MockServer::start().await;
+    let app = app(&db.pool, &jwks).await;
+    let (owner, owner_jwt) = new_account(&db.pool).await;
+    let ca_id = new_ca(&db.pool, owner).await;
+    let (_, jwt) = verified_account(&db.pool, ca_id, "Medicina").await;
+    let program_id = open_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+    let uri = enroll_uri(&program_id);
+
+    for (label, body) in [
+        ("unknown role", json!({"role": "padrinho"})),
+        ("role in another case", json!({"role": "Veterano"})),
+        ("role as number", json!({"role": 1})),
+        ("null role", json!({"role": null})),
+        ("missing role", json!({})),
+        (
+            "extra field",
+            json!({"role": "calouro", "userId": Uuid::new_v4()}),
+        ),
+    ] {
+        let reply = json_request(&app, "POST", &uri, &jwt, body).await;
+        assert_error(&reply, StatusCode::BAD_REQUEST, "invalid_enrollment");
+        assert!(reply.body["error"]["message"].is_string(), "{label}");
+    }
+
+    let not_json = send(
+        &app,
+        "POST",
+        &uri,
+        Some(&jwt),
+        Some(Body::from("{ isto não é json")),
+        Some("application/json"),
+    )
+    .await;
+    assert_error(&not_json, StatusCode::BAD_REQUEST, "invalid_enrollment");
+
+    let empty = send(
+        &app,
+        "POST",
+        &uri,
+        Some(&jwt),
+        None,
+        Some("application/json"),
+    )
+    .await;
+    assert_error(&empty, StatusCode::BAD_REQUEST, "invalid_enrollment");
+
+    let wrong_media_type = send(
+        &app,
+        "POST",
+        &uri,
+        Some(&jwt),
+        Some(Body::from(json!({"role": "calouro"}).to_string())),
+        Some("text/plain"),
+    )
+    .await;
+    assert_error(
+        &wrong_media_type,
+        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        "unsupported_media_type",
+    );
+
+    let oversized = json_request(
+        &app,
+        "POST",
+        &uri,
+        &jwt,
+        json!({"role": "calouro", "padding": "x".repeat(20 * 1024)}),
+    )
+    .await;
+    assert_eq!(oversized.status, StatusCode::PAYLOAD_TOO_LARGE);
+
+    assert_eq!(participant_count(&db.pool).await, 0);
+
+    // Depois das recusas a inscrição válida ainda é possível.
+    let valid = enroll_as(&app, &jwt, &program_id, "calouro").await;
+    assert_eq!(valid.status, StatusCode::CREATED, "{}", valid.body);
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn should_refuse_participant_routes_without_a_valid_credential() {
+    let db = TestDatabase::new().await;
+    let jwks = MockServer::start().await;
+    let app = app(&db.pool, &jwks).await;
+    let (owner, _) = new_account(&db.pool).await;
+    let ca_id = new_ca(&db.pool, owner).await;
+    let program = Uuid::new_v4();
+    let participant = Uuid::new_v4();
+
+    let routes = [
+        ("GET", format!("/ca/{ca_id}/mentorship/programs/open")),
+        (
+            "POST",
+            format!("/mentorship/programs/{program}/participants"),
+        ),
+        (
+            "GET",
+            format!("/mentorship/programs/{program}/participants"),
+        ),
+        (
+            "GET",
+            format!("/mentorship/programs/{program}/participants/me"),
+        ),
+        (
+            "DELETE",
+            format!("/mentorship/programs/{program}/participants/me"),
+        ),
+        (
+            "DELETE",
+            format!("/mentorship/programs/{program}/participants/{participant}"),
+        ),
+    ];
+    for (method, uri) in routes {
+        let anonymous = send(
+            &app,
+            method,
+            &uri,
+            None,
+            Some(Body::from(json!({"role": "calouro"}).to_string())),
+            Some("application/json"),
+        )
+        .await;
+        assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+
+        let forged = json_request(
+            &app,
+            method,
+            &uri,
+            "nao.e.um.jwt",
+            json!({"role": "calouro"}),
+        )
+        .await;
+        assert_eq!(forged.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+    }
+    assert_eq!(participant_count(&db.pool).await, 0);
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn should_restrict_listing_and_removal_to_program_managers() {
+    let db = TestDatabase::new().await;
+    let jwks = MockServer::start().await;
+    let app = app(&db.pool, &jwks).await;
+    let (owner, owner_jwt) = new_account(&db.pool).await;
+    let ca_id = new_ca(&db.pool, owner).await;
+    let program_id = open_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+    let other_program = open_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+    let (_, member_jwt) = verified_account(&db.pool, ca_id, "Medicina").await;
+    let (_, other_member_jwt) = verified_account(&db.pool, ca_id, "Direito").await;
+    // Gere outro CA, mas não este.
+    let (rival, rival_jwt) = new_account(&db.pool).await;
+    new_ca(&db.pool, rival).await;
+
+    let enrolled = enroll_as(&app, &member_jwt, &program_id, "calouro").await;
+    let participant = enrolled.body["id"].as_str().unwrap().to_owned();
+    let elsewhere = enroll_as(&app, &other_member_jwt, &other_program, "calouro").await;
+    let elsewhere_participant = elsewhere.body["id"].as_str().unwrap().to_owned();
+    let list_uri = enroll_uri(&program_id);
+
+    // Quem não gere o programa não lista nem retira, nem sendo participante.
+    for jwt in [&member_jwt, &rival_jwt] {
+        let list = plain_request(&app, "GET", &list_uri, jwt).await;
+        assert_error(&list, StatusCode::FORBIDDEN, "mentorship_forbidden");
+        let remove = plain_request(&app, "DELETE", &format!("{list_uri}/{participant}"), jwt).await;
+        assert_error(&remove, StatusCode::FORBIDDEN, "mentorship_forbidden");
+    }
+    let still_active: String =
+        sqlx::query_scalar("SELECT status::text FROM mentorship_participant WHERE id = $1")
+            .bind(Uuid::parse_str(&participant).unwrap())
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(still_active, "active");
+
+    // Programa e participante inexistentes, ou de outro programa, são 404.
+    let missing_program = plain_request(
+        &app,
+        "GET",
+        &enroll_uri(&Uuid::new_v4().to_string()),
+        &owner_jwt,
+    )
+    .await;
+    assert_error(
+        &missing_program,
+        StatusCode::NOT_FOUND,
+        "mentorship_not_found",
+    );
+    let missing_remove = plain_request(
+        &app,
+        "DELETE",
+        &format!(
+            "{}/{}",
+            enroll_uri(&Uuid::new_v4().to_string()),
+            participant
+        ),
+        &owner_jwt,
+    )
+    .await;
+    assert_error(
+        &missing_remove,
+        StatusCode::NOT_FOUND,
+        "mentorship_not_found",
+    );
+    for id in [Uuid::new_v4().to_string(), elsewhere_participant.clone()] {
+        let reply = plain_request(&app, "DELETE", &format!("{list_uri}/{id}"), &owner_jwt).await;
+        assert_error(&reply, StatusCode::NOT_FOUND, "participant_not_found");
+    }
+    let untouched: String =
+        sqlx::query_scalar("SELECT status::text FROM mentorship_participant WHERE id = $1")
+            .bind(Uuid::parse_str(&elsewhere_participant).unwrap())
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(untouched, "active");
+
+    // Depois das recusas, o gestor continua vendo só os participantes deste programa.
+    let managed = plain_request(&app, "GET", &list_uri, &owner_jwt).await;
+    assert_eq!(managed.status, StatusCode::OK, "{}", managed.body);
+    assert_eq!(managed.body["participants"].as_array().unwrap().len(), 1);
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn should_refuse_invalid_participant_filters() {
+    let db = TestDatabase::new().await;
+    let jwks = MockServer::start().await;
+    let app = app(&db.pool, &jwks).await;
+    let (owner, owner_jwt) = new_account(&db.pool).await;
+    let ca_id = new_ca(&db.pool, owner).await;
+    let program_id = open_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+    let list_uri = enroll_uri(&program_id);
+
+    for query in [
+        "?role=padrinho",
+        "?role=Veterano",
+        "?status=pendente",
+        "?status=",
+        "?extra=1",
+        "?role=calouro&extra=1",
+    ] {
+        let reply = plain_request(&app, "GET", &format!("{list_uri}{query}"), &owner_jwt).await;
+        assert_error(
+            &reply,
+            StatusCode::BAD_REQUEST,
+            "invalid_participant_filter",
+        );
+    }
+
+    let valid = plain_request(&app, "GET", &list_uri, &owner_jwt).await;
+    assert_eq!(valid.body["participants"], json!([]));
 
     db.close().await;
 }

@@ -17,19 +17,23 @@ import '../modules/mentorship/mentorship_widgets.dart';
 /// Autentica a conta de teste por e-mail e senha.
 ///
 /// Lança a falha da autenticação quando as credenciais não são aceitas.
-typedef DevSignIn =
-    Future<void> Function({required String email, required String password});
+typedef DevSignIn = Future<void> Function({
+  required String email,
+  required String password,
+});
 
-/// Tela de login de teste seguida da configuração do programa de apadrinhamento.
+/// Tela de login de teste seguida das abas do apadrinhamento: configuração do
+/// programa, participação do estudante e gestão de participantes.
 ///
-/// [service], [programId] e [caId] são recebidos da composição; esta tela não
-/// cria adaptadores nem acessa o backend diretamente.
+/// [service], [participation], [programId] e [caId] são recebidos da
+/// composição; esta tela não cria adaptadores nem acessa o backend diretamente.
 class MentorshipDevApp extends StatefulWidget {
   /// Cria a entrada de teste com a autenticação e a configuração já prontas.
   const MentorshipDevApp({
     super.key,
     required this.signIn,
     required this.service,
+    required this.participation,
     this.programId,
     this.caId,
   });
@@ -40,10 +44,14 @@ class MentorshipDevApp extends StatefulWidget {
   /// Serviço da configuração do programa, já ligado ao backend.
   final ProgramConfigurationService service;
 
-  /// Programa a configurar, quando já existir.
+  /// Serviço da inscrição e dos participantes, já ligado ao backend.
+  final ParticipationService participation;
+
+  /// Programa a configurar e cujos participantes gerir, quando já existir.
   final String? programId;
 
-  /// CA para criar o programa, quando [programId] não for informado.
+  /// CA para criar o programa, quando [programId] não for informado, e cujos
+  /// programas abertos o estudante vê na aba de participação.
   final String? caId;
 
   @override
@@ -138,19 +146,66 @@ class _MentorshipDevAppState extends State<MentorshipDevApp> {
     ),
   );
 
+  Widget _missing(String message) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Text(message, textAlign: TextAlign.center),
+    ),
+  );
+
+  /// Abas de configuração, participação do estudante e gestão de participantes.
+  ///
+  /// `TabBarView` monta só a aba visível, então cada aba consulta o servidor ao
+  /// ser aberta e reflete o estado atual.
+  Widget _tabs() {
+    final programId = widget.programId;
+    final caId = widget.caId;
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Apadrinhamento (teste)'),
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Configuração'),
+              Tab(text: 'Participação'),
+              Tab(text: 'Participantes'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            ProgramConfigurationPage(
+              service: widget.service,
+              programId: programId,
+              caId: caId,
+            ),
+            caId == null
+                ? _missing('Informe MENTORSHIP_CA_ID para ver a participação.')
+                : ParticipationPage(service: widget.participation, caId: caId),
+            programId == null
+                ? _missing(
+                    'Informe MENTORSHIP_PROGRAM_ID para gerir participantes.',
+                  )
+                : ParticipantsManagementPage(
+                    service: widget.participation,
+                    programId: programId,
+                  ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'CApp (teste do apadrinhamento)',
     theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.indigo),
-    home: Scaffold(
-      appBar: AppBar(title: const Text('Apadrinhamento (teste)')),
-      body: _signedIn
-          ? ProgramConfigurationPage(
-              service: widget.service,
-              programId: widget.programId,
-              caId: widget.caId,
-            )
-          : _loginForm(),
-    ),
+    home: _signedIn
+        ? _tabs()
+        : Scaffold(
+            appBar: AppBar(title: const Text('Apadrinhamento (teste)')),
+            body: _loginForm(),
+          ),
   );
 }
