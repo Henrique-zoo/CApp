@@ -314,18 +314,7 @@ fn validate_pdf(bytes: &[u8]) -> Result<(), MaterialError> {
         if part.starts_with(b"xref\n") || part.starts_with(b"xref\r") {
             return part.windows(7).any(|word| word == b"trailer");
         }
-        let dictionary = &part[..part.len().min(4096)];
-        let mut words = dictionary
-            .split(|byte| byte.is_ascii_whitespace())
-            .filter(|word| !word.is_empty());
-        words
-            .next()
-            .is_some_and(|word| word.iter().all(u8::is_ascii_digit))
-            && words
-                .next()
-                .is_some_and(|word| word.iter().all(u8::is_ascii_digit))
-            && words.next() == Some(b"obj")
-            && dictionary.windows(5).any(|word| word == b"/XRef")
+        has_xref_stream(part)
     });
     if valid_header && valid_xref {
         Ok(())
@@ -334,9 +323,135 @@ fn validate_pdf(bytes: &[u8]) -> Result<(), MaterialError> {
     }
 }
 
+fn has_xref_stream(mut part: &[u8]) -> bool {
+    let is_integer =
+        |token: Option<&[u8]>| token.is_some_and(|word| word.iter().all(u8::is_ascii_digit));
+    if !is_integer(next_pdf_token(&mut part))
+        || !is_integer(next_pdf_token(&mut part))
+        || next_pdf_token(&mut part) != Some(b"obj")
+        || next_pdf_token(&mut part) != Some(b"<<")
+    {
+        return false;
+    }
+
+    let mut depth = 1;
+    let mut follows_type = false;
+    let mut is_xref = false;
+    while let Some(token) = next_pdf_token(&mut part) {
+        // Somente o dicionário externo define o tipo do fluxo.
+        if depth == 1 && token == b">>" {
+            return is_xref && next_pdf_token(&mut part) == Some(b"stream");
+        }
+        is_xref |= follows_type && pdf_name_is(token, b"XRef");
+        follows_type = depth == 1 && pdf_name_is(token, b"Type");
+        match token {
+            b"<<" | b"[" => depth += 1,
+            b">>" | b"]" if depth > 1 => depth -= 1,
+            b">>" | b"]" => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+fn next_pdf_token<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
+    while let Some((&first, rest)) = input.split_first() {
+        let length = match first {
+            byte if pdf_whitespace(byte) => {
+                *input = rest;
+                continue;
+            }
+            b'%' => {
+                let end = rest
+                    .iter()
+                    .position(|&byte| matches!(byte, b'\r' | b'\n'))?;
+                *input = &rest[end..];
+                continue;
+            }
+            b'<' if rest.starts_with(b"<") => 2,
+            b'>' if rest.starts_with(b">") => 2,
+            b'<' => rest.iter().position(|&byte| byte == b'>')? + 2,
+            b'(' => pdf_literal_string_length(rest)? + 1,
+            byte if byte != b'/' && pdf_delimiter(byte) => 1,
+            _ => {
+                1 + rest
+                    .iter()
+                    .take_while(|&&byte| !pdf_whitespace(byte) && !pdf_delimiter(byte))
+                    .count()
+            }
+        };
+        let (token, remaining) = input.split_at(length);
+        *input = remaining;
+        return Some(token);
+    }
+    None
+}
+
+fn pdf_whitespace(byte: u8) -> bool {
+    matches!(byte, b'\0' | b'\t' | b'\n' | b'\x0C' | b'\r' | b' ')
+}
+
+fn pdf_delimiter(byte: u8) -> bool {
+    matches!(
+        byte,
+        b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%'
+    )
+}
+
+fn pdf_literal_string_length(bytes: &[u8]) -> Option<usize> {
+    let mut depth = 1;
+    let mut bytes = bytes.iter().enumerate();
+    while let Some((index, &byte)) = bytes.next() {
+        match byte {
+            b'\\' => {
+                bytes.next()?;
+            }
+            b'(' => depth += 1,
+            b')' if depth == 1 => return Some(index + 1),
+            b')' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn pdf_name_is(token: &[u8], expected: &[u8]) -> bool {
+    let Some(mut name) = token.strip_prefix(b"/") else {
+        return false;
+    };
+    for &byte in expected {
+        let (actual, rest) = match name {
+            [b'#', high, low, rest @ ..] => {
+                let (Some(high), Some(low)) = (
+                    char::from(*high).to_digit(16),
+                    char::from(*low).to_digit(16),
+                ) else {
+                    return false;
+                };
+                (((high << 4) | low) as u8, rest)
+            }
+            [actual, rest @ ..] => (*actual, rest),
+            [] => return false,
+        };
+        if actual != byte {
+            return false;
+        }
+        name = rest;
+    }
+    name.is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn pdf_with_xref_stream(dictionary: &str, stream: &str) -> Vec<u8> {
+        format!(
+            "%PDF-1.7\n1 0 obj\n<< {dictionary} /Size 2 /W [1 1 1] /Length {} >>\nstream\n{stream}\nendstream\nendobj\nstartxref\n9\n%%EOF\n",
+            stream.len()
+        )
+        .into_bytes()
+    }
 
     fn pdf_with_size(size: usize) -> Vec<u8> {
         let mut pdf = b"%PDF-1.4\n".to_vec();
@@ -380,5 +495,31 @@ mod tests {
             validate_pdf(b"%PDF-1.4\nexecutable\n%%EOF"),
             Err(MaterialError::InvalidPdf)
         ));
+    }
+
+    #[test]
+    fn accepts_xref_stream_type_after_a_long_comment() {
+        let dictionary = format!("% {}\r\n/Type % tipo do fluxo\n/XRef", "a".repeat(4200));
+        assert!(validate_pdf(&pdf_with_xref_stream(&dictionary, "xref data")).is_ok());
+        assert!(
+            validate_pdf(&pdf_with_xref_stream(
+                "/Note (stream >> com parênteses \\(\\)) /Ty#70e /X#52ef",
+                "xref data",
+            ))
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn requires_xref_type_in_the_stream_dictionary() {
+        for dictionary in [
+            "/Type /Other % /Type /XRef\n",
+            "/Type /Other /Note (texto com /Type /XRef)",
+            "/Type /Other /Extra << /Type /XRef >>",
+            "/Type /XRefOther",
+        ] {
+            let pdf = pdf_with_xref_stream(dictionary, "/Type /XRef");
+            assert!(matches!(validate_pdf(&pdf), Err(MaterialError::InvalidPdf)));
+        }
     }
 }
