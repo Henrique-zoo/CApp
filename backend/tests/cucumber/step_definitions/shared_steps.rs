@@ -20,10 +20,11 @@ fn given_estou_autenticado_como_valor(_world: &mut AppWorld, _value_1: String) {
     pending_step("estou autenticado como {string}");
 }
 
-/// Pendente: existe o material publicado {string} nesse CA.
+/// Prepara um material publicado no CA da consulta.
 #[given(regex = r#"^existe o material publicado "([^"]*)" nesse CA$"#)]
-fn given_existe_o_material_publicado_valor_nesse_ca(_world: &mut AppWorld, _value_1: String) {
-    pending_step("existe o material publicado {string} nesse CA");
+async fn given_existe_o_material_publicado_valor_nesse_ca(world: &mut AppWorld, title: String) {
+    let scenario = super::visualizacao_materiais::reads(world);
+    scenario.seed(scenario.active, title, false).await;
 }
 
 /// Pendente: não recebeu uma concessão separada de {string}.
@@ -32,16 +33,34 @@ fn given_nao_recebeu_uma_concessao_separada_de_valor(_world: &mut AppWorld, _val
     pending_step("não recebeu uma concessão separada de {string}");
 }
 
-/// Pendente: o CA {string} possui os cargos {string}, {string} e {string}.
-#[given(regex = r#"^o CA "([^"]*)" possui os cargos "([^"]*)", "([^"]*)" e "([^"]*)"$"#)]
-fn given_o_ca_valor_possui_os_cargos_valor_valor_e_valor(
+/// Pendente: o CA {string} possui os cargos {string} e {string}.
+#[given(regex = r#"^o CA "([^"]*)" possui os cargos "([^"]*)" e "([^"]*)"$"#)]
+fn given_o_ca_valor_possui_os_cargos_valor_e_valor(
     _world: &mut AppWorld,
     _value_1: String,
     _value_2: String,
     _value_3: String,
-    _value_4: String,
 ) {
-    pending_step("o CA {string} possui os cargos {string}, {string} e {string}");
+    pending_step("o CA {string} possui os cargos {string} e {string}");
+}
+
+/// Registra os três cargos iniciais no Centro Acadêmico informado.
+#[given(regex = r#"^o CA "([^"]*)" possui os cargos "([^"]*)", "([^"]*)" e "([^"]*)"$"#)]
+async fn given_o_ca_valor_possui_os_cargos_valor_valor_e_valor(
+    world: &mut AppWorld,
+    ca: String,
+    first_role: String,
+    second_role: String,
+    third_role: String,
+) {
+    super::criacao_edicao_eventos::academic_center_has_roles(
+        world,
+        ca,
+        first_role,
+        second_role,
+        third_role,
+    )
+    .await;
 }
 
 /// Pendente: o Centro Acadêmico {string} está cadastrado na UnB.
@@ -60,45 +79,56 @@ fn given_o_cargo_valor_de_valor_nao_possui_integrante_vinculado(
     pending_step("o cargo {string} de {string} não possui integrante vinculado");
 }
 
-/// Pendente: o cargo {string} não possui a permissão de {string}.
+/// Remove a permissão informada do cargo nos Centros Acadêmicos cadastrados.
 #[given(regex = r#"^o cargo "([^"]*)" não possui a permissão de "([^"]*)"$"#)]
-fn given_o_cargo_valor_nao_possui_a_permissao_de_valor(
-    _world: &mut AppWorld,
-    _value_1: String,
-    _value_2: String,
+async fn given_o_cargo_valor_nao_possui_a_permissao_de_valor(
+    world: &mut AppWorld,
+    role: String,
+    permission: String,
 ) {
-    pending_step("o cargo {string} não possui a permissão de {string}");
+    super::criacao_edicao_eventos::role_does_not_have_permission(world, role, permission).await;
 }
 
-/// Pendente: o cargo {string} possui a permissão de {string}.
+/// Associa a permissão informada ao cargo nos Centros Acadêmicos cadastrados.
 #[given(regex = r#"^o cargo "([^"]*)" possui a permissão de "([^"]*)"$"#)]
-fn given_o_cargo_valor_possui_a_permissao_de_valor(
-    _world: &mut AppWorld,
-    _value_1: String,
-    _value_2: String,
+async fn given_o_cargo_valor_possui_a_permissao_de_valor(
+    world: &mut AppWorld,
+    role: String,
+    permission: String,
 ) {
-    pending_step("o cargo {string} possui a permissão de {string}");
+    super::criacao_edicao_eventos::role_has_permission(world, role, permission).await;
 }
 
-/// Pendente: o estudante {string} exerce o cargo de {string} em {string}.
+/// Vincula o estudante ao cargo indicado no Centro Acadêmico.
 #[given(regex = r#"^o estudante "([^"]*)" exerce o cargo de "([^"]*)" em "([^"]*)"$"#)]
-fn given_o_estudante_valor_exerce_o_cargo_de_valor_em_valor(
-    _world: &mut AppWorld,
-    _value_1: String,
-    _value_2: String,
-    _value_3: String,
+async fn given_o_estudante_valor_exerce_o_cargo_de_valor_em_valor(
+    world: &mut AppWorld,
+    student_email: String,
+    role: String,
+    ca: String,
 ) {
-    pending_step("o estudante {string} exerce o cargo de {string} em {string}");
+    super::criacao_edicao_eventos::student_holds_role_in_ca(world, student_email, role, ca).await;
 }
 
-/// Pendente: o estudante {string} não possui cargo de gestão em {string}.
+/// Garante que o estudante não possua cargo de gestão no CA indicado.
 #[given(regex = r#"^o estudante "([^"]*)" não possui cargo de gestão em "([^"]*)"$"#)]
-fn given_o_estudante_valor_nao_possui_cargo_de_gestao_em_valor(
+async fn given_o_estudante_valor_nao_possui_cargo_de_gestao_em_valor(
+    world: &mut AppWorld,
+    student_email: String,
+    ca: String,
+) {
+    super::criacao_edicao_eventos::student_has_no_management_role_in_ca(world, student_email, ca)
+        .await;
+}
+
+/// Pendente: {string} não possui cargo de gestão em {string}.
+#[given(regex = r#"^"([^"]*)" não possui cargo de gestão em "([^"]*)"$"#)]
+fn given_valor_nao_possui_cargo_de_gestao_em_valor(
     _world: &mut AppWorld,
     _value_1: String,
     _value_2: String,
 ) {
-    pending_step("o estudante {string} não possui cargo de gestão em {string}");
+    pending_step("{string} não possui cargo de gestão em {string}");
 }
 
 /// Pendente: o estudante {string} possui perfil no CApp.
@@ -119,25 +149,37 @@ fn given_possuo_a_permissao_valor_nesse_ca(_world: &mut AppWorld, _value_1: Stri
     pending_step("possuo a permissão {string} nesse CA");
 }
 
-/// Pendente: que estou autenticado no CApp.
+/// Pendente: que estou autenticado como {string}.
+#[given(regex = r#"^que estou autenticado como "([^"]*)"$"#)]
+fn given_que_estou_autenticado_como_valor(_world: &mut AppWorld, _value_1: String) {
+    pending_step("que estou autenticado como {string}");
+}
+
+/// Inicializa o contexto autenticado do estudante no CApp para os cenários de consulta e inscrição em eventos.
 #[given(regex = r#"^que estou autenticado no CApp$"#)]
-fn given_que_estou_autenticado_no_capp(_world: &mut AppWorld) {
-    pending_step("que estou autenticado no CApp");
+async fn given_que_estou_autenticado_no_capp(world: &mut AppWorld) {
+    super::consulta_inscricao_eventos::given_authenticated_in_capp(world).await;
 }
 
-/// Pendente: que o CA ativo é {string}.
+/// Pendente: o CA ativo é {string}.
+#[given(regex = r#"^o CA ativo é "([^"]*)"$"#)]
+fn given_o_ca_ativo_e_valor(_world: &mut AppWorld, _value_1: String) {
+    pending_step("o CA ativo é {string}");
+}
+
+/// Define o Centro Acadêmico ativo na sessão de consulta do estudante.
 #[given(regex = r#"^que o CA ativo é "([^"]*)"$"#)]
-fn given_que_o_ca_ativo_e_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("que o CA ativo é {string}");
+async fn given_que_o_ca_ativo_e_valor(world: &mut AppWorld, ca_name: String) {
+    super::consulta_inscricao_eventos::given_active_ca_is(world, ca_name).await;
 }
 
-/// Pendente: que o Centro Acadêmico {string} está cadastrado na UnB.
+/// Cadastra o Centro Acadêmico informado no banco isolado do cenário.
 #[given(regex = r#"^que o Centro Acadêmico "([^"]*)" está cadastrado na UnB$"#)]
-fn given_que_o_centro_academico_valor_esta_cadastrado_na_unb(
-    _world: &mut AppWorld,
-    _value_1: String,
+async fn given_que_o_centro_academico_valor_esta_cadastrado_na_unb(
+    world: &mut AppWorld,
+    ca_name: String,
 ) {
-    pending_step("que o Centro Acadêmico {string} está cadastrado na UnB");
+    super::criacao_edicao_eventos::academic_center_is_registered(world, ca_name).await;
 }
 
 /// Pendente: que o cargo {string} de {string} não possui integrante vinculado.
@@ -195,16 +237,16 @@ fn then_a_operacao_e_recusada_informando_que_o_cargo_possui_integrante_ativo(
     pending_step("a operação é recusada informando que o cargo possui integrante ativo");
 }
 
-/// Pendente: a operação é recusada por falta de permissão.
+/// Verifica que a operação foi recusada devido à ausência da permissão exigida no CA.
 #[then(regex = r#"^a operação é recusada por falta de permissão$"#)]
-fn then_a_operacao_e_recusada_por_falta_de_permissao(_world: &mut AppWorld) {
-    pending_step("a operação é recusada por falta de permissão");
+async fn then_a_operacao_e_recusada_por_falta_de_permissao(world: &mut AppWorld) {
+    super::criacao_edicao_eventos::operation_is_rejected_for_lack_of_permission(world).await;
 }
 
-/// Pendente: não vejo {string}.
+/// Verifica que o evento informado não aparece na listagem retornada.
 #[then(regex = r#"^não vejo "([^"]*)"$"#)]
-fn then_nao_vejo_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("não vejo {string}");
+async fn then_nao_vejo_valor(world: &mut AppWorld, forbidden_title: String) {
+    super::consulta_inscricao_eventos::then_do_not_see_event_in_list(world, forbidden_title).await;
 }
 
 /// Pendente: o CA {string} deixa de possuir o cargo {string}.
@@ -223,22 +265,27 @@ fn then_o_ca_valor_mantem_o_cargo_valor(_world: &mut AppWorld, _value_1: String,
     pending_step("o CA {string} mantém o cargo {string}");
 }
 
-/// Pendente: vejo o título {string}.
+/// Verifica que o título do evento aparece na resposta de detalhes.
 #[then(regex = r#"^vejo o título "([^"]*)"$"#)]
-fn then_vejo_o_titulo_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("vejo o título {string}");
+async fn then_vejo_o_titulo_valor(world: &mut AppWorld, expected_title: String) {
+    super::consulta_inscricao_eventos::then_see_event_detail_title(world, expected_title).await;
 }
 
-/// Pendente: vejo {string}.
+/// Verifica que o evento informado aparece na listagem retornada.
 #[then(regex = r#"^vejo "([^"]*)"$"#)]
-fn then_vejo_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("vejo {string}");
+async fn then_vejo_valor(world: &mut AppWorld, expected_title: String) {
+    super::consulta_inscricao_eventos::then_see_event_in_list(world, expected_title).await;
 }
 
-/// Pendente: vejo {string} e {string}.
+/// Verifica que ambos os eventos informados aparecem na listagem retornada.
 #[then(regex = r#"^vejo "([^"]*)" e "([^"]*)"$"#)]
-fn then_vejo_valor_e_valor(_world: &mut AppWorld, _value_1: String, _value_2: String) {
-    pending_step("vejo {string} e {string}");
+async fn then_vejo_valor_e_valor(world: &mut AppWorld, first_title: String, second_title: String) {
+    super::consulta_inscricao_eventos::then_see_two_events_in_list(
+        world,
+        first_title,
+        second_title,
+    )
+    .await;
 }
 
 /// Pendente: {string} continua podendo acessar {string} como estudante.
@@ -293,10 +340,10 @@ fn then_valor_permanece_no_cargo_valor_em_valor(
     pending_step("{string} permanece no cargo {string} em {string}");
 }
 
-/// Pendente: altero o CA ativo para {string}.
+/// Altera o Centro Acadêmico ativo na sessão do estudante.
 #[when(regex = r#"^altero o CA ativo para "([^"]*)"$"#)]
-fn when_altero_o_ca_ativo_para_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("altero o CA ativo para {string}");
+async fn when_altero_o_ca_ativo_para_valor(world: &mut AppWorld, ca_name: String) {
+    super::consulta_inscricao_eventos::when_switch_active_ca(world, ca_name).await;
 }
 
 /// Pendente: o gestor {string} remove {string} da gestão de {string}.
@@ -322,10 +369,10 @@ fn when_o_gestor_valor_tenta_vincular_valor_ao_cargo_valor_em_valor(
     pending_step("o gestor {string} tenta vincular {string} ao cargo {string} em {string}");
 }
 
-/// Pendente: solicito minha inscrição no evento {string}.
+/// Solicita a inscrição do estudante autenticado no evento informado.
 #[when(regex = r#"^solicito minha inscrição no evento "([^"]*)"$"#)]
-fn when_solicito_minha_inscricao_no_evento_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("solicito minha inscrição no evento {string}");
+async fn when_solicito_minha_inscricao_no_evento_valor(world: &mut AppWorld, title: String) {
+    super::consulta_inscricao_eventos::when_request_event_registration(world, title).await;
 }
 
 /// Pendente: nenhum vencedor ou posse é produzido.

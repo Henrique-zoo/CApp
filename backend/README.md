@@ -334,15 +334,70 @@ Relacionadas a problemas e necessidades de infraestrutura.
 
 ## materials
 
-Responsável pelos materiais acadêmicos.
+Estudantes com evidência institucional vigente podem consultar materiais e
+disciplinas nos CAs ativos da instituição. Para publicar um link externo ou
+um PDF, a conta precisa da concessão `Gerenciar materiais` no CA de destino.
+A publicação registra a autoria usando o ID interno da conta autenticada.
 
-Inclui:
+### Preparar um CA para publicar
 
-- publicação de materiais;
-- arquivos;
-- links;
-- organização por disciplinas;
-- acesso pelos estudantes.
+Cadastre disciplinas da grade atendida pelo CA e conceda a capacidade de
+publicação à conta da gestão. A instalação mantém esses dados no PostgreSQL
+enquanto os fluxos administrativos gerais das #52, #117 e #118 são integrados.
+No `psql`, use UUIDs de CAs, disciplinas e contas da instalação:
+
+```sql
+INSERT INTO academic_center_discipline (ca_id, id, name)
+VALUES (:'ca_id', :'discipline_id', 'Cálculo I')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO academic_center_material_publisher (ca_id, account_id)
+VALUES (:'ca_id', :'account_id')
+ON CONFLICT DO NOTHING;
+```
+
+A remoção da concessão revoga a publicação nesse CA e preserva a autoria do
+acervo. O app mostra o botão de publicação conforme a capacidade retornada
+para a conta e o CA.
+
+A mesma concessão permite alterar a disciplina de um material publicado para
+outra do catálogo desse CA. O vínculo atual muda sem modificar o conteúdo ou
+a chave usada para reconhecer o pedido original de publicação.
+
+### Armazenar e recuperar PDFs
+
+O Compose inicializa o volume privado `materials_data` com o UID e o GID
+configurados para o backend. Ao mudar `BACKEND_UID` ou `BACKEND_GID` em uma
+instalação com volume existente, ajuste a propriedade dos arquivos desse volume.
+Fora do Compose, configure `MATERIALS_STORAGE_DIR` com um diretório persistente e privado.
+Com a variável ausente, o servidor segue aceitando links. Instâncias que
+compartilham o PostgreSQL precisam usar o mesmo armazenamento de PDFs.
+
+O limite de 10 MiB é inclusivo. A validação confere o tipo enviado, a extensão
+e a estrutura básica do PDF. Os bytes são gravados antes dos metadados, e
+o download passa pela autorização da API. Reenvie a mesma chave
+`Idempotency-Key` quando repetir a mesma publicação. Para backup, preserve o
+volume e o PostgreSQL. Uma interrupção entre a gravação do PDF e a confirmação
+no banco pode deixar objetos sem referência. Uma manutenção de storage deve
+comparar os hashes do diretório de cada CA com `study_material.file_sha256`
+com as publicações suspensas.
+
+Os endpoints e erros estão no [OpenAPI](../packages/api-contracts/openapi.yaml).
+Para executar os cenários de materiais habilitados no backend:
+
+```bash
+export FIREBASE_PROJECT_ID='capp-a331b'
+cargo test --test bdd --locked -- --tags '@material_publication'
+cargo test --test bdd --locked -- --tags '@material_viewing'
+cargo test --test bdd --locked -- --tags '@material_organization'
+```
+
+A publicação executa 14 casos de links e PDFs. Visualização executa 8 casos e
+organização executa 16. As suítes usam PostgreSQL isolado por cenário. As
+consultas e alterações de disciplina usam o router real e JWTs sintéticos.
+
+O [guia mobile](../mobile/README.md#testes-gherkin) descreve como iniciar a
+fixture local e executar as mesmas features pela interface.
 
 ---
 
@@ -675,7 +730,7 @@ precedência sobre esse arquivo.
 | `BACKEND_TLS_KEY_FILE` | `./.tls/backend.key` no Compose | PEM da chave privada que corresponde ao certificado. |
 | `BACKEND_TLS_HEALTH_HOST` | `localhost` | DNS do certificado usado pelo healthcheck. |
 | `BACKEND_TLS_HEALTH_CA_FILE` | Certificado do servidor no Compose | PEM da âncora para a sondagem, configurável para um certificado emitido por CA. |
-| `BACKEND_UID` / `BACKEND_GID` | `1000` / `1000` | Usuário e grupo do container com acesso aos PEMs. |
+| `BACKEND_UID` / `BACKEND_GID` | `1000` / `1000` | Usuário e grupo do container para ler os PEMs e inicializar o volume de materiais. |
 | `RUST_LOG` | `info` | Filtro dos eventos de diagnóstico do backend. |
 | `FIREBASE_PROJECT_NUMBER` | Obrigatória no servidor | Número público do projeto, usado no emissor e audiência do App Check; não é o project ID. |
 | `FIREBASE_APP_CHECK_APP_IDS` | Obrigatória no servidor | App IDs Firebase permitidos, separados por vírgula e pertencentes ao número do projeto. O exemplo contém o app Android deste checkout. |
@@ -981,18 +1036,18 @@ No diretório `backend`, execute os testes unitários sem PostgreSQL:
 cargo test --lib --locked
 ```
 
-Os testes de integração exigem Docker e criam seus próprios bancos descartáveis; não dependem do PostgreSQL do Compose. A feature `test-support` habilita os testes HTTP com provedores locais. Sem ela, o alvo executa somente os testes de repositórios:
+Os testes de integração exigem Docker e criam seus próprios bancos descartáveis. A dependência de desenvolvimento habilita `test-support` para executar os testes HTTP com provedores locais:
 
 ```bash
-cargo test --test integration --features test-support --locked
+cargo test --test integration --locked
 cargo test --test integration --locked repositories::
-cargo test --test integration --features test-support --locked http::
+cargo test --test integration --locked http::
 ```
 
 Para executar unitários e integração juntos:
 
 ```bash
-cargo test --lib --test integration --features test-support --locked
+cargo test --lib --test integration --locked
 ```
 
 Os detalhes de cobertura, fixtures e filtros por domínio pertencem aos Rustdocs dos módulos e das suítes. Consulte os [Rustdocs de identity](src/modules/identity/mod.rs) e a [entrada dos testes de integração](tests/integration/main.rs). A seção [Documentação Rust](#documentação-rust) explica como gerar a versão navegável.

@@ -1,4 +1,4 @@
-//! Composição das rotas de saúde, prontidão e verificação institucional.
+//! Composição das rotas de saúde, prontidão e dos módulos de negócio.
 //!
 //! O chamador pode servir o router com Axum ou enviar requisições em memória.
 //! Construir o router não abre conexões. `/ready` consulta PostgreSQL; a rota de
@@ -13,12 +13,15 @@ use tokio::time::timeout;
 use crate::{
     api::{app_check::require_app_check, state::AppState},
     modules::{
+        ca::api as ca_api,
         elections::api as elections_api,
+        events::api as events_api,
         identity::{api as identity_api, infrastructure::firebase::AppCheckVerifier},
+        materials::api as materials_api,
     },
 };
 
-/// Monta as rotas globais e de identidade, ainda dependentes de [`AppState`].
+/// Monta as rotas globais e dos módulos a partir de [`AppState`].
 ///
 /// # Rotas
 ///
@@ -32,6 +35,8 @@ use crate::{
 /// | `PUT /elections/{id}/registration/me` | Cadastra a chave com uma prova assinada antes da votação. |
 /// | `POST /elections/{id}/ballots` | Confirma uma cédula cifrada e assinada ou recupera seu recibo. |
 /// | `GET /ready` | Executa `SELECT 1 AS ok` no pool; retorna HTTP 200 no sucesso e HTTP 503 em erro ou timeout. |
+/// | `GET /materials/contexts` | Lista os CAs disponíveis para a conta estudantil. |
+/// | `GET/POST /academic-centers/{ca_id}/materials` | Lista publicados ou publica no CA da rota. |
 ///
 /// A prontidão limita a espera pela aquisição da conexão e execução da consulta
 /// a dois segundos. Sua resposta não contém corpo; falhas são registradas em
@@ -93,11 +98,20 @@ use crate::{
 pub fn create_router(state: AppState, app_check: AppCheckVerifier) -> Router {
     Router::new()
         .merge(identity_api::router())
+        .merge(crate::modules::news::api::news_routes())
+        .merge(ca_api::router())
         .merge(elections_api::protected_json_routes())
+        .merge(events_api::router())
+        .merge(crate::modules::demands::api::router())
+        .merge(crate::modules::faq::api::router())
+        .merge(materials_api::router())
         .route("/health", get(|| async { "O servidor está saudável." }))
         .route(
             "/ready",
             get(|State(state): State<AppState>| async move {
+                if state.is_shutting_down() {
+                    return StatusCode::SERVICE_UNAVAILABLE;
+                }
                 let result = timeout(
                     Duration::from_secs(2),
                     sqlx::query("SELECT 1 AS ok").fetch_one(&state.pg_database.pool),
@@ -119,5 +133,9 @@ pub fn create_router(state: AppState, app_check: AppCheckVerifier) -> Router {
         )
         .route_layer(middleware::from_fn_with_state(app_check, require_app_check))
         .merge(elections_api::public_board_routes())
+        .layer(crate::api::trace::create_trace_layer())
+        .layer(middleware::from_fn(
+            crate::api::request_id::request_id_middleware,
+        ))
         .with_state(state)
 }

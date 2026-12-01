@@ -26,13 +26,18 @@
 /// limpa cache ou implementa repetição automática de requisições.
 library;
 
+import 'faq/faq_api.dart';
+
 import 'package:dio/dio.dart';
 
 import 'auth/firebase_bearer_interceptor.dart';
 import 'auth/firebase_app_check_interceptor.dart';
+import 'demands/demands.dart';
 import 'elections/ballot_api.dart';
 import 'elections/registration_api.dart';
+import 'events/events.dart';
 import 'identity/identity.dart';
+import 'materials/materials_api.dart';
 import 'monitoring/monitoring.dart';
 import 'tls/backend_trust_stub.dart'
     if (dart.library.io) 'tls/backend_trust_io.dart';
@@ -128,6 +133,17 @@ final class BackendApi {
 
   late final RegistrationApi voterRegistration = RegistrationApi(_dio);
   late final BallotApi ballots = BallotApi(_dio);
+
+  /// Operações de listagem, consulta de detalhes e inscrição em eventos publicados.
+  late final EventsApi events = EventsApi(_dio);
+
+  late final MaterialsApi materials = MaterialsApi(_dio);
+
+  /// Operações de consulta, criação e acompanhamento de demandas.
+  late final DemandsApi demands = DemandsApi(_dio);
+
+  /// Operações de consulta, busca e gestão do FAQ por Centro Acadêmico.
+  late final FaqApi faq = FaqApi(_dio);
 
   /// Verificações públicas de saúde e prontidão do backend.
   /// A composição consulta prontidão na abertura, sem bloquear login ou cache.

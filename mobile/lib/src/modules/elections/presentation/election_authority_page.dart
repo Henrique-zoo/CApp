@@ -69,7 +69,7 @@ class _ElectionAuthorityPageState extends State<ElectionAuthorityPage> {
     AuthorityAssignment assignment, {
     required bool cancel,
   }) async {
-    final reason = TextEditingController();
+    var reason = '';
     var start = assignment.startsAt.toLocal();
     var end = assignment.endsAt.toLocal();
     final confirmed = await showDialog<bool>(
@@ -139,10 +139,9 @@ class _ElectionAuthorityPageState extends State<ElectionAuthorityPage> {
                     ),
                   ],
                   TextField(
-                    controller: reason,
                     decoration: const InputDecoration(labelText: 'Motivo'),
                     maxLength: 2000,
-                    onChanged: (_) => update(() {}),
+                    onChanged: (value) => update(() => reason = value.trim()),
                   ),
                 ],
               ),
@@ -154,7 +153,7 @@ class _ElectionAuthorityPageState extends State<ElectionAuthorityPage> {
               ),
               FilledButton(
                 onPressed:
-                    reason.text.trim().isEmpty ||
+                    reason.isEmpty ||
                         (!cancel &&
                             (!end.isAfter(assignment.endsAt) ||
                                 start.isBefore(assignment.startsAt) ||
@@ -168,21 +167,16 @@ class _ElectionAuthorityPageState extends State<ElectionAuthorityPage> {
         },
       ),
     );
-    final explanation = reason.text.trim();
-    reason.dispose();
     if (confirmed != true || !mounted) return;
 
     if (cancel) {
-      await _run(
-        () => widget.session.cancel(explanation),
-        'Eleição cancelada.',
-      );
+      await _run(() => widget.session.cancel(reason), 'Eleição cancelada.');
     } else {
       await _run(
         () => widget.session.reschedule(
           startsAt: start,
           endsAt: end,
-          reason: explanation,
+          reason: reason,
         ),
         'Período atualizado.',
       );

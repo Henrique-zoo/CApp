@@ -8,7 +8,10 @@
 //! montadas pelos métodos de domínio, gravadas por SQL e relidas com `query_as`.
 
 use crate::support::TestDatabase;
+use backend::modules::mentorship::domain::entities::pairing::MatchConfirmation;
+use backend::modules::mentorship::domain::entities::participant::EnrollmentDetails;
 use backend::modules::mentorship::domain::entities::program::ProgramConfig;
+use backend::modules::mentorship::domain::entities::secret::EncryptedValue;
 use backend::modules::mentorship::domain::entities::{
     MatchingCriterion, MatchingRun, MatchingSecret, MatchingSuggestion, MentorshipMatch,
     MentorshipParticipant, MentorshipProgram,
@@ -275,9 +278,11 @@ async fn build_participant(
         program,
         new_user(pool).await,
         Uuid::new_v4(),
-        role,
-        include_other_courses_in_quiz,
-        at(2026, 4, 1),
+        EnrollmentDetails {
+            role,
+            include_other_courses_in_quiz,
+            joined_at: at(2026, 4, 1),
+        },
         &[],
     )
     .unwrap()
@@ -745,8 +750,10 @@ async fn should_persist_and_retrieve_program_participants_criteria_and_secrets()
         &mentor,
         "hobby".into(),
         1,
-        cipher_v1.clone(),
-        "kms/chave-1".into(),
+        EncryptedValue {
+            bytes: cipher_v1.clone(),
+            key_ref: "kms/chave-1".into(),
+        },
         at(2026, 4, 2),
         &[],
     )
@@ -757,8 +764,10 @@ async fn should_persist_and_retrieve_program_participants_criteria_and_secrets()
         &mentor,
         "hobby".into(),
         2,
-        cipher_v2.clone(),
-        "kms/chave-1".into(),
+        EncryptedValue {
+            bytes: cipher_v2.clone(),
+            key_ref: "kms/chave-1".into(),
+        },
         at(2026, 4, 5),
         std::slice::from_ref(&secret_v1),
     )
@@ -914,14 +923,16 @@ async fn should_persist_and_retrieve_runs_suggestions_and_matches() {
 
     // Aceitar a sugestão gera o vínculo com `suggestion_id`; os demais são manuais.
     let from_suggestion = MentorshipMatch::accept_suggestion(
-        Uuid::new_v4(),
         &program,
         &run,
         &mut accepted,
         &mentor_a,
         &mentee_x,
-        seed.creator_id,
-        at(2026, 4, 4),
+        MatchConfirmation {
+            id: Uuid::new_v4(),
+            confirmed_by_id: seed.creator_id,
+            starts_at: at(2026, 4, 4),
+        },
         &[],
     )
     .unwrap();

@@ -13,7 +13,7 @@
 # estritamente posterior ao início.
 # Os e-mails abaixo são exemplos fictícios de contas institucionais da UnB.
 # @backend e @mobile indicam onde o cenário deve ser verificado.
-@pending_backend @pending_mobile
+@isolated_database @pending_mobile
 Funcionalidade: Criação e gerenciamento de eventos pela gestão do Centro Acadêmico
   Como integrante autorizado da gestão de um Centro Acadêmico
   Quero criar, editar e publicar diretamente eventos acadêmicos, sociais e institucionais do CA
@@ -256,6 +256,7 @@ Funcionalidade: Criação e gerenciamento de eventos pela gestão do Centro Acad
       Então a operação é recusada informando que o término deve ser posterior ao início
       E nenhum novo evento é registrado em "CAER"
 
+  @pending_backend
   Regra: A permissão de homologação também permite publicação direta quando o local não é o ambiente físico do próprio CA
 
     @happy @backend @mobile
@@ -265,6 +266,7 @@ Funcionalidade: Criação e gerenciamento de eventos pela gestão do Centro Acad
       Quando cria e publica diretamente um evento válido em um local diferente do ambiente físico do próprio CA
       Então o evento é publicado na agenda de "CAER"
 
+  @pending_backend
   Regra: Usar o ambiente físico do próprio CA como local exige homologação em qualquer tentativa de publicação
 
     @happy @backend @mobile
@@ -317,6 +319,7 @@ Funcionalidade: Criação e gerenciamento de eventos pela gestão do Centro Acad
       Então o evento fica pendente de nova homologação
       E sai da agenda pública até que a alteração seja aprovada
 
+  @pending_backend
   Regra: Alterações de eventos publicados só retornam à agenda após homologação
 
     @happy @backend @mobile

@@ -22,12 +22,7 @@
 //! conexão de três segundos, timeout total de dez segundos e redirecionamentos
 //! desabilitados. A construção desses adaptadores não executa I/O.
 
-use std::{
-    env::{self, VarError},
-    net::TcpListener,
-    sync::Arc,
-    time::Duration,
-};
+use std::{env, net::TcpListener, sync::Arc};
 
 use anyhow::{Context, ensure};
 use backend::{
@@ -47,9 +42,6 @@ use backend::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sqlx::postgres::PgPoolOptions;
-use tracing_subscriber::EnvFilter;
-
-const HTTPS_ADDRESS: &str = "0.0.0.0:3000";
 
 /// Inicializa logs, TLS, clientes externos, PostgreSQL, migrations e a API.
 ///
@@ -74,34 +66,29 @@ const HTTPS_ADDRESS: &str = "0.0.0.0:3000";
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
 
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
-        .init();
+    api::logging::init_logging()?;
 
-    let (tls_config, tls_public_key) = tls::load_from_env()?;
-    let election_signer = load_election_signer(&tls_public_key).await?;
+    let server_config = backend::config::ServerConfig::from_env()?;
+    let https_address = &server_config.bind_address;
+    let config = backend::config::Config::from_env().context("Configuração inválida")?;
+    let app_config = backend::config::AppConfig::from_env()?;
+    let database_url = app_config.database_url().expose_secret();
 
-    let database_url = env::var("DATABASE_URL").map_err(|error| match error {
-        VarError::NotPresent => anyhow::anyhow!("DATABASE_URL não está definida"),
-        VarError::NotUnicode(_) => anyhow::anyhow!("DATABASE_URL contém um valor UTF-8 inválido"),
-    })?;
-
-    let http = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(3))
-        .timeout(Duration::from_secs(10))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
+    let http = config
+        .http
+        .build_client()
         .context("Não foi possível construir o cliente HTTP")?;
 
-    let firebase = FirebaseTokenVerifier::new(
+    let firebase = FirebaseTokenVerifier::with_config(
         env::var("FIREBASE_PROJECT_ID")
             .context("FIREBASE_PROJECT_ID não está definida ou é inválida")?,
         http.clone(),
+        config.http.clone(),
     )?;
 
-    let app_check = AppCheckVerifier::new(
+    let microsoft = MicrosoftGraphClient::with_config(http.clone(), config.http.clone());
+
+    let app_check = AppCheckVerifier::with_config(
         env::var("FIREBASE_PROJECT_NUMBER")
             .context("FIREBASE_PROJECT_NUMBER não está definida ou é inválida")?,
         env::var("FIREBASE_APP_CHECK_APP_IDS")
@@ -110,12 +97,21 @@ async fn main() -> anyhow::Result<()> {
             .map(|id| id.trim().to_owned())
             .collect(),
         http.clone(),
+        config.http.clone(),
     )?;
 
     let pool = PgPoolOptions::new()
-        .connect(&database_url)
+        .connect(database_url)
         .await
-        .context("Não foi possível conectar ao PostgreSQL")?;
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "Não foi possível conectar ao PostgreSQL: {}",
+                backend::config::sanitize_connection_error(&error)
+            )
+        })?;
+
+    let (tls_config, tls_public_key) = tls::load_from_env()?;
+    let election_signer = load_election_signer(&tls_public_key).await?;
 
     tracing::info!("Aplicando migrations do banco de dados");
 
@@ -126,13 +122,20 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::info!("Migrations do banco de dados atualizadas");
 
-    let state = AppState::new(
-        PgDatabase::new(pool),
-        Clients::new(firebase, MicrosoftGraphClient::new(http)),
-    );
+    let state = AppState::new(PgDatabase::new(pool), Clients::new(firebase, microsoft));
+    let state = match env::var_os("MATERIALS_STORAGE_DIR").filter(|path| !path.is_empty()) {
+        Some(path) => {
+            let storage =
+                backend::infrastructure::storage::DirectoryMaterialStorage::new(path.into())
+                    .await
+                    .context("Não foi possível abrir o armazenamento privado de materiais")?;
+            state.with_material_storage(Arc::new(storage))
+        }
+        None => state,
+    };
 
-    let listener = TcpListener::bind(HTTPS_ADDRESS)
-        .with_context(|| format!("Não foi possível abrir o socket HTTPS em {HTTPS_ADDRESS}"))?;
+    let listener = TcpListener::bind(https_address)
+        .with_context(|| format!("Não foi possível abrir o socket HTTPS em {https_address}"))?;
 
     let server = axum_server::from_tcp_rustls(listener, tls_config)
         .context("Não foi possível configurar a escuta HTTPS")?;
@@ -146,9 +149,20 @@ async fn main() -> anyhow::Result<()> {
         None => (state, None),
     };
 
-    tracing::info!(address = HTTPS_ADDRESS, "Backend HTTPS ouvindo");
+    tracing::info!(address = https_address, "Backend HTTPS ouvindo");
 
+    let handle = axum_server::Handle::new();
+    let shutdown_state = state.clone();
+    let shutdown_handle = handle.clone();
+    let timeout = server_config.shutdown_timeout;
+    let shutdown = tokio::spawn(async move {
+        api::shutdown::wait_for_shutdown_signal().await;
+        shutdown_state.mark_shutting_down();
+        shutdown_handle.graceful_shutdown(Some(timeout));
+    });
+    let pg_pool = state.pg_database.pool().clone();
     let result = server
+        .handle(handle)
         .serve(api::router::create_router(state, app_check).into_make_service())
         .await;
 
@@ -156,6 +170,8 @@ async fn main() -> anyhow::Result<()> {
         clock.abort();
     }
 
+    shutdown.abort();
+    pg_pool.close().await;
     result.context("Falha no servidor HTTPS")
 }
 

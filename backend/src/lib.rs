@@ -7,6 +7,7 @@
 //! # Organização
 //!
 //! - [`api`]: estado, contrato de erros e composição HTTP.
+//! - [`domain`]: reexportação das entidades de usuário, CA e preferência.
 //! - [`modules::identity`]: verificação institucional e evidência de elegibilidade.
 //! - [`infrastructure::database`]: adaptador PostgreSQL e migrations compartilhadas.
 //! - [`domain`]: modelos e contratos de domínio consolidados da aplicação.
@@ -33,7 +34,6 @@ pub mod domain;
 pub mod infrastructure;
 pub mod modules;
 pub mod shared;
-
 /// Suporte opt-in aos testes de integração com provedores locais.
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
