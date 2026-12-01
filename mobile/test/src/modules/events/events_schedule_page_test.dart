@@ -45,6 +45,39 @@ final class _FakeEventsGateway implements EventsGateway {
   }
 
   @override
+  Future<List<PublishedEvent>> listAllByAcademicCenter(
+    UuidValue academicCenterId,
+  ) => listPublishedByAcademicCenter(academicCenterId);
+
+  @override
+  Future<PublishedEvent> createEvent({
+    required UuidValue academicCenterId,
+    required UuidValue authorId,
+    required CreateEventInput input,
+  }) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<PublishedEvent> updateEvent({
+    required UuidValue academicCenterId,
+    required UuidValue eventId,
+    UuidValue? actorId,
+    required UpdateEventInput input,
+  }) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<PublishedEvent> publishEventDirectly({
+    required UuidValue academicCenterId,
+    required UuidValue eventId,
+    UuidValue? actorId,
+  }) {
+    throw UnimplementedError();
+  }
+
+  @override
   Future<PublishedEvent> getPublishedDetail({
     required UuidValue academicCenterId,
     required UuidValue eventId,

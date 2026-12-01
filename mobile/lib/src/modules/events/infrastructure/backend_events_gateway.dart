@@ -37,6 +37,30 @@ final class BackendEventsGateway implements EventsGateway {
   }
 
   @override
+  Future<List<PublishedEvent>> listAllByAcademicCenter(
+    UuidValue academicCenterId,
+  ) async {
+    try {
+      final dtos = await _api.listEventsByCa(
+        academicCenterId,
+        onlyPublished: false,
+      );
+      return dtos.map(_mapDtoToDomain).toList(growable: false);
+    } on DioException catch (error) {
+      throw _mapDioException(
+        error,
+        fallbackMessage: 'Não foi possível carregar os eventos.',
+      );
+    } on FormatException catch (error) {
+      throw EventQueryException(
+        kind: EventQueryFailureKind.unexpected,
+        message: 'Não foi possível carregar os eventos.',
+        cause: error,
+      );
+    }
+  }
+
+  @override
   Future<PublishedEvent> getPublishedDetail({
     required UuidValue academicCenterId,
     required UuidValue eventId,
@@ -63,6 +87,109 @@ final class BackendEventsGateway implements EventsGateway {
       throw EventQueryException(
         kind: EventQueryFailureKind.unexpected,
         message: 'Os detalhes do evento não estão disponíveis.',
+        cause: error,
+      );
+    }
+  }
+
+  @override
+  Future<PublishedEvent> createEvent({
+    required UuidValue academicCenterId,
+    required UuidValue authorId,
+    required CreateEventInput input,
+  }) async {
+    try {
+      final dto = await _api.createEvent(
+        CreateEventRequestDto(
+          academicCenterId: academicCenterId,
+          authorId: authorId,
+          title: input.title.trim(),
+          description: input.description.trim(),
+          location: input.location.trim(),
+          startsAt: input.startsAt,
+          endsAt: input.endsAt,
+          publishDirectly: input.publishDirectly,
+          requiresRegistration: input.requiresRegistration,
+          maxCapacity: input.maxCapacity,
+        ),
+      );
+      return _mapDtoToDomain(dto);
+    } on DioException catch (error) {
+      throw _mapDioException(
+        error,
+        fallbackMessage: 'Não foi possível criar o evento.',
+      );
+    } on FormatException catch (error) {
+      throw EventQueryException(
+        kind: EventQueryFailureKind.unexpected,
+        message: 'Não foi possível criar o evento.',
+        cause: error,
+      );
+    }
+  }
+
+  @override
+  Future<PublishedEvent> updateEvent({
+    required UuidValue academicCenterId,
+    required UuidValue eventId,
+    UuidValue? actorId,
+    required UpdateEventInput input,
+  }) async {
+    try {
+      final dto = await _api.updateEvent(
+        eventId: eventId,
+        request: UpdateEventRequestDto(
+          academicCenterId: academicCenterId,
+          actorId: actorId,
+          title: input.title.trim(),
+          description: input.description.trim(),
+          location: input.location.trim(),
+          startsAt: input.startsAt,
+          endsAt: input.endsAt,
+          requiresRegistration: input.requiresRegistration,
+          maxCapacity: input.maxCapacity,
+          includeMaxCapacity: input.updateMaxCapacity,
+        ),
+      );
+      return _mapDtoToDomain(dto);
+    } on DioException catch (error) {
+      throw _mapDioException(
+        error,
+        fallbackMessage: 'Não foi possível atualizar o evento.',
+      );
+    } on FormatException catch (error) {
+      throw EventQueryException(
+        kind: EventQueryFailureKind.unexpected,
+        message: 'Não foi possível atualizar o evento.',
+        cause: error,
+      );
+    }
+  }
+
+  @override
+  Future<PublishedEvent> publishEventDirectly({
+    required UuidValue academicCenterId,
+    required UuidValue eventId,
+    UuidValue? actorId,
+  }) async {
+    try {
+      final dto = await _api.publishEventDirectly(
+        eventId: eventId,
+        request: PublishEventRequestDto(
+          academicCenterId: academicCenterId,
+          actorId: actorId,
+        ),
+      );
+      return _mapDtoToDomain(dto);
+    } on DioException catch (error) {
+      throw _mapDioException(
+        error,
+        fallbackMessage: 'Não foi possível publicar o evento.',
+      );
+    } on FormatException catch (error) {
+      throw EventQueryException(
+        kind: EventQueryFailureKind.unexpected,
+        message: 'Não foi possível publicar o evento.',
         cause: error,
       );
     }
@@ -156,6 +283,25 @@ final class BackendEventsGateway implements EventsGateway {
     final statusCode = error.response?.statusCode;
     final errorDto = EventErrorDto.tryFromDynamic(error.response?.data);
     final code = errorDto?.code;
+    final serverMessage = errorDto?.message;
+
+    if (statusCode == 403 || code == 'permission_denied') {
+      return EventQueryException(
+        kind: EventQueryFailureKind.permissionDenied,
+        message: 'Você não tem permissão para gerenciar eventos neste Centro Acadêmico.',
+        cause: error,
+      );
+    }
+
+    if (code == 'capacity_below_registrations' ||
+        (serverMessage != null &&
+            _isCapacityBelowRegistrationsMessage(serverMessage))) {
+      return EventQueryException(
+        kind: EventQueryFailureKind.capacityBelowRegistered,
+        message: 'Não é possível reduzir o limite de vagas abaixo do número atual de inscritos.',
+        cause: error,
+      );
+    }
 
     if (code == 'event_full') {
       return EventQueryException(
@@ -197,10 +343,20 @@ final class BackendEventsGateway implements EventsGateway {
       );
     }
 
-    if (statusCode == 400 || (code != null && code.startsWith('missing:'))) {
+    if (code == 'invalid_period') {
       return EventQueryException(
         kind: EventQueryFailureKind.invalidRequest,
-        message: errorDto?.message ?? fallbackMessage,
+        message: 'O horário de término deve ser posterior ao início.',
+        cause: error,
+      );
+    }
+
+    if (statusCode == 400 ||
+        code == 'validation_error' ||
+        (code != null && code.startsWith('missing:'))) {
+      return EventQueryException(
+        kind: EventQueryFailureKind.invalidRequest,
+        message: serverMessage ?? fallbackMessage,
         cause: error,
       );
     }
@@ -210,5 +366,13 @@ final class BackendEventsGateway implements EventsGateway {
       message: fallbackMessage,
       cause: error,
     );
+  }
+
+  static bool _isCapacityBelowRegistrationsMessage(String message) {
+    final normalized = message.toLowerCase();
+    return (normalized.contains('vagas') ||
+            normalized.contains('capacidade') ||
+            normalized.contains('limite')) &&
+        (normalized.contains('inscrit') || normalized.contains('abaixo'));
   }
 }

@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../presentation/presentation.dart';
 import '../events.dart';
+import 'event_form_page.dart';
 
 /// Formata data e hora em padrão legível (`dd/MM/yyyy às HH:mm`).
 String formatEventDateTime(DateTime dateTime) {
@@ -290,17 +291,72 @@ class _EventDetailPageState extends State<EventDetailPage> {
     return '$remaining de $maxCapacity vagas disponíveis';
   }
 
+  Future<void> _openEditEvent(PublishedEvent event) async {
+    final updated = await Navigator.of(context).push<PublishedEvent>(
+      MaterialPageRoute(
+        builder: (_) =>
+            EventFormPage(controller: widget.controller, initialEvent: event),
+      ),
+    );
+    if (!mounted || updated == null) return;
+    setState(() {
+      _event = updated;
+      _error = null;
+    });
+    _showFeedbackSnackBar('Evento "${updated.title}" atualizado.');
+  }
+
+  Future<void> _handlePublishDraft(PublishedEvent event) async {
+    try {
+      final published = await widget.controller.publishEventDirectly(event.id);
+      if (!mounted) return;
+      setState(() {
+        _event = published;
+        _error = null;
+      });
+      _showFeedbackSnackBar('Evento "${published.title}" publicado na agenda.');
+    } on EventQueryException catch (failure) {
+      if (!mounted) return;
+      _showFeedbackSnackBar(failure.message, isError: true);
+    } catch (_) {
+      if (!mounted) return;
+      _showFeedbackSnackBar(
+        'Não foi possível publicar o evento.',
+        isError: true,
+      );
+    }
+  }
+
   Widget? _buildDefaultBottomAction(
     BuildContext context,
     PublishedEvent event,
   ) {
+    final controller = widget.controller;
+    if (!event.isPublished) {
+      if (event.isDraft && controller.canManageActiveAcademicCenter) {
+        final isSaving = controller.isSavingEvent;
+        return FilledButton.icon(
+          key: const ValueKey('publish-event-detail-button'),
+          onPressed: isSaving ? null : () => _handlePublishDraft(event),
+          icon: isSaving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.publish_outlined),
+          label: const Text('Publicar diretamente'),
+        );
+      }
+      return null;
+    }
+
     if (!event.requiresRegistration) {
       return null;
     }
 
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final controller = widget.controller;
     final isRegistered = controller.isRegisteredIn(event.id);
     final isSubmitting = controller.isSubmittingRegistration;
 
@@ -405,8 +461,23 @@ class _EventDetailPageState extends State<EventDetailPage> {
                   ? widget.bottomActionBuilder!(context, event)
                   : _buildDefaultBottomAction(context, event));
 
+        final canManage = widget.controller.canManageActiveAcademicCenter;
+
         return Scaffold(
-          appBar: AppBar(title: const Text('Detalhes do evento')),
+          appBar: AppBar(
+            title: const Text('Detalhes do evento'),
+            actions: [
+              if (canManage && event != null)
+                IconButton(
+                  key: const ValueKey('edit-event-button'),
+                  tooltip: 'Editar evento',
+                  onPressed: widget.controller.isSavingEvent
+                      ? null
+                      : () => _openEditEvent(event),
+                  icon: const Icon(Icons.edit_outlined),
+                ),
+            ],
+          ),
           body: SafeArea(
             child: _isLoading
                 ? const Center(
@@ -450,17 +521,37 @@ class _EventDetailPageState extends State<EventDetailPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (activeCa != null) ...[
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Chip(
-                                  avatar: Icon(
-                                    Icons.school_outlined,
-                                    size: 18,
-                                    color: colors.primary,
-                                  ),
-                                  label: Text(activeCa.displayLabel),
-                                ),
+                            if (activeCa != null || !event.isPublished) ...[
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  if (activeCa != null)
+                                    Chip(
+                                      avatar: Icon(
+                                        Icons.school_outlined,
+                                        size: 18,
+                                        color: colors.primary,
+                                      ),
+                                      label: Text(activeCa.displayLabel),
+                                    ),
+                                  if (!event.isPublished)
+                                    Chip(
+                                      avatar: Icon(
+                                        Icons.pending_actions_outlined,
+                                        size: 18,
+                                        color: colors.onSecondaryContainer,
+                                      ),
+                                      backgroundColor:
+                                          colors.secondaryContainer,
+                                      label: Text(
+                                        event.status.displayLabel,
+                                        style: TextStyle(
+                                          color: colors.onSecondaryContainer,
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
                               const SizedBox(height: 12),
                             ],

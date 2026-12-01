@@ -6,10 +6,13 @@ export 'application/event_failure.dart'
 export 'application/event_models.dart'
     show
         AcademicCenterContext,
+        CreateEventInput,
+        EventFormValidator,
         EventPublicationStatus,
         EventRegistrationRecord,
         EventRegistrationStatus,
-        PublishedEvent;
+        PublishedEvent,
+        UpdateEventInput;
 export 'application/events_gateway.dart' show EventsGateway;
 export 'application/events_schedule_controller.dart'
     show EventsScheduleController;

@@ -1,7 +1,8 @@
-/// Contratos JSON de transporte para listagem, detalhes e inscrições em eventos do backend.
+/// Contratos JSON de transporte para listagem, detalhes, gestão e inscrições em eventos do backend.
 ///
-/// Espelha exatamente `EventResponse` / `EventDetailResponse`, `EventRegistrationResponse`
-/// e `EventErrorResponse` definidos no módulo `modules::events::api::dto` do servidor Rust.
+/// Espelha exatamente `CreateEventRequest`, `UpdateEventRequest`, `PublishEventRequest`,
+/// `EventResponse` / `EventDetailResponse`, `EventRegistrationResponse` e `EventErrorResponse`
+/// definidos no módulo `modules::events::api::dto` do servidor Rust.
 library;
 
 import 'package:uuid/uuid.dart';
@@ -9,6 +10,119 @@ import 'package:uuid/uuid.dart';
 import '../converters/uuid_value_converter.dart';
 
 const _uuidConverter = UuidValueConverter();
+
+/// DTO de requisição para criação de um novo evento (`POST /api/v1/events`).
+final class CreateEventRequestDto {
+  const CreateEventRequestDto({
+    required this.academicCenterId,
+    required this.authorId,
+    required this.title,
+    required this.description,
+    required this.location,
+    required this.startsAt,
+    required this.endsAt,
+    this.publishDirectly = false,
+    this.requiresRegistration = true,
+    this.maxCapacity,
+    this.registrationOpensAt,
+    this.registrationDeadline,
+  });
+
+  final UuidValue academicCenterId;
+  final UuidValue authorId;
+  final String title;
+  final String description;
+  final String location;
+  final DateTime startsAt;
+  final DateTime endsAt;
+  final bool publishDirectly;
+  final bool requiresRegistration;
+  final int? maxCapacity;
+  final DateTime? registrationOpensAt;
+  final DateTime? registrationDeadline;
+
+  Map<String, dynamic> toJson() => {
+    'academic_center_id': _uuidConverter.toJson(academicCenterId),
+    'author_id': _uuidConverter.toJson(authorId),
+    'title': title,
+    'description': description,
+    'location': location,
+    'starts_at': startsAt.toUtc().toIso8601String(),
+    'ends_at': endsAt.toUtc().toIso8601String(),
+    'publish_directly': publishDirectly,
+    'requires_registration': requiresRegistration,
+    if (maxCapacity != null) 'max_capacity': maxCapacity,
+    if (registrationOpensAt != null)
+      'registration_opens_at': registrationOpensAt!.toUtc().toIso8601String(),
+    if (registrationDeadline != null)
+      'registration_deadline': registrationDeadline!.toUtc().toIso8601String(),
+  };
+}
+
+/// DTO de requisição para edição de um evento existente (`PUT /api/v1/events/{id}`).
+final class UpdateEventRequestDto {
+  const UpdateEventRequestDto({
+    this.academicCenterId,
+    this.actorId,
+    required this.title,
+    required this.description,
+    required this.location,
+    required this.startsAt,
+    required this.endsAt,
+    this.requiresRegistration,
+    this.maxCapacity,
+    this.includeMaxCapacity = false,
+    this.registrationOpensAt,
+    this.registrationDeadline,
+  });
+
+  final UuidValue? academicCenterId;
+  final UuidValue? actorId;
+  final String title;
+  final String description;
+  final String location;
+  final DateTime startsAt;
+  final DateTime endsAt;
+  final bool? requiresRegistration;
+  final int? maxCapacity;
+
+  /// Quando `true`, inclui explicitamente a chave `max_capacity` no JSON (inclusive `null` para remover o limite).
+  final bool includeMaxCapacity;
+  final DateTime? registrationOpensAt;
+  final DateTime? registrationDeadline;
+
+  Map<String, dynamic> toJson() => {
+    if (academicCenterId != null)
+      'academic_center_id': _uuidConverter.toJson(academicCenterId!),
+    if (actorId != null) 'actor_id': _uuidConverter.toJson(actorId!),
+    'title': title,
+    'description': description,
+    'location': location,
+    'starts_at': startsAt.toUtc().toIso8601String(),
+    'ends_at': endsAt.toUtc().toIso8601String(),
+    if (requiresRegistration != null)
+      'requires_registration': requiresRegistration,
+    if (includeMaxCapacity) 'max_capacity': maxCapacity,
+    if (registrationOpensAt != null)
+      'registration_opens_at': registrationOpensAt!.toUtc().toIso8601String(),
+    if (registrationDeadline != null)
+      'registration_deadline': registrationDeadline!.toUtc().toIso8601String(),
+  };
+}
+
+/// DTO de requisição para publicação direta de um evento em rascunho (`POST /api/v1/events/{id}/publish`).
+final class PublishEventRequestDto {
+  const PublishEventRequestDto({this.academicCenterId, this.actorId});
+
+  final UuidValue? academicCenterId;
+  final UuidValue? actorId;
+
+  Map<String, dynamic> toJson() => {
+    if (academicCenterId != null)
+      'academic_center_id': _uuidConverter.toJson(academicCenterId!),
+    if (actorId != null) 'actor_id': _uuidConverter.toJson(actorId!),
+  };
+}
 
 /// DTO de resposta de um evento retornado pelos endpoints `/api/v1/events`
 /// e `/api/v1/academic-centers/{ca_id}/events`.
@@ -66,7 +180,7 @@ final class EventDto {
     final status = json['status'];
     final requiresRegistration = json['requires_registration'];
     final maxCapacity = json['max_capacity'];
-    final confirmedRegistrations = json['confirmed_registrations'];
+    final confirmedRegistrationsRaw = json['confirmed_registrations'];
     final remainingSpots = json['remaining_spots'];
     final hasAvailableSpots = json['has_available_spots'];
     final registrationDeadlineRaw = json['registration_deadline'];
@@ -85,16 +199,29 @@ final class EventDto {
         status is! String ||
         requiresRegistration is! bool ||
         (maxCapacity != null && maxCapacity is! int) ||
-        confirmedRegistrations is! int ||
+        (confirmedRegistrationsRaw != null &&
+            confirmedRegistrationsRaw is! int) ||
         (remainingSpots != null && remainingSpots is! int) ||
         hasAvailableSpots is! bool ||
         (registrationDeadlineRaw != null &&
             registrationDeadlineRaw is! String) ||
         (publishedAtRaw != null && publishedAtRaw is! String) ||
-        createdAtRaw is! String ||
-        updatedAtRaw is! String) {
+        (createdAtRaw != null && createdAtRaw is! String) ||
+        (updatedAtRaw != null && updatedAtRaw is! String)) {
       throw const FormatException('Contrato JSON de evento inválido.');
     }
+
+    final parsedStartsAt = DateTime.parse(startsAtRaw).toUtc();
+    final parsedMaxCapacity = maxCapacity as int?;
+    final parsedRemainingSpots = remainingSpots as int?;
+    final derivedConfirmed =
+        confirmedRegistrationsRaw as int? ??
+        (parsedMaxCapacity != null && parsedRemainingSpots != null
+            ? (parsedMaxCapacity - parsedRemainingSpots).clamp(
+                0,
+                parsedMaxCapacity,
+              )
+            : 0);
 
     return EventDto(
       id: _uuidConverter.fromJson(idRaw),
@@ -103,13 +230,13 @@ final class EventDto {
       title: title,
       description: description,
       location: location,
-      startsAt: DateTime.parse(startsAtRaw).toUtc(),
+      startsAt: parsedStartsAt,
       endsAt: DateTime.parse(endsAtRaw).toUtc(),
       status: status,
       requiresRegistration: requiresRegistration,
-      maxCapacity: maxCapacity as int?,
-      confirmedRegistrations: confirmedRegistrations,
-      remainingSpots: remainingSpots as int?,
+      maxCapacity: parsedMaxCapacity,
+      confirmedRegistrations: derivedConfirmed,
+      remainingSpots: parsedRemainingSpots,
       hasAvailableSpots: hasAvailableSpots,
       registrationDeadline: registrationDeadlineRaw == null
           ? null
@@ -117,8 +244,12 @@ final class EventDto {
       publishedAt: publishedAtRaw == null
           ? null
           : DateTime.parse(publishedAtRaw as String).toUtc(),
-      createdAt: DateTime.parse(createdAtRaw).toUtc(),
-      updatedAt: DateTime.parse(updatedAtRaw).toUtc(),
+      createdAt: createdAtRaw == null
+          ? parsedStartsAt
+          : DateTime.parse(createdAtRaw as String).toUtc(),
+      updatedAt: updatedAtRaw == null
+          ? parsedStartsAt
+          : DateTime.parse(updatedAtRaw as String).toUtc(),
     );
   }
 
