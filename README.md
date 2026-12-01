@@ -3,6 +3,9 @@
 Plataforma digital para Centros Acadêmicos, composta por um aplicativo
 móvel e um backend compartilhado.
 
+Para executar a demonstração eleitoral no Android, siga o
+[roteiro de HTTPS direto no backend](deploy/https/README.md).
+
 O objetivo do CApp é fornecer uma infraestrutura comum para que
 diferentes Centros Acadêmicos possam disponibilizar informações,
 organizar atividades, gerenciar processos internos e melhorar a
@@ -18,6 +21,8 @@ componentes da aplicação:
     ├── mobile/
     │
     ├── features/
+    │
+    ├── docs/
     │
     └── README.md
 
@@ -124,7 +129,9 @@ Exemplo:
     ├── autenticacao.feature
     ├── noticias.feature
     ├── eventos.feature
-    └── eleicoes.feature
+    └── eleicoes/
+        ├── configuracao.feature
+        └── votacao.feature
 
 Esses arquivos representam o comportamento esperado do sistema,
 independentemente da implementação.
@@ -140,8 +147,20 @@ domínio. Cada projeto implementa suas próprias step definitions para verificar
 esses comportamentos no contexto correspondente.
 
 As verificações técnicas de PostgreSQL, prontidão e isolamento da infraestrutura
-de testes ficam em `backend/tests/features/`, com steps e execução exclusivos do
+de testes ficam em `backend/tests/cucumber/features/`, com steps e execução exclusivos do
 backend. Elas não fazem parte do contrato funcional compartilhado em `features/`.
+
+------------------------------------------------------------------------
+
+## docs/
+
+Contém a documentação técnica, arquitetural e de governança do projeto.
+
+Documentos disponíveis:
+
+-   `docs/seguranca/politica_de_segredos_e_rotacao.md`: política de proteção de
+    segredos, inventário de credenciais, segregação de ambientes e procedimentos
+    de rotação para banco de dados, Firebase, JWT e provedores OAuth.
 
 ------------------------------------------------------------------------
 
@@ -194,6 +213,18 @@ As convenções para os cenários compartilhados são:
   regra ou cenário e são herdadas pelos cenários contidos. O backend exclui
   `@pending_backend`; o mobile registra `@pending_mobile` como teste ignorado.
   Remova a tag de cada plataforma quando a implementação do teste estiver pronta.
+- Identifique entregas evolutivas com tags como `@v1` e `@v2`, na regra ou no
+  cenário, ou em arquivos separados quando isso facilitar a leitura. Essas tags
+  permitem selecionar versões pelos filtros da suíte; não suspendem a execução
+  automaticamente nem substituem `@pending_backend` e `@pending_mobile`. Evite
+  colocar `@v1` na feature se ela também contiver cenários de `@v2`, pois as tags
+  são herdadas.
+- Registre as definições de steps também nas entregas de especificação. Enquanto
+  a automação estiver pendente, use `pending_step(...)` no backend e
+  `pendingStep(...)` no mobile, mantendo as tags de pendência. Registre cada
+  expressão uma única vez e compartilhe as reutilizadas entre funcionalidades.
+  Os testes de registro conferem essa correspondência mesmo nos cenários pendentes;
+  eles não executam o comportamento funcional.
 - Deixe HTTP, SQL, containers e preparação dos dados nas step definitions de cada
   componente. As verificações técnicas do backend permanecem em sua suíte própria.
 
@@ -246,7 +277,8 @@ Estrutura recomendada:
 No Windows, execute o backend dentro do WSL 2. No Linux, utilize o terminal
 do próprio sistema.
 
-Para iniciar PostgreSQL e backend juntos, execute na raiz do monorepo:
+Após gerar e configurar os PEMs pelo [roteiro HTTPS](deploy/https/README.md),
+inicie PostgreSQL e backend juntos na raiz do monorepo.
 
 ```bash
 docker compose --profile backend up -d --build
@@ -375,7 +407,7 @@ O fluxo normal será:
 
           |
 
-          | HTTP/HTTPS + JSON
+          | HTTPS + JSON
 
           ↓
 

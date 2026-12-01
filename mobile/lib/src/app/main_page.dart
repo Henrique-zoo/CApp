@@ -1,0 +1,125 @@
+/// Navegação da área autenticada entre Início, Eventos, Materiais, Demandas, FAQ e Conta.
+library;
+
+import 'package:flutter/material.dart';
+
+import '../modules/identity/identity.dart';
+import '../modules/identity/identity_widgets.dart';
+
+/// Compõe o rodapé global e as áreas disponíveis para a conta autenticada.
+class MainPage extends StatefulWidget {
+  const MainPage({
+    super.key,
+    required this.state,
+    required this.onSignOut,
+    this.electionHome,
+    this.eventsHome,
+    this.materialsHome,
+    this.demandsHome,
+    this.faqHome,
+  });
+
+  /// Fotografia do ramo pronto; a identidade da subárvore pertence ao gate.
+  final SessionSignedIn state;
+
+  /// Eleição apresentada na aba Início da sessão atual.
+  final Widget? electionHome;
+
+  /// Agenda de eventos publicados do Centro Acadêmico ativo.
+  final Widget? eventsHome;
+
+  /// Área de materiais disponível para a sessão estudantil.
+  final Widget? materialsHome;
+
+  /// Consulta e acompanhamento dos fóruns de demandas na aba Demandas.
+  final Widget? demandsHome;
+
+  /// Consulta e gestão do FAQ na aba FAQ.
+  final Widget? faqHome;
+
+  /// Executa o modo confirmado na Conta, com tratamento de falhas na composição.
+  final Future<void> Function(AccountSignOutMode mode) onSignOut;
+
+  @override
+  State<MainPage> createState() => _MainPageState();
+}
+
+enum _Destination {
+  home('CApp', 'Início', Icons.home_outlined, Icons.home),
+  events('Eventos', 'Eventos', Icons.event_outlined, Icons.event),
+  materials('Materiais', 'Materiais', Icons.school_outlined, Icons.school),
+  demands('Demandas', 'Demandas', Icons.forum_outlined, Icons.forum),
+  faq('FAQ', 'FAQ', Icons.help_outline, Icons.help),
+  account('Conta', 'Conta', Icons.person_outline, Icons.person);
+
+  const _Destination(this.title, this.label, this.icon, this.selectedIcon);
+
+  final String title;
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
+}
+
+class _MainPageState extends State<MainPage> {
+  _Destination _selected = _Destination.home;
+
+  @override
+  Widget build(BuildContext context) {
+    final destinations = [
+      _Destination.home,
+      if (widget.eventsHome != null) _Destination.events,
+      if (widget.materialsHome != null) _Destination.materials,
+      if (widget.demandsHome != null) _Destination.demands,
+      if (widget.faqHome != null) _Destination.faq,
+      _Destination.account,
+    ];
+    final current = destinations.contains(_selected)
+        ? _selected
+        : _Destination.home;
+    return Scaffold(
+      appBar: AppBar(title: Text(current.title)),
+      body: Column(
+        children: [
+          if (widget.state.verification!.profile.affiliation
+              is NonStudentAffiliation)
+            const SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: LimitedStudentAccessNotice(),
+              ),
+            ),
+          Expanded(
+            child: switch (current) {
+              _Destination.home =>
+                widget.electionHome ?? const SizedBox.expand(),
+              _Destination.events => widget.eventsHome!,
+              _Destination.materials => widget.materialsHome!,
+              _Destination.demands => widget.demandsHome!,
+              _Destination.faq => widget.faqHome!,
+              _Destination.account => AccountPage(
+                state: widget.state,
+                onSignOut: widget.onSignOut,
+              ),
+            },
+          ),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
+        selectedIndex: destinations.indexOf(current),
+        onDestinationSelected: widget.state.isBusy
+            ? null
+            : (index) => setState(() => _selected = destinations[index]),
+        destinations: [
+          for (final destination in destinations)
+            NavigationDestination(
+              icon: Icon(destination.icon),
+              selectedIcon: Icon(destination.selectedIcon),
+              label: destination.label,
+            ),
+        ],
+      ),
+    );
+  }
+}
