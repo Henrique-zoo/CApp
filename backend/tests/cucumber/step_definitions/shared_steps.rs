@@ -44,16 +44,23 @@ fn given_o_ca_valor_possui_os_cargos_valor_e_valor(
     pending_step("o CA {string} possui os cargos {string} e {string}");
 }
 
-/// Pendente: o CA {string} possui os cargos {string}, {string} e {string}.
+/// Registra os três cargos iniciais no Centro Acadêmico informado.
 #[given(regex = r#"^o CA "([^"]*)" possui os cargos "([^"]*)", "([^"]*)" e "([^"]*)"$"#)]
-fn given_o_ca_valor_possui_os_cargos_valor_valor_e_valor(
-    _world: &mut AppWorld,
-    _value_1: String,
-    _value_2: String,
-    _value_3: String,
-    _value_4: String,
+async fn given_o_ca_valor_possui_os_cargos_valor_valor_e_valor(
+    world: &mut AppWorld,
+    ca: String,
+    first_role: String,
+    second_role: String,
+    third_role: String,
 ) {
-    pending_step("o CA {string} possui os cargos {string}, {string} e {string}");
+    super::criacao_edicao_eventos::academic_center_has_roles(
+        world,
+        ca,
+        first_role,
+        second_role,
+        third_role,
+    )
+    .await;
 }
 
 /// Pendente: o Centro Acadêmico {string} está cadastrado na UnB.
@@ -72,45 +79,46 @@ fn given_o_cargo_valor_de_valor_nao_possui_integrante_vinculado(
     pending_step("o cargo {string} de {string} não possui integrante vinculado");
 }
 
-/// Pendente: o cargo {string} não possui a permissão de {string}.
+/// Remove a permissão informada do cargo nos Centros Acadêmicos cadastrados.
 #[given(regex = r#"^o cargo "([^"]*)" não possui a permissão de "([^"]*)"$"#)]
-fn given_o_cargo_valor_nao_possui_a_permissao_de_valor(
-    _world: &mut AppWorld,
-    _value_1: String,
-    _value_2: String,
+async fn given_o_cargo_valor_nao_possui_a_permissao_de_valor(
+    world: &mut AppWorld,
+    role: String,
+    permission: String,
 ) {
-    pending_step("o cargo {string} não possui a permissão de {string}");
+    super::criacao_edicao_eventos::role_does_not_have_permission(world, role, permission).await;
 }
 
-/// Pendente: o cargo {string} possui a permissão de {string}.
+/// Associa a permissão informada ao cargo nos Centros Acadêmicos cadastrados.
 #[given(regex = r#"^o cargo "([^"]*)" possui a permissão de "([^"]*)"$"#)]
-fn given_o_cargo_valor_possui_a_permissao_de_valor(
-    _world: &mut AppWorld,
-    _value_1: String,
-    _value_2: String,
+async fn given_o_cargo_valor_possui_a_permissao_de_valor(
+    world: &mut AppWorld,
+    role: String,
+    permission: String,
 ) {
-    pending_step("o cargo {string} possui a permissão de {string}");
+    super::criacao_edicao_eventos::role_has_permission(world, role, permission).await;
 }
 
-/// Pendente: o estudante {string} exerce o cargo de {string} em {string}.
+/// Vincula o estudante ao cargo indicado no Centro Acadêmico.
 #[given(regex = r#"^o estudante "([^"]*)" exerce o cargo de "([^"]*)" em "([^"]*)"$"#)]
-fn given_o_estudante_valor_exerce_o_cargo_de_valor_em_valor(
-    _world: &mut AppWorld,
-    _value_1: String,
-    _value_2: String,
-    _value_3: String,
+async fn given_o_estudante_valor_exerce_o_cargo_de_valor_em_valor(
+    world: &mut AppWorld,
+    student_email: String,
+    role: String,
+    ca: String,
 ) {
-    pending_step("o estudante {string} exerce o cargo de {string} em {string}");
+    super::criacao_edicao_eventos::student_holds_role_in_ca(world, student_email, role, ca).await;
 }
 
-/// Pendente: o estudante {string} não possui cargo de gestão em {string}.
+/// Garante que o estudante não possua cargo de gestão no CA indicado.
 #[given(regex = r#"^o estudante "([^"]*)" não possui cargo de gestão em "([^"]*)"$"#)]
-fn given_o_estudante_valor_nao_possui_cargo_de_gestao_em_valor(
-    _world: &mut AppWorld,
-    _value_1: String,
-    _value_2: String,
+async fn given_o_estudante_valor_nao_possui_cargo_de_gestao_em_valor(
+    world: &mut AppWorld,
+    student_email: String,
+    ca: String,
 ) {
-    pending_step("o estudante {string} não possui cargo de gestão em {string}");
+    super::criacao_edicao_eventos::student_has_no_management_role_in_ca(world, student_email, ca)
+        .await;
 }
 
 /// Pendente: {string} não possui cargo de gestão em {string}.
@@ -165,13 +173,13 @@ async fn given_que_o_ca_ativo_e_valor(world: &mut AppWorld, ca_name: String) {
     super::consulta_inscricao_eventos::given_active_ca_is(world, ca_name).await;
 }
 
-/// Pendente: que o Centro Acadêmico {string} está cadastrado na UnB.
+/// Cadastra o Centro Acadêmico informado no banco isolado do cenário.
 #[given(regex = r#"^que o Centro Acadêmico "([^"]*)" está cadastrado na UnB$"#)]
-fn given_que_o_centro_academico_valor_esta_cadastrado_na_unb(
-    _world: &mut AppWorld,
-    _value_1: String,
+async fn given_que_o_centro_academico_valor_esta_cadastrado_na_unb(
+    world: &mut AppWorld,
+    ca_name: String,
 ) {
-    pending_step("que o Centro Acadêmico {string} está cadastrado na UnB");
+    super::criacao_edicao_eventos::academic_center_is_registered(world, ca_name).await;
 }
 
 /// Pendente: que o cargo {string} de {string} não possui integrante vinculado.
@@ -229,10 +237,10 @@ fn then_a_operacao_e_recusada_informando_que_o_cargo_possui_integrante_ativo(
     pending_step("a operação é recusada informando que o cargo possui integrante ativo");
 }
 
-/// Pendente: a operação é recusada por falta de permissão.
+/// Verifica que a operação foi recusada devido à ausência da permissão exigida no CA.
 #[then(regex = r#"^a operação é recusada por falta de permissão$"#)]
-fn then_a_operacao_e_recusada_por_falta_de_permissao(_world: &mut AppWorld) {
-    pending_step("a operação é recusada por falta de permissão");
+async fn then_a_operacao_e_recusada_por_falta_de_permissao(world: &mut AppWorld) {
+    super::criacao_edicao_eventos::operation_is_rejected_for_lack_of_permission(world).await;
 }
 
 /// Verifica que o evento informado não aparece na listagem retornada.
