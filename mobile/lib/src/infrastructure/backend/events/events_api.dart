@@ -1,4 +1,4 @@
-/// Cliente HTTP para os endpoints de listagem, detalhes e inscrição em eventos do backend.
+/// Cliente HTTP para os endpoints de listagem, detalhes, gestão e inscrição em eventos do backend.
 library;
 
 import 'package:dio/dio.dart';
@@ -6,7 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import 'event_dto.dart';
 
-/// Encapsula as chamadas HTTP de consulta da agenda pública e participação em eventos.
+/// Encapsula as chamadas HTTP de consulta da agenda, participação e gestão de eventos.
 final class EventsApi {
   const EventsApi(this._dio);
 
@@ -16,14 +16,22 @@ final class EventsApi {
   ///
   /// Consome `GET /api/v1/academic-centers/{ca_id}/events` (compatível também
   /// com o cabeçalho `X-Academic-Center-Id`).
-  Future<List<EventDto>> listPublishedEventsByCa(
-    UuidValue academicCenterId,
-  ) async {
+  Future<List<EventDto>> listPublishedEventsByCa(UuidValue academicCenterId) =>
+      listEventsByCa(academicCenterId, onlyPublished: true);
+
+  /// Lista eventos do Centro Acadêmico ativo, permitindo incluir rascunhos para gestão.
+  Future<List<EventDto>> listEventsByCa(
+    UuidValue academicCenterId, {
+    bool onlyPublished = true,
+  }) async {
     final response = await _dio.get<List<dynamic>>(
       '/api/v1/academic-centers/${academicCenterId.uuid}/events',
-      queryParameters: const {'only_published': true},
+      queryParameters: {'only_published': onlyPublished},
       options: Options(
         headers: {'X-Academic-Center-Id': academicCenterId.uuid},
+        extra: onlyPublished
+            ? null
+            : const {'firebaseAuth': true, 'firebaseAppCheck': true},
         followRedirects: false,
       ),
     );
@@ -61,6 +69,120 @@ final class EventsApi {
     final data = response.data;
     if (data == null) {
       throw const FormatException('Resposta vazia nos detalhes do evento.');
+    }
+
+    return EventDto.fromJson(data);
+  }
+
+  /// Obtém os detalhes de um evento (incluindo rascunhos quando [onlyPublished] é `false`).
+  ///
+  /// Consome `GET /api/v1/events/{id}?ca_id={ca_id}&only_published={onlyPublished}`.
+  Future<EventDto> getEventDetail({
+    required UuidValue academicCenterId,
+    required UuidValue eventId,
+    bool onlyPublished = true,
+  }) async {
+    if (onlyPublished) {
+      return getPublishedEventDetail(
+        academicCenterId: academicCenterId,
+        eventId: eventId,
+      );
+    }
+
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/api/v1/events/${eventId.uuid}',
+      queryParameters: {
+        'ca_id': academicCenterId.uuid,
+        'only_published': false,
+      },
+      options: Options(
+        headers: {'X-Academic-Center-Id': academicCenterId.uuid},
+        extra: const {'firebaseAuth': true, 'firebaseAppCheck': true},
+        followRedirects: false,
+      ),
+    );
+
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('Resposta vazia nos detalhes do evento.');
+    }
+
+    return EventDto.fromJson(data);
+  }
+
+  /// Cria um novo evento (rascunho ou publicação direta) para o CA informado.
+  ///
+  /// Consome `POST /api/v1/events`.
+  Future<EventDto> createEvent(CreateEventRequestDto request) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/api/v1/events',
+      data: request.toJson(),
+      options: Options(
+        headers: {'X-Academic-Center-Id': request.academicCenterId.uuid},
+        extra: const {'firebaseAuth': true, 'firebaseAppCheck': true},
+        followRedirects: false,
+      ),
+    );
+
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('Resposta vazia ao criar o evento.');
+    }
+
+    return EventDto.fromJson(data);
+  }
+
+  /// Edita as informações de um evento existente no CA.
+  ///
+  /// Consome `PUT /api/v1/events/{id}`.
+  Future<EventDto> updateEvent({
+    required UuidValue eventId,
+    required UpdateEventRequestDto request,
+  }) async {
+    final response = await _dio.put<Map<String, dynamic>>(
+      '/api/v1/events/${eventId.uuid}',
+      data: request.toJson(),
+      options: Options(
+        headers: {
+          if (request.academicCenterId != null)
+            'X-Academic-Center-Id': request.academicCenterId!.uuid,
+        },
+        extra: const {'firebaseAuth': true, 'firebaseAppCheck': true},
+        followRedirects: false,
+      ),
+    );
+
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('Resposta vazia ao atualizar o evento.');
+    }
+
+    return EventDto.fromJson(data);
+  }
+
+  /// Publica diretamente um evento salvo em rascunho.
+  ///
+  /// Consome `POST /api/v1/events/{id}/publish`.
+  Future<EventDto> publishEventDirectly({
+    required UuidValue eventId,
+    PublishEventRequestDto? request,
+  }) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/api/v1/events/${eventId.uuid}/publish',
+      data: request?.toJson(),
+      options: Options(
+        headers: {
+          if (request?.academicCenterId != null)
+            'X-Academic-Center-Id': request!.academicCenterId!.uuid,
+        },
+        extra: const {'firebaseAuth': true, 'firebaseAppCheck': true},
+        followRedirects: false,
+      ),
+    );
+
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('Resposta vazia ao publicar o evento.');
     }
 
     return EventDto.fromJson(data);

@@ -1,4 +1,4 @@
-/// Modelos da camada de aplicação para visualização, detalhes, vagas e inscrição em eventos.
+/// Modelos da camada de aplicação para visualização, detalhes, vagas, inscrição e gestão de eventos.
 library;
 
 import 'package:uuid/uuid.dart';
@@ -19,6 +19,7 @@ enum EventPublicationStatus {
       case 'rascunho':
         return EventPublicationStatus.draft;
       case 'pending_approval':
+      case 'pending_review':
       case 'pendente':
         return EventPublicationStatus.pendingApproval;
       case 'approved':
@@ -41,6 +42,19 @@ enum EventPublicationStatus {
 
   /// Indica se o evento é visível na agenda pública do Centro Acadêmico.
   bool get isVisibleInSchedule => this == EventPublicationStatus.published;
+
+  /// Indica se o evento está salvo como rascunho.
+  bool get isDraft => this == EventPublicationStatus.draft;
+
+  /// Rótulo amigável em português para exibição na interface de gestão.
+  String get displayLabel => switch (this) {
+    EventPublicationStatus.draft => 'Rascunho',
+    EventPublicationStatus.pendingApproval => 'Aguardando homologação',
+    EventPublicationStatus.approved => 'Aprovado',
+    EventPublicationStatus.rejected => 'Rejeitado',
+    EventPublicationStatus.published => 'Publicado',
+    EventPublicationStatus.cancelled => 'Cancelado',
+  };
 }
 
 /// Estado de uma inscrição de participante em um evento.
@@ -69,6 +83,121 @@ enum EventRegistrationStatus {
 
   /// Indica se a inscrição está ativa/confirmada para o participante.
   bool get isActive => this == EventRegistrationStatus.confirmed;
+}
+
+/// Dados de entrada para criação de um novo evento pela gestão do CA (#89, #90 e #98).
+final class CreateEventInput {
+  const CreateEventInput({
+    required this.title,
+    required this.description,
+    required this.location,
+    required this.startsAt,
+    required this.endsAt,
+    this.publishDirectly = false,
+    this.requiresRegistration = true,
+    this.maxCapacity,
+  });
+
+  final String title;
+  final String description;
+  final String location;
+  final DateTime startsAt;
+  final DateTime endsAt;
+  final bool publishDirectly;
+  final bool requiresRegistration;
+  final int? maxCapacity;
+}
+
+/// Dados de entrada para edição de um evento existente pela gestão do CA (#89 e #98).
+final class UpdateEventInput {
+  const UpdateEventInput({
+    required this.title,
+    required this.description,
+    required this.location,
+    required this.startsAt,
+    required this.endsAt,
+    this.requiresRegistration,
+    this.maxCapacity,
+    this.updateMaxCapacity = false,
+  });
+
+  final String title;
+  final String description;
+  final String location;
+  final DateTime startsAt;
+  final DateTime endsAt;
+  final bool? requiresRegistration;
+  final int? maxCapacity;
+
+  /// Quando `true`, envia `max_capacity` no payload (inclusive `null` para remover o limite).
+  final bool updateMaxCapacity;
+}
+
+/// Regras puras de validação do formulário de criação e edição de eventos (#89 e #98).
+abstract final class EventFormValidator {
+  /// Valida o campo obrigatório de título.
+  static String? validateTitle(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return 'O título do evento é obrigatório.';
+    }
+    return null;
+  }
+
+  /// Valida o campo obrigatório de descrição.
+  static String? validateDescription(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return 'A descrição do evento é obrigatória.';
+    }
+    return null;
+  }
+
+  /// Valida o campo obrigatório de local.
+  static String? validateLocation(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return 'O local do evento é obrigatório.';
+    }
+    return null;
+  }
+
+  /// Valida o período do evento exigindo início, término e `término > início`.
+  static String? validatePeriod(DateTime? startsAt, DateTime? endsAt) {
+    if (startsAt == null) {
+      return 'A data e o horário de início são obrigatórios.';
+    }
+    if (endsAt == null) {
+      return 'A data e o horário de término são obrigatórios.';
+    }
+    if (!endsAt.isAfter(startsAt)) {
+      return 'O horário de término deve ser posterior ao início.';
+    }
+    return null;
+  }
+
+  /// Valida o limite opcional de vagas (`null`/vazio = sem limite; preenchido = inteiro positivo `> 0`).
+  static String? validateMaxCapacity(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      return null;
+    }
+    final parsed = int.tryParse(trimmed);
+    if (parsed == null || parsed <= 0) {
+      return 'Informe um número inteiro positivo de vagas (maior que zero).';
+    }
+    return null;
+  }
+
+  /// Converte o texto do limite opcional de vagas para `int?` (`null` quando em branco).
+  static int? parseMaxCapacity(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      return null;
+    }
+    final parsed = int.tryParse(trimmed);
+    if (parsed == null || parsed <= 0) {
+      return null;
+    }
+    return parsed;
+  }
 }
 
 /// Registro retornado ao realizar ou cancelar uma inscrição em evento.
@@ -128,7 +257,7 @@ final class AcademicCenterContext {
   int get hashCode => Object.hash(id, name, acronym);
 }
 
-/// Representação de um evento publicado na agenda oficial do Centro Acadêmico.
+/// Representação de um evento no contexto do Centro Acadêmico.
 final class PublishedEvent {
   const PublishedEvent({
     required this.id,
@@ -169,6 +298,9 @@ final class PublishedEvent {
   /// Indica se o evento está efetivamente publicado.
   bool get isPublished => status.isVisibleInSchedule;
 
+  /// Indica se o evento está salvo como rascunho.
+  bool get isDraft => status.isDraft;
+
   /// Calcula as vagas restantes efetivas quando o evento possui limite configurado.
   int? get effectiveRemainingSpots {
     final cap = maxCapacity;
@@ -198,8 +330,17 @@ final class PublishedEvent {
     return now.isAfter(deadline.toUtc());
   }
 
-  /// Retorna uma cópia do evento com contadores de inscrição e vagas atualizados.
+  /// Retorna uma cópia do evento com campos ou contadores de inscrição atualizados.
   PublishedEvent copyWith({
+    String? title,
+    String? description,
+    String? location,
+    DateTime? startsAt,
+    DateTime? endsAt,
+    EventPublicationStatus? status,
+    bool? requiresRegistration,
+    int? maxCapacity,
+    bool clearMaxCapacity = false,
     int? confirmedRegistrations,
     int? remainingSpots,
     bool? hasAvailableSpots,
@@ -209,7 +350,7 @@ final class PublishedEvent {
           0,
           1 << 30,
         );
-    final cap = maxCapacity;
+    final cap = clearMaxCapacity ? null : (maxCapacity ?? this.maxCapacity);
     final nextRemaining = cap == null
         ? null
         : (remainingSpots ?? (cap - nextConfirmed)).clamp(0, cap);
@@ -220,14 +361,14 @@ final class PublishedEvent {
       id: id,
       academicCenterId: academicCenterId,
       authorId: authorId,
-      title: title,
-      description: description,
-      location: location,
-      startsAt: startsAt,
-      endsAt: endsAt,
-      status: status,
-      requiresRegistration: requiresRegistration,
-      maxCapacity: maxCapacity,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      location: location ?? this.location,
+      startsAt: startsAt ?? this.startsAt,
+      endsAt: endsAt ?? this.endsAt,
+      status: status ?? this.status,
+      requiresRegistration: requiresRegistration ?? this.requiresRegistration,
+      maxCapacity: cap,
       confirmedRegistrations: nextConfirmed,
       remainingSpots: nextRemaining,
       hasAvailableSpots: nextHasSpots,
