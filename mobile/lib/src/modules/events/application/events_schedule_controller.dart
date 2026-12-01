@@ -1,4 +1,4 @@
-/// Controlador da agenda pública, consulta de detalhes e inscrição em eventos por CA ativo.
+/// Controlador da agenda pública, detalhes, inscrição e gestão de eventos por CA ativo.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -8,30 +8,46 @@ import 'event_failure.dart';
 import 'event_models.dart';
 import 'events_gateway.dart';
 
-/// Coordena a seleção do CA ativo, a listagem de eventos publicados, a consulta de detalhes
-/// e o ciclo de inscrição/cancelamento com atualização imediata de vagas.
+/// Coordena a seleção do CA ativo, a listagem de eventos publicados, a consulta de detalhes,
+/// o ciclo de inscrição/cancelamento e as operações de gestão de eventos pela diretoria (#87).
 final class EventsScheduleController extends ChangeNotifier {
   EventsScheduleController({
     required EventsGateway gateway,
     List<AcademicCenterContext> academicCenters = const [],
     AcademicCenterContext? initialAcademicCenter,
     Set<UuidValue> initialRegisteredEventIds = const {},
+    this.currentUserId,
+    bool canManageEvents = false,
+    Set<UuidValue> manageableAcademicCenterIds = const {},
   }) : _academicCenters = List.unmodifiable(academicCenters),
        // ignore: prefer_initializing_formals
        _gateway = gateway,
        _activeAcademicCenter =
            initialAcademicCenter ??
            (academicCenters.isNotEmpty ? academicCenters.first : null),
-       _registeredEventIds = {...initialRegisteredEventIds};
+       _registeredEventIds = {...initialRegisteredEventIds},
+       _canManageAllCenters = canManageEvents,
+       _manageableAcademicCenterIds = Set.unmodifiable(
+         manageableAcademicCenterIds,
+       );
 
   final EventsGateway _gateway;
+
+  /// Identificador do usuário autenticado na sessão atual (`null` se não autenticado).
+  final UuidValue? currentUserId;
+
+  final bool _canManageAllCenters;
+  final Set<UuidValue> _manageableAcademicCenterIds;
+
   List<AcademicCenterContext> _academicCenters;
   AcademicCenterContext? _activeAcademicCenter;
   List<PublishedEvent> _events = const [];
+  List<PublishedEvent> _draftEvents = const [];
   final Set<UuidValue> _registeredEventIds;
   final Map<UuidValue, EventRegistrationRecord> _registrationsByEventId = {};
   bool _isLoading = false;
   bool _isSubmittingRegistration = false;
+  bool _isSavingEvent = false;
   EventQueryException? _error;
   int _loadGeneration = 0;
 
@@ -44,11 +60,27 @@ final class EventsScheduleController extends ChangeNotifier {
   /// Eventos publicados pertencentes exclusivamente ao CA ativo.
   List<PublishedEvent> get events => _events;
 
+  /// Eventos em rascunho ou pendentes de homologação visíveis apenas para a gestão do CA ativo.
+  List<PublishedEvent> get draftEvents => _draftEvents;
+
+  /// Indica se o usuário atual está autenticado e possui permissão de gestão no CA ativo (#90).
+  bool get canManageActiveAcademicCenter {
+    final activeCa = _activeAcademicCenter;
+    if (activeCa == null || currentUserId == null) {
+      return false;
+    }
+    return _canManageAllCenters ||
+        _manageableAcademicCenterIds.contains(activeCa.id);
+  }
+
   /// Indica se uma consulta da listagem do CA ativo está em andamento.
   bool get isLoading => _isLoading;
 
   /// Indica se uma requisição de inscrição ou cancelamento está em andamento.
   bool get isSubmittingRegistration => _isSubmittingRegistration;
+
+  /// Indica se uma operação de criação, edição ou publicação de evento está em andamento.
+  bool get isSavingEvent => _isSavingEvent;
 
   /// Última falha ocorrida ao carregar os eventos do CA ativo, quando houver.
   EventQueryException? get error => _error;
@@ -61,9 +93,14 @@ final class EventsScheduleController extends ChangeNotifier {
   EventRegistrationRecord? registrationFor(UuidValue eventId) =>
       _registrationsByEventId[eventId];
 
-  /// Busca um evento já carregado em memória pelo seu [eventId].
+  /// Busca um evento já carregado em memória (publicado ou em gestão) pelo seu [eventId].
   PublishedEvent? findCachedEvent(UuidValue eventId) {
     for (final event in _events) {
+      if (event.id == eventId) {
+        return event;
+      }
+    }
+    for (final event in _draftEvents) {
       if (event.id == eventId) {
         return event;
       }
@@ -71,14 +108,16 @@ final class EventsScheduleController extends ChangeNotifier {
     return null;
   }
 
-  /// Carrega os eventos publicados do CA ativo atual.
+  /// Carrega os eventos do CA ativo atual.
   ///
-  /// Filtra defensivamente apenas eventos com status [EventPublicationStatus.published]
-  /// e cujo `academicCenterId` coincida com o CA ativo, garantindo isolamento estrito.
+  /// Para estudantes comuns, consulta apenas eventos publicados e filtra defensivamente
+  /// por `isPublished` e `academicCenterId == activeCa.id`. Para gestores autorizados
+  /// no CA ativo, carrega também os rascunhos/pendentes em [draftEvents].
   Future<void> loadEvents() async {
     final activeCa = _activeAcademicCenter;
     if (activeCa == null) {
       _events = const [];
+      _draftEvents = const [];
       _error = null;
       _isLoading = false;
       notifyListeners();
@@ -91,26 +130,33 @@ final class EventsScheduleController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final fetched = await _gateway.listPublishedByAcademicCenter(activeCa.id);
+      final fetched = canManageActiveAcademicCenter
+          ? await _gateway.listAllByAcademicCenter(activeCa.id)
+          : await _gateway.listPublishedByAcademicCenter(activeCa.id);
       if (generation != _loadGeneration) return;
 
-      _events = List.unmodifiable(
-        fetched.where(
-          (event) => event.isPublished && event.academicCenterId == activeCa.id,
-        ),
-      );
+      final sameCa = fetched
+          .where((event) => event.academicCenterId == activeCa.id)
+          .toList(growable: false);
+
+      _events = List.unmodifiable(sameCa.where((event) => event.isPublished));
+      _draftEvents = canManageActiveAcademicCenter
+          ? List.unmodifiable(sameCa.where((event) => !event.isPublished))
+          : const [];
       _isLoading = false;
       _error = null;
       notifyListeners();
     } on EventQueryException catch (failure) {
       if (generation != _loadGeneration) return;
       _events = const [];
+      _draftEvents = const [];
       _isLoading = false;
       _error = failure;
       notifyListeners();
     } catch (cause) {
       if (generation != _loadGeneration) return;
       _events = const [];
+      _draftEvents = const [];
       _isLoading = false;
       _error = EventQueryException(
         kind: EventQueryFailureKind.unavailable,
@@ -121,7 +167,7 @@ final class EventsScheduleController extends ChangeNotifier {
     }
   }
 
-  /// Altera o Centro Acadêmico ativo e recarrega imediatamente a lista de eventos publicados.
+  /// Altera o Centro Acadêmico ativo e recarrega imediatamente a lista de eventos.
   Future<void> selectAcademicCenter(
     AcademicCenterContext academicCenter,
   ) async {
@@ -133,14 +179,15 @@ final class EventsScheduleController extends ChangeNotifier {
     }
     _activeAcademicCenter = academicCenter;
     _events = const [];
+    _draftEvents = const [];
     _error = null;
     await loadEvents();
   }
 
-  /// Consulta os detalhes de um evento publicado específico dentro do CA ativo.
+  /// Consulta os detalhes de um evento específico dentro do CA ativo.
   ///
-  /// Recusa o acesso com [EventQueryFailureKind.notFound] caso o evento retornado
-  /// não esteja publicado ou pertença a outro Centro Acadêmico.
+  /// Para usuários sem permissão de gestão, recusa com [EventQueryFailureKind.notFound]
+  /// caso o evento não esteja publicado ou pertença a outro CA.
   Future<PublishedEvent> loadEventDetail(UuidValue eventId) async {
     final activeCa = _activeAcademicCenter;
     if (activeCa == null) {
@@ -148,6 +195,13 @@ final class EventsScheduleController extends ChangeNotifier {
         kind: EventQueryFailureKind.invalidRequest,
         message: 'Selecione um Centro Acadêmico ativo para consultar o evento.',
       );
+    }
+
+    final cachedDraft = _draftEvents
+        .where((event) => event.id == eventId)
+        .firstOrNull;
+    if (canManageActiveAcademicCenter && cachedDraft != null) {
+      return cachedDraft;
     }
 
     final detail = await _gateway.getPublishedDetail(
@@ -162,8 +216,76 @@ final class EventsScheduleController extends ChangeNotifier {
       );
     }
 
-    _replaceCachedEvent(detail);
+    _upsertEvent(detail);
     return detail;
+  }
+
+  /// Cria um novo evento (rascunho ou publicado diretamente) no CA ativo (#89, #90 e #98).
+  Future<PublishedEvent> createEvent(CreateEventInput input) async {
+    final activeCa = _requireManagementContext();
+    final authorId = currentUserId!;
+
+    _isSavingEvent = true;
+    notifyListeners();
+
+    try {
+      final created = await _gateway.createEvent(
+        academicCenterId: activeCa.id,
+        authorId: authorId,
+        input: input,
+      );
+      _upsertEvent(created, notify: false);
+      return created;
+    } finally {
+      _isSavingEvent = false;
+      notifyListeners();
+    }
+  }
+
+  /// Edita um evento existente no CA ativo, preservando ou atualizando o limite de vagas (#89 e #98).
+  Future<PublishedEvent> updateEvent(
+    UuidValue eventId,
+    UpdateEventInput input,
+  ) async {
+    final activeCa = _requireManagementContext();
+
+    _isSavingEvent = true;
+    notifyListeners();
+
+    try {
+      final updated = await _gateway.updateEvent(
+        academicCenterId: activeCa.id,
+        eventId: eventId,
+        actorId: currentUserId,
+        input: input,
+      );
+      _upsertEvent(updated, notify: false);
+      return updated;
+    } finally {
+      _isSavingEvent = false;
+      notifyListeners();
+    }
+  }
+
+  /// Publica diretamente um evento em rascunho no CA ativo (#90).
+  Future<PublishedEvent> publishEventDirectly(UuidValue eventId) async {
+    final activeCa = _requireManagementContext();
+
+    _isSavingEvent = true;
+    notifyListeners();
+
+    try {
+      final published = await _gateway.publishEventDirectly(
+        academicCenterId: activeCa.id,
+        eventId: eventId,
+        actorId: currentUserId,
+      );
+      _upsertEvent(published, notify: false);
+      return published;
+    } finally {
+      _isSavingEvent = false;
+      notifyListeners();
+    }
   }
 
   /// Realiza a inscrição do participante autenticado no evento [eventId] do CA ativo.
@@ -206,7 +328,7 @@ final class EventsScheduleController extends ChangeNotifier {
           remainingSpots: nextRemaining,
           hasAvailableSpots: cap == null || (nextRemaining ?? 0) > 0,
         );
-        _replaceCachedEvent(updated, notify: false);
+        _upsertEvent(updated, notify: false);
       }
 
       return record;
@@ -216,7 +338,7 @@ final class EventsScheduleController extends ChangeNotifier {
       } else if (failure.kind == EventQueryFailureKind.eventFull) {
         final target = currentEvent ?? findCachedEvent(eventId);
         if (target != null && target.maxCapacity != null) {
-          _replaceCachedEvent(
+          _upsertEvent(
             target.copyWith(
               confirmedRegistrations: target.maxCapacity,
               remainingSpots: 0,
@@ -275,7 +397,7 @@ final class EventsScheduleController extends ChangeNotifier {
           remainingSpots: nextRemaining,
           hasAvailableSpots: cap == null || (nextRemaining ?? 0) > 0,
         );
-        _replaceCachedEvent(updated, notify: false);
+        _upsertEvent(updated, notify: false);
       }
 
       return record;
@@ -290,14 +412,54 @@ final class EventsScheduleController extends ChangeNotifier {
     }
   }
 
-  void _replaceCachedEvent(PublishedEvent updated, {bool notify = true}) {
-    final index = _events.indexWhere((item) => item.id == updated.id);
-    if (index == -1) {
+  AcademicCenterContext _requireManagementContext() {
+    final activeCa = _activeAcademicCenter;
+    if (activeCa == null) {
+      throw const EventQueryException(
+        kind: EventQueryFailureKind.invalidRequest,
+        message: 'Selecione um Centro Acadêmico ativo para gerenciar eventos.',
+      );
+    }
+    if (!canManageActiveAcademicCenter) {
+      throw const EventQueryException(
+        kind: EventQueryFailureKind.permissionDenied,
+        message: 'Você não tem permissão para gerenciar eventos neste Centro Acadêmico.',
+      );
+    }
+    return activeCa;
+  }
+
+  void _upsertEvent(PublishedEvent event, {bool notify = true}) {
+    final activeCa = _activeAcademicCenter;
+    if (activeCa != null && event.academicCenterId != activeCa.id) {
       return;
     }
-    final nextList = [..._events];
-    nextList[index] = updated;
-    _events = List.unmodifiable(nextList);
+
+    final nextPublished = _events.where((item) => item.id != event.id).toList();
+    final nextDrafts = _draftEvents
+        .where((item) => item.id != event.id)
+        .toList();
+
+    if (event.isPublished) {
+      final originalIndex = _events.indexWhere((item) => item.id == event.id);
+      if (originalIndex >= 0 && originalIndex <= nextPublished.length) {
+        nextPublished.insert(originalIndex, event);
+      } else {
+        nextPublished.insert(0, event);
+      }
+    } else if (canManageActiveAcademicCenter) {
+      final originalIndex = _draftEvents.indexWhere(
+        (item) => item.id == event.id,
+      );
+      if (originalIndex >= 0 && originalIndex <= nextDrafts.length) {
+        nextDrafts.insert(originalIndex, event);
+      } else {
+        nextDrafts.insert(0, event);
+      }
+    }
+
+    _events = List.unmodifiable(nextPublished);
+    _draftEvents = List.unmodifiable(nextDrafts);
     if (notify) {
       notifyListeners();
     }

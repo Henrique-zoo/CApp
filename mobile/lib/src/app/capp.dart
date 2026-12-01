@@ -71,6 +71,7 @@ class CApp extends StatelessWidget {
     required this.backendReadinessController,
     this.electionHome,
     this.eventsHome,
+    this.eventsHomeBuilder,
     this.materialsBuilder,
     this.demandsHome,
     this.demandsHomeBuilder,
@@ -88,6 +89,10 @@ class CApp extends StatelessWidget {
 
   /// Agenda de eventos publicados apresentada na aba Eventos.
   final Widget? eventsHome;
+
+  /// Construtor opcional da aba Eventos com acesso ao estado autenticado da sessão.
+  final Widget Function(BuildContext context, SessionSignedIn state)?
+  eventsHomeBuilder;
 
   /// Entrada do módulo de materiais vinculada à conta da sessão.
   final Widget Function(UuidValue)? materialsBuilder;
@@ -180,7 +185,7 @@ class CApp extends StatelessWidget {
             child: MainPage(
               state: state,
               electionHome: electionHome,
-              eventsHome: eventsHome,
+              eventsHome: eventsHomeBuilder?.call(context, state) ?? eventsHome,
               materialsHome: student && accountId != null
                   ? materialsBuilder?.call(accountId)
                   : null,

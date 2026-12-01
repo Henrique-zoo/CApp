@@ -1,4 +1,4 @@
-/// Porta de saída para consulta de eventos publicados, detalhes e gestão de inscrição.
+/// Porta de saída para consulta de eventos publicados, detalhes, gestão e inscrição.
 library;
 
 import 'package:uuid/uuid.dart';
@@ -12,10 +12,37 @@ abstract interface class EventsGateway {
     UuidValue academicCenterId,
   );
 
+  /// Lista todos os eventos do Centro Acadêmico (incluindo rascunhos) para uso da gestão.
+  Future<List<PublishedEvent>> listAllByAcademicCenter(
+    UuidValue academicCenterId,
+  );
+
   /// Busca as informações detalhadas de um evento publicado específico em [academicCenterId].
   Future<PublishedEvent> getPublishedDetail({
     required UuidValue academicCenterId,
     required UuidValue eventId,
+  });
+
+  /// Cria um novo evento (rascunho ou publicado diretamente) no CA [academicCenterId].
+  Future<PublishedEvent> createEvent({
+    required UuidValue academicCenterId,
+    required UuidValue authorId,
+    required CreateEventInput input,
+  });
+
+  /// Atualiza os dados e o limite opcional de vagas de um evento existente no CA [academicCenterId].
+  Future<PublishedEvent> updateEvent({
+    required UuidValue academicCenterId,
+    required UuidValue eventId,
+    UuidValue? actorId,
+    required UpdateEventInput input,
+  });
+
+  /// Publica diretamente um evento em rascunho no CA [academicCenterId].
+  Future<PublishedEvent> publishEventDirectly({
+    required UuidValue academicCenterId,
+    required UuidValue eventId,
+    UuidValue? actorId,
   });
 
   /// Realiza a inscrição do participante autenticado no evento [eventId] do CA [academicCenterId].

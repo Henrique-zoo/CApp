@@ -30,6 +30,7 @@ class AppRoot extends StatefulWidget {
     this.academicCenterName = '',
     this.isCaManager = false,
     this.canManageFaq = false,
+    this.canManageEvents = false,
   });
 
   final AppDependencies dependencies;
@@ -39,6 +40,7 @@ class AppRoot extends StatefulWidget {
   final String academicCenterName;
   final bool isCaManager;
   final bool canManageFaq;
+  final bool canManageEvents;
 
   @override
   State<AppRoot> createState() => _AppRootState();
@@ -238,18 +240,26 @@ class _AppRootState extends State<AppRoot> {
     );
   }
 
-  Widget _buildEventsHome(BuildContext context) {
+  Widget _buildEventsHome(BuildContext context, SessionSignedIn state) {
     final caId = _resolvedAcademicCenterId();
     final caName = _resolvedAcademicCenterName() ?? 'Centro Acadêmico';
     final centers = caId == null
         ? const <AcademicCenterContext>[]
         : [AcademicCenterContext(id: caId, name: caName)];
+    final canManage = widget.canManageEvents || widget.isCaManager;
     final controller = EventsScheduleController(
       gateway: widget.dependencies.eventsGateway,
       academicCenters: centers,
+      currentUserId: state.user?.id,
+      canManageEvents: canManage,
     );
     return EventsSchedulePage(
-      key: ValueKey((widget.dependencies.eventsGateway, caId)),
+      key: ValueKey((
+        widget.dependencies.eventsGateway,
+        caId,
+        state.user?.id,
+        canManage,
+      )),
       controller: controller,
     );
   }
@@ -339,7 +349,7 @@ class _AppRootState extends State<AppRoot> {
       controller: widget.dependencies.sessionController,
       child: CApp(
         electionHome: Builder(builder: _buildElectionHome),
-        eventsHome: Builder(builder: _buildEventsHome),
+        eventsHomeBuilder: _buildEventsHome,
         materialsBuilder: (accountId) => MaterialsPage(
           key: ValueKey(accountId),
           gateway: widget.dependencies.materialsFor(accountId),
