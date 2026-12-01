@@ -4,8 +4,10 @@
 //! [`identity`] implementa verificação institucional e persistência da evidência.
 //! [`ca`] contém o modelo de Centro Acadêmico; [`elections`] contém o domínio
 //! eleitoral, portas de aplicação e consulta, ainda sem API ou persistência própria.
-//! Os demais módulos estabelecem a organização prevista, sem casos de uso,
-//! endpoints de negócio ou persistência implementados.
+//! [`mentorship`] contém as entidades de apadrinhamento e o esquema PostgreSQL
+//! correspondente, ainda sem repositório, casos de uso ou API. Os demais módulos
+//! estabelecem a organização prevista, sem casos de uso, endpoints de negócio ou
+//! persistência implementados.
 //!
 //! - [`identity`]: identidade institucional e dados acadêmicos.
 //! - [`ca`]: Centros Acadêmicos e perfis administrativos.

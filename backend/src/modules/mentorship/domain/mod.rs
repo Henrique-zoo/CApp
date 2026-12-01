@@ -14,7 +14,9 @@
 //! decisão sobre a sugestão; [`MentorshipMatchStatus`] cobre a vigência do
 //! vínculo. [`rules`] e [`events`] permanecem reservados.
 //!
-//! Os tipos não executam SQL nem conhecem HTTP. Os derives `sqlx::FromRow` e
+//! O esquema PostgreSQL correspondente é criado pela migration
+//! `20261129120000_create_mentorship_tables.sql`. Os tipos não executam SQL nem
+//! conhecem HTTP. Os derives `sqlx::FromRow` e
 //! `sqlx::Type` constituem o acoplamento de mapeamento adotado pelo projeto;
 //! as consultas e o gerenciamento de conexões continuam na infraestrutura.
 

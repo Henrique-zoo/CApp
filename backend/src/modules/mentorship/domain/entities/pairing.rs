@@ -4,7 +4,7 @@
 //! padrinhos por calouro e papéis compatíveis. Encerrar preenche `ends_at`,
 //! preserva o par e libera a capacidade do afilhado. A checagem usa as
 //! inscrições, sugestões e vínculos vigentes recebidos pelo método; disputa
-//! concorrente fica para a migration.
+//! concorrente é imposta pelo banco (trigger da migration de apadrinhamento).
 
 use crate::modules::mentorship::domain::entities::participant::MentorshipParticipant;
 use crate::modules::mentorship::domain::entities::program::MentorshipProgram;
@@ -161,6 +161,7 @@ impl MentorshipMatch {
     /// Retorna [`InvalidMatch`] se a sugestão não puder ser aceita, se o
     /// programa/participantes forem inelegíveis, se o par já estiver vigente
     /// ou se o limite de padrinhos for excedido.
+    #[allow(clippy::too_many_arguments)]
     pub fn accept_suggestion(
         program: &MentorshipProgram,
         run: &MatchingRun,

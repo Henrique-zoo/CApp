@@ -8,8 +8,10 @@
 //! a sugestão ([`MatchingSuggestion`](domain::entities::MatchingSuggestion))
 //! e o vínculo ([`MentorshipMatch`](domain::entities::MentorshipMatch)).
 //!
-//! As camadas [`api`], [`application`] e [`infrastructure`] continuam
-//! reservadas; este módulo ainda não expõe HTTP, casos de uso ou persistência.
+//! O esquema PostgreSQL (tipos, tabelas, restrições e gatilhos) é criado pela
+//! migration `20261129120000_create_mentorship_tables.sql`. As camadas [`api`],
+//! [`application`] e [`infrastructure`] continuam reservadas; este módulo ainda
+//! não expõe HTTP, casos de uso nem repositório.
 
 pub mod api;
 pub mod application;

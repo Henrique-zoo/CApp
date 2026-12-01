@@ -6,5 +6,6 @@ mod election_board;
 mod faq;
 mod identity;
 mod materials;
+mod mentorship;
 
 mod functional_delivery;

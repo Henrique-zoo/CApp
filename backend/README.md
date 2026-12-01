@@ -558,7 +558,31 @@ Inclui:
 - padrinhos;
 - afilhados;
 - pareamentos;
-- critérios de matching.
+- critérios de matching;
+- execuções e sugestões de matching;
+- segredos de matching, guardados cifrados.
+
+O esquema PostgreSQL está na migration `20261129120000_create_mentorship_tables.sql`
+(seção 11 do [modelo relacional](../MODELO_ENTIDADE_RELACIONAMENTO.md)) e o
+domínio Rust em `src/modules/mentorship/domain`. API, casos de uso e repositório
+continuam reservados e os cenários de `features/apadrinhamento.feature` seguem
+pendentes do backend.
+
+O banco impõe as regras que o domínio não consegue garantir sozinho: participantes
+e pares do mesmo programa (FKs compostas e gatilhos), padrinho `veterano` e afilhado
+`calouro` ativos, limite `mentors_per_mentee` mesmo com transações concorrentes e
+um único vínculo ativo por par.
+
+Duas chaves estrangeiras foram adiadas porque as tabelas de destino ainda não
+existem; as colunas já estão indexadas e uma migration futura `reference_...`
+deve criar as FKs, como em `20261119143000_reference_event_user_fks.sql`:
+
+- `mentorship_participant.enrollment_id` para `academic_enrollment` (tabela de outra task);
+- `matching_run.model_id` para `matching_model` (modelo neural, seção 13 do modelo; obrigatório somente na estratégia `neural`).
+
+`weight` (critérios) e `score` (sugestões) usam `double precision`, e não
+`numeric`, porque o SQLx do backend não habilita tipos decimais e a escala desses
+valores pertence ao algoritmo de matching.
 
 ---
 
@@ -765,9 +789,10 @@ As migrations atuais criam:
 
 - `catalog_status`: enum PostgreSQL com `active` e `inactive`;
 - `institution`: cadastro com tenant Microsoft único e grupo de estudantes;
-- `institutional_verification`: última evidência por UID Firebase, com resultado, configuração verificada e validade.
+- `institutional_verification`: última evidência por UID Firebase, com resultado, configuração verificada e validade;
+- tipos e tabelas do apadrinhamento (`mentorship_program`, `mentorship_participant`, `matching_criterion`, `matching_secret`, `matching_run`, `matching_suggestion` e `mentorship_match`), descritos na seção [mentorship](#mentorship).
 
-Elas não inserem a UnB nem qualquer outra instituição automaticamente. Para autenticação real, cadastre uma instituição com tenant e grupo corretos antes do login. O enum `status` representa disponibilidade no catálogo; o serviço atual não o usa como filtro de autorização. Os demais componentes do [modelo relacional proposto](../MODELO_ENTIDADE_RELACIONAMENTO.md) ainda não são criados por essas migrations.
+Elas não inserem a UnB nem qualquer outra instituição automaticamente. Para autenticação real, cadastre uma instituição com tenant e grupo corretos antes do login. O enum `status` representa disponibilidade no catálogo; o serviço atual não o usa como filtro de autorização. Os componentes do [modelo relacional proposto](../MODELO_ENTIDADE_RELACIONAMENTO.md) não citados acima, como quizzes, `mentor_endorsement` e `matching_model`, ainda não são criados por essas migrations.
 
 ### Criar uma migration quando houver uma alteração de esquema
 
