@@ -1,5 +1,5 @@
-//! Contratos dos casos de uso de configuração e de inscrição com os adaptadores
-//! de infraestrutura.
+//! Contratos dos casos de uso de configuração, de inscrição e de pareamento
+//! manual com os adaptadores de infraestrutura.
 //!
 //! A autorização e a persistência são portas: o serviço não conhece SQL, HTTP
 //! nem a regra de permissão vigente. A implementação provisória da autorização
@@ -9,9 +9,13 @@
 use uuid::Uuid;
 
 use super::error::ProgramError;
-use crate::modules::mentorship::domain::entities::{MentorshipParticipant, MentorshipProgram};
+use crate::modules::mentorship::domain::entities::{
+    MentorshipMatch, MentorshipParticipant, MentorshipProgram,
+};
 use crate::modules::mentorship::domain::rules::ParticipationPolicy;
-use crate::modules::mentorship::domain::{MentorshipParticipantRole, MentorshipParticipantStatus};
+use crate::modules::mentorship::domain::{
+    MentorshipMatchStatus, MentorshipParticipantRole, MentorshipParticipantStatus,
+};
 
 /// Decide se um usuário pode gerir o apadrinhamento ("Gerenciar o apadrinhamento").
 ///
@@ -236,6 +240,94 @@ pub trait OpenProgramCatalog: Send + Sync {
     /// chamador com [`MentorshipProgram::accepts_enrollment`]. CA inexistente
     /// devolve lista vazia.
     async fn open_programs(&self, ca_id: Uuid) -> Result<Vec<MentorshipProgram>, ProgramError>;
+}
+
+/// Linha da listagem do gestor: o vínculo e os dados para identificar o par.
+#[derive(Debug, Clone)]
+pub struct PairingSummary {
+    /// Vínculo de apadrinhamento.
+    pub pairing: MentorshipMatch,
+    /// Apelido do padrinho ou, na falta dele, o nome.
+    pub mentor_display_name: String,
+    /// Curso do vínculo acadêmico usado na inscrição do padrinho.
+    pub mentor_course_name: String,
+    /// Apelido do afilhado ou, na falta dele, o nome.
+    pub mentee_display_name: String,
+    /// Curso do vínculo acadêmico usado na inscrição do afilhado.
+    pub mentee_course_name: String,
+}
+
+/// Persiste os vínculos de padrinho e afilhado.
+///
+/// O pareamento passa por [`Self::lock_for_pairing`], que bloqueia o programa
+/// com `SELECT ... FOR SHARE`, como a inscrição: serializa contra a
+/// reconfiguração e o encerramento (`FOR UPDATE`) sem serializar pareamentos
+/// entre si. A capacidade do afilhado e o par vigente único têm a palavra final
+/// no banco (gatilho `validate_mentorship_match` e `uk_mentorship_match_active_pair`).
+#[async_trait::async_trait]
+pub trait MentorshipMatchRepository: Send + Sync {
+    /// Transação que conserva o bloqueio compartilhado até confirmar ou descartar.
+    type Transaction: PairingTransaction;
+
+    /// Lê o programa sem bloqueá-lo. `Ok(None)` indica que não existe.
+    async fn find_program(
+        &self,
+        program_id: Uuid,
+    ) -> Result<Option<MentorshipProgram>, ProgramError>;
+
+    /// Lê o programa sob bloqueio compartilhado. `Ok(None)` indica que não existe.
+    ///
+    /// Descartar a transação sem [`PairingTransaction::commit`] libera o
+    /// bloqueio sem gravar nada.
+    async fn lock_for_pairing(
+        &self,
+        program_id: Uuid,
+    ) -> Result<Option<(MentorshipProgram, Self::Transaction)>, ProgramError>;
+
+    /// Lista os vínculos do programa, com os dados do padrinho e do afilhado.
+    ///
+    /// `status` filtra pela situação; `None` traz vigentes e encerrados. A
+    /// ordem é estável: início da vigência, depois identificador.
+    async fn list(
+        &self,
+        program_id: Uuid,
+        status: Option<MentorshipMatchStatus>,
+    ) -> Result<Vec<PairingSummary>, ProgramError>;
+}
+
+/// Leitura e escrita do vínculo sob o bloqueio compartilhado do programa.
+#[async_trait::async_trait]
+pub trait PairingTransaction: Send {
+    /// Lê a inscrição `participant_id` do programa bloqueado, de qualquer
+    /// situação. `Ok(None)` se ela não pertence a ele.
+    async fn find_participant(
+        &mut self,
+        participant_id: Uuid,
+    ) -> Result<Option<MentorshipParticipant>, ProgramError>;
+
+    /// Vínculos vigentes do afilhado `mentee_id`, para conferir o par único e
+    /// o limite de padrinhos.
+    async fn active_matches_of_mentee(
+        &mut self,
+        mentee_id: Uuid,
+    ) -> Result<Vec<MentorshipMatch>, ProgramError>;
+
+    /// Grava o vínculo novo.
+    ///
+    /// # Erros
+    ///
+    /// - [`ProgramError::PairingRefused`] com
+    ///   [`AlreadyPaired`](super::error::PairingRefusal::AlreadyPaired) se o par
+    ///   já tem vínculo vigente, inclusive por pareamento concorrente.
+    /// - [`ProgramError::PairingRefused`] com
+    ///   [`MentorCapacityReached`](super::error::PairingRefusal::MentorCapacityReached)
+    ///   ou [`InactiveParticipant`](super::error::PairingRefusal::InactiveParticipant)
+    ///   se o gatilho do banco recusar por disputa concorrente. Qualquer outra
+    ///   recusa do banco também é `PairingRefused`, nunca [`ProgramError::Storage`].
+    async fn insert(&mut self, pairing: &MentorshipMatch) -> Result<(), ProgramError>;
+
+    /// Confirma a transação e libera o bloqueio.
+    async fn commit(self) -> Result<(), ProgramError>;
 }
 
 #[cfg(test)]

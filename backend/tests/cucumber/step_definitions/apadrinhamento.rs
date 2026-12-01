@@ -2,25 +2,26 @@
 //! inscrevem nele e o pareamento manual relaciona participantes válidos sob
 //! autorização do CA do programa.
 //!
-//! Os steps das regras de configuração (§ 9.4 e § 9.6) e de inscrição (§ 9.1) são
-//! reais: preparam CA, gestor, programa e estudantes verificados no PostgreSQL do
-//! cenário e exercitam os serviços de configuração e de inscrição com a
-//! autorização provisória, sem simular resultados. Os steps do pareamento manual
-//! seguem pendentes e chamam `pending_step`, falhando explicitamente se
-//! executados. Os passos reutilizados pelos três grupos (programa configurado e
-//! permissões) têm implementação real única.
+//! Os steps das regras de configuração (§ 9.4 e § 9.6), de inscrição (§ 9.1) e de
+//! pareamento manual (§ 9.2) são reais: preparam CA, gestor, programa e
+//! estudantes verificados no PostgreSQL do cenário e exercitam os serviços de
+//! configuração, de inscrição e de pareamento com a autorização provisória, sem
+//! simular resultados. Os passos reutilizados pelos três grupos (programa
+//! configurado e permissões) têm implementação real única. A recusa genérica por
+//! falta de permissão (`a operação é recusada por falta de permissão`) é
+//! compartilhada com outras features e fica em `shared_steps`.
 
 use cucumber::{given, then, when};
 
 use backend::modules::mentorship::{
-    application::error::{NotEligibleReason, ProgramError},
+    application::error::{NotEligibleReason, PairingRefusal, ProgramError},
     domain::{
         MatchingStrategy, MentorshipParticipantRole, MentorshipParticipantStatus,
-        rules::ParticipationPolicy,
+        entities::MentorshipMatch, rules::ParticipationPolicy,
     },
 };
+use uuid::Uuid;
 
-use super::pending_step;
 use crate::support::{
     AppWorld,
     mentorship::{insert_center, insert_user},
@@ -66,18 +67,6 @@ fn assert_refusal(world: &AppWorld, expected: impl FnOnce(&ProgramError) -> bool
     }
 }
 
-/// Pendente: existe uma pessoa que não está inscrita no programa.
-#[given(regex = r#"^existe uma pessoa que não está inscrita no programa$"#)]
-fn given_existe_uma_pessoa_que_nao_esta_inscrita_no_programa(_world: &mut AppWorld) {
-    pending_step("existe uma pessoa que não está inscrita no programa");
-}
-
-/// Pendente: existem participantes com inscrição válida no programa.
-#[given(regex = r#"^existem participantes com inscrição válida no programa$"#)]
-fn given_existem_participantes_com_inscricao_valida_no_programa(_world: &mut AppWorld) {
-    pending_step("existem participantes com inscrição válida no programa");
-}
-
 /// O gestor é quem criou o CA e o programa, a regra provisória da permissão.
 #[given(regex = r#"^o gestor possui a permissão "([^"]*)" no CA do programa$"#)]
 async fn given_o_gestor_possui_a_permissao_valor_no_ca_do_programa(
@@ -120,94 +109,6 @@ async fn given_o_integrante_possui_a_permissao_valor_somente_em_outro_ca(
 async fn given_que_o_programa_de_apadrinhamento_esta_configurado(world: &mut AppWorld) {
     let pool = world.database_pool().clone();
     world.mentorship.prepare_program(&pool).await;
-}
-
-/// Pendente: a associação entre os dois participantes é registrada.
-#[then(regex = r#"^a associação entre os dois participantes é registrada$"#)]
-fn then_a_associacao_entre_os_dois_participantes_e_registrada(_world: &mut AppWorld) {
-    pending_step("a associação entre os dois participantes é registrada");
-}
-
-/// Pendente: a seleção é recusada.
-#[then(regex = r#"^a seleção é recusada$"#)]
-fn then_a_selecao_e_recusada(_world: &mut AppWorld) {
-    pending_step("a seleção é recusada");
-}
-
-/// Pendente: nenhum pareamento é registrado.
-#[then(regex = r#"^nenhum pareamento é registrado$"#)]
-fn then_nenhum_pareamento_e_registrado(_world: &mut AppWorld) {
-    pending_step("nenhum pareamento é registrado");
-}
-
-/// Pendente: nenhum pareamento é registrado com essa pessoa.
-#[then(regex = r#"^nenhum pareamento é registrado com essa pessoa$"#)]
-fn then_nenhum_pareamento_e_registrado_com_essa_pessoa(_world: &mut AppWorld) {
-    pending_step("nenhum pareamento é registrado com essa pessoa");
-}
-
-/// Pendente: o gestor é informado de que precisa selecionar os dois participantes.
-#[then(regex = r#"^o gestor é informado de que precisa selecionar os dois participantes$"#)]
-fn then_o_gestor_e_informado_de_que_precisa_selecionar_os_dois_participantes(
-    _world: &mut AppWorld,
-) {
-    pending_step("o gestor é informado de que precisa selecionar os dois participantes");
-}
-
-/// Pendente: o pareamento fica disponível na organização do programa.
-#[then(regex = r#"^o pareamento fica disponível na organização do programa$"#)]
-fn then_o_pareamento_fica_disponivel_na_organizacao_do_programa(_world: &mut AppWorld) {
-    pending_step("o pareamento fica disponível na organização do programa");
-}
-
-/// Pendente: o pareamento não é registrado.
-#[then(regex = r#"^o pareamento não é registrado$"#)]
-fn then_o_pareamento_nao_e_registrado(_world: &mut AppWorld) {
-    pending_step("o pareamento não é registrado");
-}
-
-/// Pendente: os pareamentos do programa permanecem inalterados.
-#[then(regex = r#"^os pareamentos do programa permanecem inalterados$"#)]
-fn then_os_pareamentos_do_programa_permanecem_inalterados(_world: &mut AppWorld) {
-    pending_step("os pareamentos do programa permanecem inalterados");
-}
-
-/// Pendente: associa outro participante como afilhado.
-#[when(regex = r#"^associa outro participante como afilhado$"#)]
-fn when_associa_outro_participante_como_afilhado(_world: &mut AppWorld) {
-    pending_step("associa outro participante como afilhado");
-}
-
-/// Pendente: ele seleciona um participante como padrinho.
-#[when(regex = r#"^ele seleciona um participante como padrinho$"#)]
-fn when_ele_seleciona_um_participante_como_padrinho(_world: &mut AppWorld) {
-    pending_step("ele seleciona um participante como padrinho");
-}
-
-/// Pendente: ele tenta confirmar o pareamento sem selecionar um padrinho ou um afilhado.
-#[when(regex = r#"^ele tenta confirmar o pareamento sem selecionar um padrinho ou um afilhado$"#)]
-fn when_ele_tenta_confirmar_o_pareamento_sem_selecionar_um_padrinho_ou_um_afilhado(
-    _world: &mut AppWorld,
-) {
-    pending_step("ele tenta confirmar o pareamento sem selecionar um padrinho ou um afilhado");
-}
-
-/// Pendente: ele tenta selecionar essa pessoa como padrinho ou afilhado.
-#[when(regex = r#"^ele tenta selecionar essa pessoa como padrinho ou afilhado$"#)]
-fn when_ele_tenta_selecionar_essa_pessoa_como_padrinho_ou_afilhado(_world: &mut AppWorld) {
-    pending_step("ele tenta selecionar essa pessoa como padrinho ou afilhado");
-}
-
-/// Pendente: tenta confirmar um pareamento manual.
-#[when(regex = r#"^tenta confirmar um pareamento manual$"#)]
-fn when_tenta_confirmar_um_pareamento_manual(_world: &mut AppWorld) {
-    pending_step("tenta confirmar um pareamento manual");
-}
-
-/// Pendente: tenta confirmar um pareamento manual neste programa.
-#[when(regex = r#"^tenta confirmar um pareamento manual neste programa$"#)]
-fn when_tenta_confirmar_um_pareamento_manual_neste_programa(_world: &mut AppWorld) {
-    pending_step("tenta confirmar um pareamento manual neste programa");
 }
 
 /// Define a estratégia ativa e guarda o resultado para as verificações.
@@ -968,4 +869,247 @@ async fn then_as_duas_inscricoes_continuam_ativas(world: &mut AppWorld) {
         assert_eq!(stored.status(), MentorshipParticipantStatus::Active);
         assert_eq!(stored.left_at(), None);
     }
+}
+
+// --- Pareamento manual (§ 9.2) -----------------------------------------------------
+
+/// Todas as tentativas de pareamento do cenário, com ao menos uma feita.
+#[track_caller]
+fn attempts(world: &AppWorld) -> &[Result<MentorshipMatch, ProgramError>] {
+    let attempts = world.mentorship.pairings.as_slice();
+    assert!(
+        !attempts.is_empty(),
+        "o cenário deveria ter tentado confirmar um pareamento"
+    );
+    attempts
+}
+
+/// Toda tentativa precisa ter sido recusada por um erro que satisfaça `expected`.
+#[track_caller]
+fn assert_all_refused(world: &AppWorld, expected: impl Fn(&ProgramError) -> bool, what: &str) {
+    for attempt in attempts(world) {
+        match attempt {
+            Err(error) if expected(error) => {}
+            other => panic!("esperava {what}, mas obteve {other:?}"),
+        }
+    }
+}
+
+/// Nenhum vínculo foi gravado no programa do cenário.
+async fn assert_no_pairing_stored(world: &AppWorld) {
+    assert_eq!(
+        world.mentorship.pairing_count(world.database_pool()).await,
+        0,
+        "recusas não podem gravar vínculos"
+    );
+}
+
+/// Uma pessoa com verificação estudantil válida, sem inscrição no programa.
+#[given(regex = r#"^existe uma pessoa que não está inscrita no programa$"#)]
+async fn given_existe_uma_pessoa_que_nao_esta_inscrita_no_programa(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    world.mentorship.program_id();
+    let person = world.mentorship.insert_student(&pool, "Medicina").await;
+    world.mentorship.candidate = Some(person);
+}
+
+/// Abre o programa e inscreve um calouro e um veterano válidos.
+#[given(regex = r#"^existem participantes com inscrição válida no programa$"#)]
+async fn given_existem_participantes_com_inscricao_valida_no_programa(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    world.mentorship.ensure_enrolled_pair(&pool).await;
+}
+
+/// O gestor escolhe a inscrição do veterano como padrinho.
+#[when(regex = r#"^ele seleciona um participante como padrinho$"#)]
+async fn when_ele_seleciona_um_participante_como_padrinho(world: &mut AppWorld) {
+    world.mentorship.selected_mentor = Some(world.mentorship.mentor_id());
+}
+
+/// O gestor escolhe a inscrição do calouro como afilhado e confirma o par.
+#[when(regex = r#"^associa outro participante como afilhado$"#)]
+async fn when_associa_outro_participante_como_afilhado(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    let mentor = world.mentorship.selected_mentor;
+    let mentee = world.mentorship.mentee_id();
+    assert_ne!(
+        mentor,
+        Some(mentee),
+        "o afilhado deve ser outro participante"
+    );
+    world
+        .mentorship
+        .assign_as_actor(&pool, mentor, Some(mentee))
+        .await;
+}
+
+/// Seleção incompleta: nenhum dos lados, só o padrinho e só o afilhado.
+#[when(regex = r#"^ele tenta confirmar o pareamento sem selecionar um padrinho ou um afilhado$"#)]
+async fn when_ele_tenta_confirmar_o_pareamento_sem_selecionar_um_padrinho_ou_um_afilhado(
+    world: &mut AppWorld,
+) {
+    let pool = world.database_pool().clone();
+    world.mentorship.ensure_enrolled_pair(&pool).await;
+    let mentor = world.mentorship.mentor_id();
+    let mentee = world.mentorship.mentee_id();
+    for (mentor_id, mentee_id) in [(None, None), (Some(mentor), None), (None, Some(mentee))] {
+        world
+            .mentorship
+            .assign_as_actor(&pool, mentor_id, mentee_id)
+            .await;
+    }
+}
+
+/// A pessoa sem inscrição não tem identificador de participante no programa.
+/// Tenta-se como padrinho e como afilhado, cada vez com um par inscrito do outro
+/// lado, para que a recusa seja só por causa dela.
+#[when(regex = r#"^ele tenta selecionar essa pessoa como padrinho ou afilhado$"#)]
+async fn when_ele_tenta_selecionar_essa_pessoa_como_padrinho_ou_afilhado(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    world.mentorship.ensure_enrolled_pair(&pool).await;
+    let mentor = world.mentorship.mentor_id();
+    let mentee = world.mentorship.mentee_id();
+    let outsider = Uuid::new_v4();
+    for (mentor_id, mentee_id) in [(outsider, mentee), (mentor, outsider)] {
+        world
+            .mentorship
+            .assign_as_actor(&pool, Some(mentor_id), Some(mentee_id))
+            .await;
+    }
+}
+
+/// Quem não pode gerir tenta confirmar um par válido na identidade do ator.
+#[when(regex = r#"^tenta confirmar um pareamento manual$"#)]
+async fn when_tenta_confirmar_um_pareamento_manual(world: &mut AppWorld) {
+    confirm_valid_pair_as_actor(world).await;
+}
+
+/// Quem gere apenas outro CA tenta confirmar um par válido neste programa.
+#[when(regex = r#"^tenta confirmar um pareamento manual neste programa$"#)]
+async fn when_tenta_confirmar_um_pareamento_manual_neste_programa(world: &mut AppWorld) {
+    confirm_valid_pair_as_actor(world).await;
+}
+
+/// Prepara um par inscrito, para a recusa vir só da permissão, e o confirma.
+async fn confirm_valid_pair_as_actor(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    world.mentorship.ensure_enrolled_pair(&pool).await;
+    let mentor = world.mentorship.mentor_id();
+    let mentee = world.mentorship.mentee_id();
+    world
+        .mentorship
+        .assign_as_actor(&pool, Some(mentor), Some(mentee))
+        .await;
+}
+
+/// O vínculo foi criado pela gestão, vigente, e está gravado entre os dois.
+#[then(regex = r#"^a associação entre os dois participantes é registrada$"#)]
+async fn then_a_associacao_entre_os_dois_participantes_e_registrada(world: &mut AppWorld) {
+    let created = match attempts(world) {
+        [Ok(pairing)] => pairing.clone(),
+        other => panic!("esperava um único pareamento aceito, mas obteve {other:?}"),
+    };
+
+    assert!(created.is_active());
+    assert_eq!(created.program_id(), world.mentorship.program_id());
+    assert_eq!(created.mentor_id(), world.mentorship.mentor_id());
+    assert_eq!(created.mentee_id(), world.mentorship.mentee_id());
+    assert_eq!(created.confirmed_by_id(), world.mentorship.owner());
+    assert!(created.suggestion_id().is_none());
+    assert!(created.ends_at().is_none());
+
+    let stored = world
+        .mentorship
+        .list_pairings_as_owner(world.database_pool())
+        .await;
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].pairing.id(), created.id());
+    assert_eq!(stored[0].pairing.starts_at(), created.starts_at());
+}
+
+/// A consulta do programa traz o par com o nome e o curso de cada lado.
+#[then(regex = r#"^o pareamento fica disponível na organização do programa$"#)]
+async fn then_o_pareamento_fica_disponivel_na_organizacao_do_programa(world: &mut AppWorld) {
+    let listing = world
+        .mentorship
+        .list_pairings_as_owner(world.database_pool())
+        .await;
+
+    assert_eq!(listing.len(), 1);
+    let row = &listing[0];
+    assert_eq!(row.pairing.mentor_id(), world.mentorship.mentor_id());
+    assert_eq!(row.pairing.mentee_id(), world.mentorship.mentee_id());
+    assert!(row.pairing.is_active());
+    assert_eq!(row.mentor_course_name, REPRESENTED_COURSES[0]);
+    assert_eq!(row.mentee_course_name, "Medicina");
+}
+
+/// Participante fora do programa não é pareado.
+#[then(regex = r#"^a seleção é recusada$"#)]
+async fn then_a_selecao_e_recusada(world: &mut AppWorld) {
+    assert_all_refused(
+        world,
+        |error| matches!(error, ProgramError::ParticipantNotFound),
+        "recusa porque o participante não está inscrito no programa",
+    );
+}
+
+/// Recusas não gravam vínculo algum.
+#[then(regex = r#"^nenhum pareamento é registrado$"#)]
+async fn then_nenhum_pareamento_e_registrado(world: &mut AppWorld) {
+    assert!(attempts(world).iter().all(Result::is_err));
+    assert_no_pairing_stored(world).await;
+}
+
+/// Nenhum vínculo envolve a pessoa sem inscrição.
+#[then(regex = r#"^nenhum pareamento é registrado com essa pessoa$"#)]
+async fn then_nenhum_pareamento_e_registrado_com_essa_pessoa(world: &mut AppWorld) {
+    assert!(attempts(world).iter().all(Result::is_err));
+    assert_eq!(
+        world
+            .mentorship
+            .pairing_count_of_user(world.database_pool(), world.mentorship.candidate())
+            .await,
+        0
+    );
+    assert_no_pairing_stored(world).await;
+}
+
+/// A seleção incompleta é recusada e nada é gravado.
+#[then(regex = r#"^o pareamento não é registrado$"#)]
+async fn then_o_pareamento_nao_e_registrado(world: &mut AppWorld) {
+    assert!(attempts(world).iter().all(Result::is_err));
+    assert_no_pairing_stored(world).await;
+}
+
+/// A recusa orienta a gestão a selecionar padrinho e afilhado.
+#[then(regex = r#"^o gestor é informado de que precisa selecionar os dois participantes$"#)]
+async fn then_o_gestor_e_informado_de_que_precisa_selecionar_os_dois_participantes(
+    world: &mut AppWorld,
+) {
+    assert_all_refused(
+        world,
+        |error| {
+            matches!(
+                error,
+                ProgramError::PairingRefused(PairingRefusal::IncompleteSelection)
+            ) && error.to_string() == "Selecione um padrinho e um afilhado para formar o par."
+        },
+        "recusa informando que os dois participantes devem ser selecionados",
+    );
+}
+
+/// Os vínculos do programa são os mesmos de antes da tentativa recusada.
+#[then(regex = r#"^os pareamentos do programa permanecem inalterados$"#)]
+async fn then_os_pareamentos_do_programa_permanecem_inalterados(world: &mut AppWorld) {
+    assert!(attempts(world).iter().all(Result::is_err));
+    let before = world
+        .mentorship
+        .pairings_before
+        .expect("deveria haver uma contagem anterior à tentativa");
+
+    assert_eq!(
+        world.mentorship.pairing_count(world.database_pool()).await,
+        before
+    );
 }

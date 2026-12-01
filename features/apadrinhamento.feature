@@ -7,13 +7,13 @@ Funcionalidade: Programa de apadrinhamento estudantil
   Quero configurar o programa e definir manualmente padrinhos e afilhados
   Para organizar o programa de apadrinhamento
 
-  # A regra de configuração (§ 9.4 e § 9.6) é automatizada no backend contra o
-  # PostgreSQL real; a interface mobile é coberta por testes de widget e de
-  # serviço até existir um backend de integração para o app. Por isso as regras
-  # de configuração carregam só @pending_mobile, enquanto as de pareamento
-  # manual ainda carregam @pending_backend e @pending_mobile.
+  # As regras de configuração (§ 9.4 e § 9.6), de inscrição (§ 9.1) e de
+  # pareamento manual (§ 9.2) são automatizadas no backend contra o PostgreSQL
+  # real; a interface mobile é coberta por testes de widget e de serviço até
+  # existir um backend de integração para o app. Por isso todas as regras
+  # carregam @isolated_database, porque gravam no banco, e @pending_mobile.
 
-  @pending_backend @pending_mobile
+  @isolated_database @pending_mobile
   Regra: O pareamento manual utiliza participantes válidos do programa
 
     Cenário: Gestor associa um afilhado a um padrinho
@@ -40,7 +40,7 @@ Funcionalidade: Programa de apadrinhamento estudantil
       Então o pareamento não é registrado
       E o gestor é informado de que precisa selecionar os dois participantes
 
-  @pending_backend @pending_mobile
+  @isolated_database @pending_mobile
   Regra: O pareamento manual exige a permissão correspondente no CA do programa
 
     Cenário: Integrante sem a permissão não registra pareamentos

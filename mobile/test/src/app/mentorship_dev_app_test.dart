@@ -6,6 +6,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Gateway que não atende chamadas: a tela de teste só precisa ser montada.
 class _UnusedGateway implements ProgramConfigurationGateway {
+  // A primeira aba lê o programa ao abrir; a falha evita um carregamento
+  // eterno quando o teste informa um programa.
+  @override
+  Future<MentorshipProgram> read(String programId) async =>
+      throw const ProgramConfigurationFailure(
+        ProgramConfigurationFailureReason.unavailable,
+      );
+
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');
@@ -22,18 +30,46 @@ class _EmptyParticipationGateway implements ParticipationGateway {
   }
 
   @override
+  Future<List<ParticipantSummary>> listParticipants(
+    String programId, {
+    ParticipantRole? role,
+    ParticipantStatus? status,
+  }) async => const [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
+/// Gateway de pareamento que responde sem vínculos.
+class _EmptyPairingGateway implements PairingGateway {
+  final listed = <String>[];
+
+  @override
+  Future<List<PairingSummary>> list(
+    String programId, {
+    PairingStatus? status,
+  }) async {
+    listed.add(programId);
+    return const [];
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');
 }
 
 void main() {
+  final pairingGateway = _EmptyPairingGateway();
   final participationGateway = _EmptyParticipationGateway();
 
-  Widget app(DevSignIn signIn) => MentorshipDevApp(
+  Widget app(DevSignIn signIn, {String? programId}) => MentorshipDevApp(
     signIn: signIn,
     service: ProgramConfigurationService(_UnusedGateway()),
     participation: ParticipationService(participationGateway),
+    pairing: PairingService(pairingGateway),
     caId: '00000000-0000-0000-0000-000000000001',
+    programId: programId,
   );
 
   testWidgets('credencial recusada mantém o formulário e mostra o motivo', (
@@ -108,6 +144,7 @@ void main() {
     expect(find.text('Configuração'), findsOneWidget);
     expect(find.text('Participação'), findsOneWidget);
     expect(find.text('Participantes'), findsOneWidget);
+    expect(find.text('Pareamentos'), findsOneWidget);
     expect(find.byType(ParticipationPage), findsNothing);
 
     await tester.tap(find.text('Participação'));
@@ -124,5 +161,41 @@ void main() {
 
     expect(find.byType(ParticipantsManagementPage), findsNothing);
     expect(find.textContaining('MENTORSHIP_PROGRAM_ID'), findsOneWidget);
+  });
+
+  testWidgets('aba Pareamentos orienta quando falta o programa', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      app(({required email, required password}) async {}),
+    );
+    await tester.enterText(find.byKey(const Key('dev-email')), 'a@b.com');
+    await tester.enterText(find.byKey(const Key('dev-password')), 'certa');
+    await tester.tap(find.byKey(const Key('dev-submit')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Pareamentos'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ManualPairingPage), findsNothing);
+    expect(find.textContaining('MENTORSHIP_PROGRAM_ID'), findsOneWidget);
+  });
+
+  testWidgets('aba Pareamentos abre o pareamento manual do programa', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      app(({required email, required password}) async {}, programId: 'p1'),
+    );
+    await tester.enterText(find.byKey(const Key('dev-email')), 'a@b.com');
+    await tester.enterText(find.byKey(const Key('dev-password')), 'certa');
+    await tester.tap(find.byKey(const Key('dev-submit')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Pareamentos'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ManualPairingPage), findsOneWidget);
+    expect(pairingGateway.listed, ['p1']);
   });
 }

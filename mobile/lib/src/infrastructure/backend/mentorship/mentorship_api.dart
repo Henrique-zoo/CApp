@@ -1,5 +1,6 @@
-/// Cliente de protocolo do apadrinhamento: configuração do programa (§ 9.4) e
-/// inscrição e gerenciamento de participantes (§ 9.1).
+/// Cliente de protocolo do apadrinhamento: configuração do programa (§ 9.4),
+/// inscrição e gerenciamento de participantes (§ 9.1) e pareamento manual
+/// (§ 9.2).
 ///
 /// Implementa os endpoints do módulo `mentorship` do backend. Pertence ao
 /// transporte compartilhado: conhece caminho, corpo, política de status e DTOs,
@@ -20,6 +21,8 @@
 /// | [leaveProgram] | `DELETE /mentorship/programs/{id}/participants/me` | 200 |
 /// | [listParticipants] | `GET /mentorship/programs/{id}/participants` | 200 |
 /// | [removeParticipant] | `DELETE /mentorship/programs/{id}/participants/{participantId}` | 200 |
+/// | [assignPairing] | `POST /mentorship/programs/{id}/pairings` | 201 |
+/// | [listPairings] | `GET /mentorship/programs/{id}/pairings` | 200 |
 ///
 /// Todas as operações marcam Firebase Auth e App Check para os interceptors do
 /// transporte e aceitam somente o status de sucesso listado. Corpos de respostas
@@ -32,9 +35,12 @@ library;
 import 'package:dio/dio.dart';
 import 'package:uuid/uuid.dart';
 
+import 'dto/assign_pairing_request.dart';
 import 'dto/configured_program_response.dart';
 import 'dto/enrollment_request.dart';
 import 'dto/open_program_list_response.dart';
+import 'dto/pairing_list_response.dart';
+import 'dto/pairing_response.dart';
 import 'dto/participant_list_response.dart';
 import 'dto/participant_response.dart';
 import 'dto/program_configuration_request.dart';
@@ -203,6 +209,39 @@ final class MentorshipApi {
     await _send(
       'DELETE',
       '/mentorship/programs/${_id(programId)}/participants/${_id(participantId)}',
+      cancelToken: cancelToken,
+    ),
+  );
+
+  /// A gestão confirma o par de [request] em [programId] (HTTP 201).
+  ///
+  /// Os identificadores do corpo são das inscrições, não das contas.
+  Future<PairingResponse> assignPairing(
+    UuidValue programId,
+    AssignPairingRequest request, {
+    CancelToken? cancelToken,
+  }) async => PairingResponse.fromJson(
+    await _send(
+      'POST',
+      '/mentorship/programs/${_id(programId)}/pairings',
+      expectedStatus: 201,
+      data: request.toJson(),
+      cancelToken: cancelToken,
+    ),
+  );
+
+  /// Lista os vínculos de [programId] (somente gestor).
+  ///
+  /// [status] é o rótulo do contrato (`active` ou `ended`); omitido, não filtra.
+  Future<PairingListResponse> listPairings(
+    UuidValue programId, {
+    String? status,
+    CancelToken? cancelToken,
+  }) async => PairingListResponse.fromJson(
+    await _send(
+      'GET',
+      '/mentorship/programs/${_id(programId)}/pairings',
+      queryParameters: {'status': ?status},
       cancelToken: cancelToken,
     ),
   );

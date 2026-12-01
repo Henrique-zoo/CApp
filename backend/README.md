@@ -512,11 +512,11 @@ O esquema PostgreSQL está na migration `20261129120000_create_mentorship_tables
 `academic_enrollment` mínima e a FK de `enrollment_id` em
 `20261130120000_create_academic_enrollment.sql`, e o domínio Rust em
 `src/modules/mentorship/domain`. A configuração do programa (§ 9.4 e § 9.6 do
-relatório) e a inscrição e o gerenciamento de participantes (§ 9.1) têm casos de
-uso, repositório PostgreSQL e rotas HTTP. Pareamento, critérios, execuções e
-segredos de matching seguem apenas como domínio e esquema, sem API; os cenários
-de pareamento de `features/apadrinhamento.feature` continuam pendentes do
-backend.
+relatório), a inscrição e o gerenciamento de participantes (§ 9.1) e o pareamento
+manual (§ 9.2) têm casos de uso, repositório PostgreSQL e rotas HTTP. Critérios,
+execuções e segredos de matching seguem apenas como domínio e esquema, sem API.
+As regras de configuração, inscrição e pareamento manual de
+`features/apadrinhamento.feature` rodam contra o PostgreSQL real.
 
 ### Configuração do programa (§ 9.4 e § 9.6)
 
@@ -579,7 +579,8 @@ Recusas, todas no envelope `ApiError`:
 
 Limitações do MVP: o papel não pode ser corrigido depois da inscrição (o banco o
 torna imutável); sair ou ser removido só desativa o participante e não encerra
-vínculos vigentes, o que pertence ao pareamento manual (§ 9.2);
+vínculos vigentes, que continuam vigentes até existir o encerramento de vínculos
+(fora do escopo do pareamento manual, § 9.2);
 `include_other_courses_in_quiz` fica `false`, pois pertence ao quiz (§ 9.7).
 
 Organização do módulo:
@@ -594,11 +595,12 @@ Organização do módulo:
   `matching_run.configuration_snapshot` para que mudanças futuras não reescrevam
   execuções passadas.
 - `application`: comandos, consultas, erros tipados, os serviços
-  `ProgramConfigurationService` e `ParticipantEnrollmentService` e as portas
-  `MentorshipProgramRepository`, `MentorshipParticipantRepository`,
+  `ProgramConfigurationService`, `ParticipantEnrollmentService` e
+  `ManualPairingService` e as portas `MentorshipProgramRepository`,
+  `MentorshipParticipantRepository`, `MentorshipMatchRepository`,
   `OpenProgramCatalog`, `MentorshipAuthorization` e `ParticipantCourseLookup`.
-- `infrastructure`: repositórios `sqlx` sobre `mentorship_program` e
-  `mentorship_participant`. Alterações em programa existente leem com
+- `infrastructure`: repositórios `sqlx` sobre `mentorship_program`,
+  `mentorship_participant` e `mentorship_match`. Alterações em programa existente leem com
   `SELECT ... FOR UPDATE`, de modo que configuração, abertura, encerramento e
   confirmação de vínculos não corram entre si. A inscrição lê o programa com
   `SELECT ... FOR SHARE`: serializa contra a reconfiguração (que usa
@@ -639,28 +641,70 @@ já existe. Programa encerrado não pode ser reconfigurado.
   em `mentorship_participant.enrollment_id`. Trocar `course_name` por
   `course_id` é uma migration futura mais uma nova implementação de
   `ParticipantCourseLookup`; `ParticipationPolicy` não muda.
-- **Autorização da gestão de participantes.** Listar e retirar participantes
-  usa a mesma regra provisória: criador do programa ou do CA.
+- **Autorização da gestão de participantes e do pareamento.** Listar e retirar
+  participantes e pareá-los usa a mesma regra provisória: criador do programa
+  ou do CA.
 
 Testes e rastreabilidade:
 
 - unidade (`cargo test --lib`): `ParticipationPolicy`, reconfiguração, estratégia
   não suportada, limites de `mentors_per_mentee` e o
   `ParticipantEnrollmentService` (papel, curso, verificação, estado do programa,
-  duplicidade, saída e permissão);
+  duplicidade, saída e permissão), o `ManualPairingService` (cada motivo de
+  recusa, permissão e caminho feliz), o mapeamento de erros e os DTOs;
 - integração: `tests/integration/repositories/mentorship_program.rs`
   (repositório do programa, inclusive concorrência com `FOR UPDATE`),
   `mentorship_participant.rs` (FK de `enrollment_id`, unicidade, upsert de
-  matrícula e concorrência de inscrições) e `tests/integration/http/mentorship.rs`
-  (ciclo de inscrição e envelopes de erro);
+  matrícula e concorrência de inscrições), `mentorship_pairing.rs` (inserção,
+  par repetido, capacidade com confirmações concorrentes, participante inativo e
+  listagem) e `tests/integration/http/mentorship.rs` (ciclo de inscrição,
+  pareamento e envelopes de erro);
 - BDD: regras de configuração e de inscrição em `features/apadrinhamento.feature`
   (estratégia, padrinhos por calouro, alcance entre cursos, permissão, papel,
-  elegibilidade, saída e gestão de participantes), com steps em
-  `tests/cucumber/step_definitions/apadrinhamento.rs`.
+  elegibilidade, saída, gestão de participantes e pareamento manual), com steps
+  em `tests/cucumber/step_definitions/apadrinhamento.rs`.
 
 Demonstração local: `seeds/mentorship_demo.sql` cria um CA da sua conta (e,
 com a variável opcional `program_name`, um programa já aberto) e imprime
 `MENTORSHIP_CA_ID` e `MENTORSHIP_PROGRAM_ID` para os `--dart-define` do app.
+
+### Pareamento manual (§ 9.2)
+
+A gestão escolhe um veterano e um calouro inscritos no programa e confirma o
+vínculo, gravado em `mentorship_match` com `confirmed_by_id` igual ao gestor,
+`suggestion_id` nulo e `starts_at` no instante da confirmação. As rotas ficam no
+mesmo grupo protegido e exigem a permissão de gestão.
+
+| Método e caminho | Comportamento |
+| --- | --- |
+| `POST /mentorship/programs/{id}/pairings` | Corpo `{ "mentorId", "menteeId" }` (ids de participantes; campos extras recusados); 201 com o vínculo e `Location` apontando para a listagem de pareamentos do programa. |
+| `GET /mentorship/programs/{id}/pairings?status=active\|ended` | Lista os vínculos (`{ "pairings": [...] }`, com nome e curso de padrinho e afilhado), ordenados por início. Sem `status`, traz todos. |
+
+Ordem das conferências: programa inexistente (404 `mentorship_not_found`),
+permissão (403 `mentorship_forbidden`), seleção completa, participantes do
+programa e regras do vínculo. Recusas, todas no envelope `ApiError`:
+
+- 400 `pairing_selection_incomplete` (falta padrinho ou afilhado),
+  `invalid_pairing_request` (corpo malformado, id inválido ou campo extra) e
+  `invalid_pairing_filter` (filtro ou valor desconhecido na consulta);
+- 404 `participant_not_found`: o padrinho ou o afilhado não está inscrito no
+  programa, o que cobre quem nunca se inscreveu;
+- 409 `pairing_conflict`, com `details.reason` `program_not_accepting_pairings`
+  (rascunho, encerrado ou fora da vigência), `already_paired` (par com vínculo
+  vigente), `mentor_capacity_reached` (afilhado já tem `mentorsPerMentee`
+  padrinhos vigentes) ou `inactive_participant` (um deles já saiu);
+- 422 `invalid_pairing`, com `details.reason` `same_participant` ou
+  `role_mismatch` (padrinho precisa ser veterano e afilhado, calouro).
+
+O serviço lê o programa com `SELECT ... FOR SHARE`, serializando contra
+reconfiguração e encerramento sem serializar pareamentos entre si. As conferências
+existem para explicar a recusa; a autoridade final é `MentorshipMatch::assign`
+e, em corrida, o banco: `uk_mentorship_match_active_pair` vira `already_paired` e
+o gatilho `validate_mentorship_match` vira `mentor_capacity_reached` ou
+`inactive_participant`. Nenhuma violação do banco chega como erro 500.
+
+Fora do escopo: encerrar vínculos, pareamento automático (critérios, segredos e
+rede neural) e o próprio participante consultar o seu vínculo.
 
 ### Regras impostas pelo banco
 

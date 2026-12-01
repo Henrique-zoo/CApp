@@ -11,6 +11,8 @@
 
 use cucumber::{given, then, when};
 
+use backend::modules::mentorship::application::error::ProgramError;
+
 use super::pending_step;
 use crate::support::AppWorld;
 
@@ -195,10 +197,22 @@ fn then_a_operacao_e_recusada_informando_que_o_cargo_possui_integrante_ativo(
     pending_step("a operação é recusada informando que o cargo possui integrante ativo");
 }
 
-/// Pendente: a operação é recusada por falta de permissão.
+/// A operação é recusada por falta de permissão.
+///
+/// Real para o pareamento manual do apadrinhamento: todas as tentativas do
+/// cenário precisam ter sido recusadas pela autorização do CA do programa. As
+/// demais features que usam este texto seguem pendentes e falham se executadas.
 #[then(regex = r#"^a operação é recusada por falta de permissão$"#)]
-fn then_a_operacao_e_recusada_por_falta_de_permissao(_world: &mut AppWorld) {
-    pending_step("a operação é recusada por falta de permissão");
+fn then_a_operacao_e_recusada_por_falta_de_permissao(world: &mut AppWorld) {
+    if world.mentorship.pairings.is_empty() {
+        pending_step("a operação é recusada por falta de permissão");
+    }
+    for attempt in &world.mentorship.pairings {
+        assert!(
+            matches!(attempt, Err(ProgramError::Forbidden)),
+            "esperava recusa por falta de permissão, mas obteve {attempt:?}"
+        );
+    }
 }
 
 /// Pendente: não vejo {string}.

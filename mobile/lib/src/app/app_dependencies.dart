@@ -62,6 +62,7 @@ import '../modules/identity/infrastructure/firebase/firebase_account_auth.dart';
 import '../modules/identity/infrastructure/preferences/account_registry.dart';
 import '../modules/identity/infrastructure/preferences/preferences_account_profile_store.dart';
 import '../modules/identity/infrastructure/preferences/preferences_session_store.dart';
+import '../modules/mentorship/infrastructure/backend/backend_pairing_gateway.dart';
 import '../modules/mentorship/infrastructure/backend/backend_participation_gateway.dart';
 import '../modules/mentorship/infrastructure/backend/backend_program_configuration_gateway.dart';
 import '../modules/mentorship/mentorship.dart';
@@ -124,6 +125,15 @@ final class AppDependencies {
   /// pelo servidor; o serviço apenas repassa e classifica as recusas.
   late final participation = ParticipationService(
     BackendParticipationGateway(_backendApi.mentorship),
+  );
+
+  /// Pareamento manual de padrinhos e afilhados (§ 9.2).
+  ///
+  /// Permissão de gestão, papéis, situação dos participantes e capacidade são
+  /// decididos pelo servidor; o serviço só recusa localmente a seleção
+  /// incompleta e classifica as recusas.
+  late final pairing = PairingService(
+    BackendPairingGateway(_backendApi.mentorship),
   );
 
   /// Entrada de desenvolvimento do apadrinhamento (`MENTORSHIP_DEV_SESSION`).
