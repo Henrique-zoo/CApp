@@ -41,4 +41,47 @@ pub enum NewsDomainError {
     /// Representação textual de status não reconhecida pelo sistema.
     #[error("O valor '{0}' não corresponde a um status de notícia válido.")]
     UnknownStatus(String),
+
+    /// Revisões começam em 1.
+    #[error("Revisão de notícia inválida: {0} (mínimo 1).")]
+    InvalidRevision(i32),
+
+    /// A decisão de homologação avaliou outra revisão da notícia.
+    #[error(
+        "A revisão avaliada ({reviewed_revision}) não corresponde à revisão atual da notícia ({current_revision})."
+    )]
+    RevisionMismatch {
+        /// Revisão atual da notícia.
+        current_revision: i32,
+        /// Revisão avaliada pelo homologador.
+        reviewed_revision: i32,
+    },
+
+    /// A decisão de homologação pertence a outra notícia.
+    #[error("A decisão de homologação pertence a outra notícia.")]
+    ReviewForAnotherArticle,
+
+    /// O motivo de uma decisão, quando informado, não pode ser vazio.
+    #[error("O motivo da decisão não pode ser vazio.")]
+    EmptyReviewReason,
+
+    /// Uma notícia não pode ser compartilhada com o próprio CA autor.
+    #[error("A notícia não pode ser compartilhada com o próprio Centro Acadêmico autor.")]
+    ShareWithOwnAcademicCenter,
+
+    /// Somente notícias publicadas podem ser compartilhadas.
+    #[error("Somente notícias publicadas podem ser compartilhadas com outros Centros Acadêmicos.")]
+    CannotShareUnpublishedArticle,
+
+    /// O compartilhamento já recebeu decisão do CA destinatário.
+    #[error("O compartilhamento já foi aceito ou rejeitado.")]
+    ShareAlreadyDecided,
+
+    /// A decisão não pode ser anterior ao pedido de compartilhamento.
+    #[error("A decisão do compartilhamento não pode ser anterior à solicitação.")]
+    InconsistentShareDecisionDate,
+
+    /// O valor não corresponde a um status de compartilhamento válido.
+    #[error("O valor '{0}' não corresponde a um status de compartilhamento válido.")]
+    UnknownShareStatus(String),
 }

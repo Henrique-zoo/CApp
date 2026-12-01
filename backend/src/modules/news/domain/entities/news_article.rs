@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::NewsStatus;
+use super::{NewsReview, NewsStatus, PublicationReviewDecision};
 use crate::modules::news::domain::rules::NewsDomainError;
 
 /// Artigo de notícia publicado ou gerenciado por um Centro Acadêmico.
@@ -202,6 +202,9 @@ impl NewsArticle {
     /// Se a notícia estava em estado [`NewsStatus::Rejected`], ao ser editada retorna
     /// automaticamente para [`NewsStatus::Draft`] para preparação de nova submissão.
     ///
+    /// Se estava [`NewsStatus::Published`], a nova revisão sai da listagem publicada e
+    /// fica [`NewsStatus::PendingReview`] até ser homologada (ver [`Self::apply_review`]).
+    ///
     /// # Erros
     ///
     /// - [`NewsDomainError::ArchivedArticleCannotBeModified`] se o artigo já estiver arquivado.
@@ -230,11 +233,54 @@ impl NewsArticle {
         self.body = trimmed_body.to_string();
         self.revision += 1;
 
-        if self.status == NewsStatus::Rejected {
-            self.status = NewsStatus::Draft;
+        match self.status {
+            NewsStatus::Rejected => self.status = NewsStatus::Draft,
+            // A aprovação anterior valia para a revisão antiga; a nova precisa de homologação.
+            NewsStatus::Published => {
+                self.status = NewsStatus::PendingReview;
+                self.published_at = None;
+            }
+            _ => {}
         }
 
         Ok(())
+    }
+
+    /// Aplica a decisão de um homologador sobre a revisão atual da notícia.
+    ///
+    /// Aprovação publica a notícia em `decided_at`; rejeição a move para
+    /// [`NewsStatus::Rejected`]. A permissão do homologador no CA é verificada
+    /// na camada de aplicação.
+    ///
+    /// # Erros
+    ///
+    /// - [`NewsDomainError::ReviewForAnotherArticle`] se a decisão for de outra notícia.
+    /// - [`NewsDomainError::RevisionMismatch`] se a decisão avaliou outra revisão.
+    /// - [`NewsDomainError::InvalidStatusTransition`] se a notícia não estiver pendente.
+    pub fn apply_review(&mut self, review: &NewsReview) -> Result<(), NewsDomainError> {
+        if review.news_id() != self.id {
+            return Err(NewsDomainError::ReviewForAnotherArticle);
+        }
+        if review.reviewed_revision() != self.revision {
+            return Err(NewsDomainError::RevisionMismatch {
+                current_revision: self.revision,
+                reviewed_revision: review.reviewed_revision(),
+            });
+        }
+        if self.status != NewsStatus::PendingReview {
+            return Err(NewsDomainError::InvalidStatusTransition {
+                current: self.status,
+                target: match review.decision() {
+                    PublicationReviewDecision::Approved => NewsStatus::Published,
+                    PublicationReviewDecision::Rejected => NewsStatus::Rejected,
+                },
+            });
+        }
+
+        match review.decision() {
+            PublicationReviewDecision::Approved => self.publish(review.decided_at()),
+            PublicationReviewDecision::Rejected => self.reject(),
+        }
     }
 }
 
@@ -389,5 +435,98 @@ mod tests {
 
         assert_eq!(artigo.status, NewsStatus::Draft);
         assert_eq!(artigo.revision, 2);
+    }
+
+    #[test]
+    fn deve_exigir_nova_homologacao_ao_editar_noticia_publicada() {
+        let mut artigo = criar_artigo_exemplo();
+        artigo.publish(Utc::now()).unwrap();
+
+        artigo
+            .update_content(
+                "Assembleia geral".to_string(),
+                "Pauta atualizada".to_string(),
+            )
+            .unwrap();
+
+        assert_eq!(artigo.status, NewsStatus::PendingReview);
+        assert_eq!(artigo.published_at, None);
+        assert_eq!(artigo.revision, 2);
+    }
+
+    #[test]
+    fn deve_publicar_ao_aprovar_a_revisao_atual() {
+        let mut artigo = criar_artigo_exemplo();
+        artigo.submit_for_review().unwrap();
+        let decidido_em = Utc::now();
+        let review =
+            NewsReview::approve(artigo.id, Uuid::new_v4(), artigo.revision, decidido_em).unwrap();
+
+        artigo.apply_review(&review).unwrap();
+
+        assert_eq!(artigo.status, NewsStatus::Published);
+        assert_eq!(artigo.published_at, Some(decidido_em));
+    }
+
+    #[test]
+    fn deve_rejeitar_pela_decisao_do_homologador() {
+        let mut artigo = criar_artigo_exemplo();
+        artigo.submit_for_review().unwrap();
+        let review =
+            NewsReview::reject(artigo.id, Uuid::new_v4(), artigo.revision, None, Utc::now())
+                .unwrap();
+
+        artigo.apply_review(&review).unwrap();
+
+        assert_eq!(artigo.status, NewsStatus::Rejected);
+    }
+
+    #[test]
+    fn deve_recusar_aprovacao_de_revisao_desatualizada() {
+        let mut artigo = criar_artigo_exemplo();
+        artigo.publish(Utc::now()).unwrap();
+        let aprovacao_antiga =
+            NewsReview::approve(artigo.id, Uuid::new_v4(), artigo.revision, Utc::now()).unwrap();
+        artigo
+            .update_content("Novo título".to_string(), "Novo corpo".to_string())
+            .unwrap();
+
+        let erro = artigo.apply_review(&aprovacao_antiga).unwrap_err();
+
+        assert_eq!(
+            erro,
+            NewsDomainError::RevisionMismatch {
+                current_revision: 2,
+                reviewed_revision: 1,
+            }
+        );
+        assert_eq!(artigo.status, NewsStatus::PendingReview);
+    }
+
+    #[test]
+    fn deve_recusar_decisao_de_outra_noticia() {
+        let mut artigo = criar_artigo_exemplo();
+        artigo.submit_for_review().unwrap();
+        let review =
+            NewsReview::approve(Uuid::new_v4(), Uuid::new_v4(), artigo.revision, Utc::now())
+                .unwrap();
+
+        let erro = artigo.apply_review(&review).unwrap_err();
+
+        assert_eq!(erro, NewsDomainError::ReviewForAnotherArticle);
+    }
+
+    #[test]
+    fn deve_recusar_decisao_quando_noticia_nao_esta_pendente() {
+        let mut artigo = criar_artigo_exemplo();
+        let review =
+            NewsReview::approve(artigo.id, Uuid::new_v4(), artigo.revision, Utc::now()).unwrap();
+
+        let erro = artigo.apply_review(&review).unwrap_err();
+
+        assert!(matches!(
+            erro,
+            NewsDomainError::InvalidStatusTransition { .. }
+        ));
     }
 }
