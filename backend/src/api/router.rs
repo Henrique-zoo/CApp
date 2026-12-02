@@ -40,6 +40,12 @@ use crate::{
 /// | `PUT /mentorship/programs/{id}/configuration` | Substitui a configuração do programa. |
 /// | `POST /mentorship/programs/{id}/open` | Abre um programa em rascunho. |
 /// | `POST /mentorship/programs/{id}/close` | Encerra um programa aberto. |
+/// | `GET /ca/{ca_id}/mentorship/programs/open` | Lista os programas do CA abertos à inscrição (§ 9.1). |
+/// | `POST /mentorship/programs/{id}/participants` | Inscreve a conta no programa com o papel declarado. |
+/// | `GET /mentorship/programs/{id}/participants/me` | Consulta a inscrição da própria conta. |
+/// | `DELETE /mentorship/programs/{id}/participants/me` | A conta sai do programa. |
+/// | `GET /mentorship/programs/{id}/participants` | Lista os participantes do programa (gestor). |
+/// | `DELETE /mentorship/programs/{id}/participants/{participant_id}` | Gestor retira um participante. |
 /// | `GET /ready` | Executa `SELECT 1 AS ok` no pool; retorna HTTP 200 no sucesso e HTTP 503 em erro ou timeout. |
 /// | `GET /materials/contexts` | Lista os CAs disponíveis para a conta estudantil. |
 /// | `GET/POST /academic-centers/{ca_id}/materials` | Lista publicados ou publica no CA da rota. |

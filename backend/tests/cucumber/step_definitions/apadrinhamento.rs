@@ -1,17 +1,23 @@
-//! O programa de apadrinhamento é configurado pelo gestor e o pareamento manual
-//! relaciona participantes válidos sob autorização do CA do programa.
+//! O programa de apadrinhamento é configurado pelo gestor, os estudantes se
+//! inscrevem nele e o pareamento manual relaciona participantes válidos sob
+//! autorização do CA do programa.
 //!
-//! Os steps da regra de configuração (§ 9.4 e § 9.6) são reais: preparam CA,
-//! gestor e programa no PostgreSQL do cenário e exercitam o serviço de
-//! configuração com a autorização provisória, sem simular resultados. Os steps
-//! do pareamento manual seguem pendentes e chamam `pending_step`, falhando
-//! explicitamente se executados. Os passos reutilizados por esses dois grupos
-//! (programa configurado e permissões) têm implementação real única.
+//! Os steps das regras de configuração (§ 9.4 e § 9.6) e de inscrição (§ 9.1) são
+//! reais: preparam CA, gestor, programa e estudantes verificados no PostgreSQL do
+//! cenário e exercitam os serviços de configuração e de inscrição com a
+//! autorização provisória, sem simular resultados. Os steps do pareamento manual
+//! seguem pendentes e chamam `pending_step`, falhando explicitamente se
+//! executados. Os passos reutilizados pelos três grupos (programa configurado e
+//! permissões) têm implementação real única.
 
 use cucumber::{given, then, when};
 
 use backend::modules::mentorship::{
-    application::error::ProgramError, domain::MatchingStrategy, domain::rules::ParticipationPolicy,
+    application::error::{NotEligibleReason, ProgramError},
+    domain::{
+        MatchingStrategy, MentorshipParticipantRole, MentorshipParticipantStatus,
+        rules::ParticipationPolicy,
+    },
 };
 
 use super::pending_step;
@@ -43,6 +49,12 @@ fn assert_manage_permission(permission: &str) {
         permission, MANAGE_PERMISSION,
         "só a permissão de gerenciar o apadrinhamento é modelada"
     );
+}
+
+/// Interpreta o papel escrito no cenário.
+fn role(label: &str) -> MentorshipParticipantRole {
+    MentorshipParticipantRole::parse(Some(label))
+        .unwrap_or_else(|| panic!("papel desconhecido no cenário: {label}"))
 }
 
 /// Passo final comum: o resultado precisa ser uma recusa do tipo pedido.
@@ -446,4 +458,514 @@ async fn then_um_veterano_de_curso_representado_pode_se_inscrever_como_padrinho(
         ParticipationPolicy::for_program(&stored)
             .can_enroll_mentor(&REPRESENTED_COURSES, "ciência da computação")
     );
+}
+
+// --- Inscrição e gerenciamento de participantes (§ 9.1) ---------------------------
+
+/// Resultado de uma operação de inscrição que precisa ter sido recusada com `expected`.
+#[track_caller]
+fn assert_refused<T: std::fmt::Debug>(
+    result: Option<&Result<T, ProgramError>>,
+    expected: impl FnOnce(&ProgramError) -> bool,
+    what: &str,
+) {
+    match result {
+        Some(Err(error)) if expected(error) => {}
+        other => panic!("esperava {what}, mas obteve {other:?}"),
+    }
+}
+
+/// Abre o programa configurado para receber inscrições.
+#[given(regex = r#"^que o programa está aberto para inscrições$"#)]
+async fn given_que_o_programa_esta_aberto_para_inscricoes(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    world.mentorship.open_program(&pool).await;
+}
+
+/// Rascunho é o estado inicial; encerrado passa por aberto.
+#[given(regex = r#"^que o programa está (em rascunho|encerrado)$"#)]
+async fn given_que_o_programa_esta_em_situacao(world: &mut AppWorld, situation: String) {
+    let pool = world.database_pool().clone();
+    world.mentorship.program_id();
+    if situation == "encerrado" {
+        world.mentorship.close_program(&pool).await;
+    }
+}
+
+/// O CA do programa representa o curso informado.
+#[given(regex = r#"^que o CA representa o curso "([^"]*)"$"#)]
+async fn given_que_o_ca_representa_o_curso_valor(world: &mut AppWorld, course: String) {
+    let pool = world.database_pool().clone();
+    world.mentorship.represent_course(&pool, &course).await;
+}
+
+/// O gestor restringe o programa aos cursos do CA antes de abri-lo.
+#[given(regex = r#"^que o programa aceita apenas veteranos dos cursos representados pelo CA$"#)]
+async fn given_que_o_programa_aceita_apenas_veteranos_dos_cursos_representados(
+    world: &mut AppWorld,
+) {
+    let pool = world.database_pool().clone();
+    world.mentorship.set_allow_other_courses(&pool, false).await;
+}
+
+/// O gestor amplia o programa a veteranos de outros cursos antes de abri-lo.
+#[given(regex = r#"^que o programa aceita veteranos de outros cursos$"#)]
+async fn given_que_o_programa_aceita_veteranos_de_outros_cursos(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    world.mentorship.set_allow_other_courses(&pool, true).await;
+}
+
+/// Estudante com verificação institucional válida no curso, na instituição do CA.
+#[given(regex = r#"^existe uma pessoa com verificação estudantil válida no curso "([^"]*)"$"#)]
+async fn given_existe_uma_pessoa_com_verificacao_estudantil_valida_no_curso(
+    world: &mut AppWorld,
+    course: String,
+) {
+    let pool = world.database_pool().clone();
+    let person = world.mentorship.insert_student(&pool, &course).await;
+    world.mentorship.candidate = Some(person);
+}
+
+/// Conta provisionada que nunca passou pela verificação institucional.
+#[given(regex = r#"^existe uma pessoa sem verificação estudantil válida$"#)]
+async fn given_existe_uma_pessoa_sem_verificacao_estudantil_valida(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    world.mentorship.program_id();
+    let person = insert_user(&pool).await;
+    world.mentorship.candidate = Some(person);
+}
+
+/// A pessoa já tem inscrição ativa, feita pelo serviço de inscrição.
+#[given(regex = r#"^essa pessoa está inscrita como "([^"]*)"$"#)]
+async fn given_essa_pessoa_esta_inscrita_como_papel(world: &mut AppWorld, label: String) {
+    let pool = world.database_pool().clone();
+    world.mentorship.enroll_candidate(&pool, role(&label)).await;
+    let enrolled = world
+        .mentorship
+        .enrollment
+        .as_ref()
+        .expect("a inscrição deveria ter sido tentada");
+    assert!(
+        enrolled.is_ok(),
+        "a inscrição preparada deveria ser aceita: {enrolled:?}"
+    );
+}
+
+/// Um calouro de Medicina e um veterano de Ciência da Computação, curso do CA.
+#[given(regex = r#"^existem um calouro e um veterano inscritos no programa$"#)]
+async fn given_existem_um_calouro_e_um_veterano_inscritos_no_programa(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    world
+        .mentorship
+        .represent_course(&pool, REPRESENTED_COURSES[0])
+        .await;
+    let mentee = world.mentorship.insert_student(&pool, "Medicina").await;
+    let mentor = world
+        .mentorship
+        .insert_student(&pool, REPRESENTED_COURSES[0])
+        .await;
+
+    world.mentorship.mentee = Some(
+        world
+            .mentorship
+            .enroll(&pool, mentee, MentorshipParticipantRole::Calouro)
+            .await
+            .expect("a inscrição do calouro deveria ser aceita"),
+    );
+    world.mentorship.mentor = Some(
+        world
+            .mentorship
+            .enroll(&pool, mentor, MentorshipParticipantRole::Veterano)
+            .await
+            .expect("a inscrição do veterano deveria ser aceita"),
+    );
+}
+
+/// A pessoa declara o papel e tenta se inscrever.
+#[when(regex = r#"^essa pessoa se inscreve como "([^"]*)"$"#)]
+async fn when_essa_pessoa_se_inscreve_como_papel(world: &mut AppWorld, label: String) {
+    let pool = world.database_pool().clone();
+    world.mentorship.enroll_candidate(&pool, role(&label)).await;
+}
+
+/// A pessoa sai do programa em que está inscrita.
+#[when(regex = r#"^essa pessoa sai do programa$"#)]
+async fn when_essa_pessoa_sai_do_programa(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    world.mentorship.leave_candidate(&pool).await;
+}
+
+/// A pessoa consulta os programas abertos do CA.
+#[when(regex = r#"^essa pessoa consulta os programas abertos do CA$"#)]
+async fn when_essa_pessoa_consulta_os_programas_abertos_do_ca(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    world
+        .mentorship
+        .list_open_programs_of_candidate(&pool)
+        .await;
+}
+
+/// O gestor lista todos os participantes.
+#[when(regex = r#"^ele lista os participantes do programa$"#)]
+async fn when_ele_lista_os_participantes_do_programa(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    world.mentorship.list_as_actor(&pool, None).await;
+}
+
+/// O gestor lista os participantes de um papel.
+#[when(regex = r#"^ele lista os participantes do programa com o papel "([^"]*)"$"#)]
+async fn when_ele_lista_os_participantes_do_programa_com_o_papel(
+    world: &mut AppWorld,
+    label: String,
+) {
+    let pool = world.database_pool().clone();
+    world
+        .mentorship
+        .list_as_actor(&pool, Some(role(&label)))
+        .await;
+}
+
+/// Quem não pode gerir tenta listar, na identidade do ator do cenário.
+#[when(regex = r#"^tenta listar os participantes do programa$"#)]
+async fn when_tenta_listar_os_participantes_do_programa(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    world.mentorship.list_as_actor(&pool, None).await;
+}
+
+/// O gestor retira o veterano.
+#[when(regex = r#"^ele retira o veterano do programa$"#)]
+async fn when_ele_retira_o_veterano_do_programa(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    let mentor = world
+        .mentorship
+        .mentor
+        .as_ref()
+        .expect("o veterano deveria estar inscrito")
+        .id();
+    world.mentorship.remove_as_actor(&pool, mentor).await;
+}
+
+/// Quem não pode gerir tenta retirar o calouro, na identidade do ator do cenário.
+#[when(regex = r#"^tenta retirar um participante do programa$"#)]
+async fn when_tenta_retirar_um_participante_do_programa(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    let mentee = world
+        .mentorship
+        .mentee
+        .as_ref()
+        .expect("o calouro deveria estar inscrito")
+        .id();
+    world.mentorship.remove_as_actor(&pool, mentee).await;
+}
+
+/// A inscrição foi aceita, ativa, com o papel declarado e gravada no banco.
+#[then(regex = r#"^a inscrição é registrada como ativa com o papel "([^"]*)"$"#)]
+async fn then_a_inscricao_e_registrada_como_ativa_com_o_papel(world: &mut AppWorld, label: String) {
+    let enrolled = match world.mentorship.enrollment.as_ref() {
+        Some(Ok(participant)) => participant.clone(),
+        other => panic!("esperava inscrição aceita, mas obteve {other:?}"),
+    };
+    assert_eq!(enrolled.role(), role(&label));
+    assert_eq!(enrolled.status(), MentorshipParticipantStatus::Active);
+    assert_eq!(enrolled.left_at(), None);
+    assert!(!enrolled.include_other_courses_in_quiz());
+
+    let stored = world
+        .mentorship
+        .stored_participation(world.database_pool(), world.mentorship.candidate())
+        .await
+        .expect("a inscrição deveria estar gravada");
+    assert_eq!(stored.id(), enrolled.id());
+    assert_eq!(stored.role(), role(&label));
+    assert_eq!(stored.status(), MentorshipParticipantStatus::Active);
+}
+
+/// O vínculo acadêmico gravado tem o curso comprovado pela verificação.
+#[then(regex = r#"^o vínculo acadêmico da pessoa é registrado no curso "([^"]*)"$"#)]
+async fn then_o_vinculo_academico_da_pessoa_e_registrado_no_curso(
+    world: &mut AppWorld,
+    course: String,
+) {
+    let stored = world
+        .mentorship
+        .stored_participation(world.database_pool(), world.mentorship.candidate())
+        .await
+        .expect("a inscrição deveria estar gravada");
+
+    assert_eq!(
+        world
+            .mentorship
+            .enrollment_course(world.database_pool(), &stored)
+            .await,
+        course
+    );
+}
+
+/// Veterano fora do alcance do programa.
+#[then(regex = r#"^a inscrição é recusada porque o curso da pessoa não é aceito no programa$"#)]
+async fn then_a_inscricao_e_recusada_porque_o_curso_nao_e_aceito(world: &mut AppWorld) {
+    assert_refused(
+        world.mentorship.enrollment.as_ref(),
+        |error| {
+            matches!(
+                error,
+                ProgramError::NotEligible(NotEligibleReason::CourseNotAllowed)
+            )
+        },
+        "recusa por curso fora do alcance do programa",
+    );
+}
+
+/// Sem verificação estudantil vigente na instituição do CA.
+#[then(regex = r#"^a inscrição é recusada porque a pessoa não tem verificação estudantil válida$"#)]
+async fn then_a_inscricao_e_recusada_porque_nao_ha_verificacao_estudantil(world: &mut AppWorld) {
+    assert_refused(
+        world.mentorship.enrollment.as_ref(),
+        |error| {
+            matches!(
+                error,
+                ProgramError::NotEligible(NotEligibleReason::NotVerifiedStudent)
+            )
+        },
+        "recusa por falta de verificação estudantil",
+    );
+}
+
+/// Rascunho, encerrado ou fora da vigência.
+#[then(regex = r#"^a inscrição é recusada porque o programa não está aceitando inscrições$"#)]
+async fn then_a_inscricao_e_recusada_porque_o_programa_nao_aceita_inscricoes(world: &mut AppWorld) {
+    assert_refused(
+        world.mentorship.enrollment.as_ref(),
+        |error| matches!(error, ProgramError::EnrollmentClosed),
+        "recusa porque o programa não aceita inscrições",
+    );
+}
+
+/// Já existe inscrição da pessoa, de qualquer papel.
+#[then(regex = r#"^a inscrição é recusada porque a pessoa já está inscrita$"#)]
+async fn then_a_inscricao_e_recusada_porque_a_pessoa_ja_esta_inscrita(world: &mut AppWorld) {
+    assert_refused(
+        world.mentorship.enrollment.as_ref(),
+        |error| matches!(error, ProgramError::AlreadyEnrolled),
+        "recusa por inscrição duplicada",
+    );
+}
+
+/// Recusas não gravam inscrição.
+#[then(regex = r#"^nenhuma inscrição da pessoa é registrada$"#)]
+async fn then_nenhuma_inscricao_da_pessoa_e_registrada(world: &mut AppWorld) {
+    let stored = world
+        .mentorship
+        .stored_participation(world.database_pool(), world.mentorship.candidate())
+        .await;
+
+    assert!(stored.is_none(), "não deveria haver inscrição: {stored:?}");
+    assert_eq!(
+        world
+            .mentorship
+            .participant_count(world.database_pool())
+            .await,
+        0
+    );
+}
+
+/// A inscrição duplicada não criou uma segunda linha e manteve o papel original.
+#[then(regex = r#"^continua existindo uma única inscrição da pessoa no programa$"#)]
+async fn then_continua_existindo_uma_unica_inscricao_da_pessoa_no_programa(world: &mut AppWorld) {
+    let stored = world
+        .mentorship
+        .stored_participation(world.database_pool(), world.mentorship.candidate())
+        .await
+        .expect("a inscrição original deveria continuar gravada");
+
+    assert_eq!(stored.role(), MentorshipParticipantRole::Calouro);
+    assert_eq!(stored.status(), MentorshipParticipantStatus::Active);
+    assert_eq!(
+        world
+            .mentorship
+            .participant_count(world.database_pool())
+            .await,
+        1
+    );
+}
+
+/// A saída mantém a linha, agora inativa e com data de saída.
+#[then(regex = r#"^a inscrição da pessoa fica inativa e permanece no histórico$"#)]
+async fn then_a_inscricao_da_pessoa_fica_inativa_e_permanece_no_historico(world: &mut AppWorld) {
+    let left = match world.mentorship.leaving.as_ref() {
+        Some(Ok(participant)) => participant.clone(),
+        other => panic!("esperava saída aceita, mas obteve {other:?}"),
+    };
+    assert_eq!(left.status(), MentorshipParticipantStatus::Inactive);
+    assert!(left.left_at().is_some());
+
+    let stored = world
+        .mentorship
+        .stored_participation(world.database_pool(), world.mentorship.candidate())
+        .await
+        .expect("a inscrição deveria permanecer como histórico");
+    assert_eq!(stored.id(), left.id());
+    assert_eq!(stored.status(), MentorshipParticipantStatus::Inactive);
+    assert_eq!(stored.left_at(), left.left_at());
+}
+
+/// O papel é imutável e a unicidade vale após a saída: não há nova inscrição.
+#[then(regex = r#"^a pessoa não consegue se inscrever novamente neste programa$"#)]
+async fn then_a_pessoa_nao_consegue_se_inscrever_novamente_neste_programa(world: &mut AppWorld) {
+    let pool = world.database_pool().clone();
+    for role in [
+        MentorshipParticipantRole::Calouro,
+        MentorshipParticipantRole::Veterano,
+    ] {
+        world.mentorship.enroll_candidate(&pool, role).await;
+        assert_refused(
+            world.mentorship.enrollment.as_ref(),
+            |error| matches!(error, ProgramError::AlreadyEnrolled),
+            "recusa por inscrição existente após a saída",
+        );
+    }
+}
+
+/// O programa aberto aparece para a pessoa verificada.
+#[then(regex = r#"^o programa aparece entre os programas abertos da pessoa$"#)]
+async fn then_o_programa_aparece_entre_os_programas_abertos_da_pessoa(world: &mut AppWorld) {
+    let programs = match world.mentorship.open_programs.as_ref() {
+        Some(Ok(programs)) => programs,
+        other => panic!("esperava a lista de programas abertos, mas obteve {other:?}"),
+    };
+
+    assert_eq!(programs.len(), 1);
+    assert_eq!(programs[0].id(), world.mentorship.program_id());
+}
+
+/// Sem verificação estudantil a lista de programas não é exposta.
+#[then(regex = r#"^a consulta é recusada porque a pessoa não tem verificação estudantil válida$"#)]
+async fn then_a_consulta_e_recusada_porque_a_pessoa_nao_tem_verificacao_estudantil(
+    world: &mut AppWorld,
+) {
+    assert_refused(
+        world.mentorship.open_programs.as_ref(),
+        |error| {
+            matches!(
+                error,
+                ProgramError::NotEligible(NotEligibleReason::NotVerifiedStudent)
+            )
+        },
+        "recusa da consulta por falta de verificação estudantil",
+    );
+}
+
+/// A listagem do gestor traz os dois participantes com o curso do vínculo.
+#[then(regex = r#"^a lista traz o calouro e o veterano com o curso de cada um$"#)]
+async fn then_a_lista_traz_o_calouro_e_o_veterano_com_o_curso_de_cada_um(world: &mut AppWorld) {
+    let listing = match world.mentorship.listing.as_ref() {
+        Some(Ok(listing)) => listing,
+        other => panic!("esperava a listagem de participantes, mas obteve {other:?}"),
+    };
+    let mentee = world.mentorship.mentee.as_ref().expect("calouro inscrito");
+    let mentor = world.mentorship.mentor.as_ref().expect("veterano inscrito");
+
+    assert_eq!(listing.len(), 2);
+    let course_of = |id| {
+        listing
+            .iter()
+            .find(|row| row.participant.id() == id)
+            .map(|row| (row.participant.role(), row.course_name.as_str()))
+    };
+    assert_eq!(
+        course_of(mentee.id()),
+        Some((MentorshipParticipantRole::Calouro, "Medicina"))
+    );
+    assert_eq!(
+        course_of(mentor.id()),
+        Some((MentorshipParticipantRole::Veterano, REPRESENTED_COURSES[0]))
+    );
+}
+
+/// O filtro por papel não deixa passar o outro papel.
+#[then(regex = r#"^a lista traz somente participantes com o papel "([^"]*)"$"#)]
+async fn then_a_lista_traz_somente_participantes_com_o_papel(world: &mut AppWorld, label: String) {
+    let listing = match world.mentorship.listing.as_ref() {
+        Some(Ok(listing)) => listing,
+        other => panic!("esperava a listagem de participantes, mas obteve {other:?}"),
+    };
+
+    assert_eq!(listing.len(), 1);
+    assert!(
+        listing
+            .iter()
+            .all(|row| row.participant.role() == role(&label))
+    );
+}
+
+/// A retirada mantém a linha como histórico.
+#[then(regex = r#"^a inscrição do veterano fica inativa e permanece no histórico$"#)]
+async fn then_a_inscricao_do_veterano_fica_inativa_e_permanece_no_historico(world: &mut AppWorld) {
+    let removed = match world.mentorship.removal.as_ref() {
+        Some(Ok(participant)) => participant.clone(),
+        other => panic!("esperava retirada aceita, mas obteve {other:?}"),
+    };
+    let mentor = world.mentorship.mentor.as_ref().expect("veterano inscrito");
+    assert_eq!(removed.id(), mentor.id());
+    assert_eq!(removed.status(), MentorshipParticipantStatus::Inactive);
+    assert!(removed.left_at().is_some());
+
+    let stored = world
+        .mentorship
+        .stored_participation(world.database_pool(), mentor.user_id())
+        .await
+        .expect("a inscrição deveria permanecer como histórico");
+    assert_eq!(stored.status(), MentorshipParticipantStatus::Inactive);
+    assert_eq!(stored.left_at(), removed.left_at());
+}
+
+/// A retirada de um participante não afeta os demais.
+#[then(regex = r#"^a inscrição do calouro continua ativa$"#)]
+async fn then_a_inscricao_do_calouro_continua_ativa(world: &mut AppWorld) {
+    let mentee = world.mentorship.mentee.as_ref().expect("calouro inscrito");
+    let stored = world
+        .mentorship
+        .stored_participation(world.database_pool(), mentee.user_id())
+        .await
+        .expect("a inscrição do calouro deveria existir");
+
+    assert_eq!(stored.status(), MentorshipParticipantStatus::Active);
+}
+
+/// A autorização provisória recusou a listagem.
+#[then(regex = r#"^a listagem é recusada por falta de permissão no CA do programa$"#)]
+async fn then_a_listagem_e_recusada_por_falta_de_permissao_no_ca_do_programa(world: &mut AppWorld) {
+    assert_refused(
+        world.mentorship.listing.as_ref(),
+        |error| matches!(error, ProgramError::Forbidden),
+        "recusa da listagem por falta de permissão",
+    );
+}
+
+/// A autorização provisória recusou a retirada.
+#[then(regex = r#"^a retirada é recusada por falta de permissão no CA do programa$"#)]
+async fn then_a_retirada_e_recusada_por_falta_de_permissao_no_ca_do_programa(world: &mut AppWorld) {
+    assert_refused(
+        world.mentorship.removal.as_ref(),
+        |error| matches!(error, ProgramError::Forbidden),
+        "recusa da retirada por falta de permissão",
+    );
+}
+
+/// Recusas não alteram nenhuma inscrição.
+#[then(regex = r#"^as duas inscrições continuam ativas$"#)]
+async fn then_as_duas_inscricoes_continuam_ativas(world: &mut AppWorld) {
+    for participant in [
+        world.mentorship.mentee.as_ref().expect("calouro inscrito"),
+        world.mentorship.mentor.as_ref().expect("veterano inscrito"),
+    ] {
+        let stored = world
+            .mentorship
+            .stored_participation(world.database_pool(), participant.user_id())
+            .await
+            .expect("a inscrição deveria existir");
+
+        assert_eq!(stored.status(), MentorshipParticipantStatus::Active);
+        assert_eq!(stored.left_at(), None);
+    }
 }

@@ -192,7 +192,6 @@ fn normalize_course(course: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::mentorship::domain::entities::participant::EnrollmentDetails;
     use crate::modules::mentorship::domain::entities::program::ProgramConfig;
     use chrono::{DateTime, TimeZone, Utc};
 
@@ -228,11 +227,9 @@ mod tests {
             program,
             Uuid::new_v4(),
             Uuid::new_v4(),
-            EnrollmentDetails {
-                role,
-                include_other_courses_in_quiz: false,
-                joined_at: at(1),
-            },
+            role,
+            false,
+            at(1),
             &[],
         )
         .unwrap()

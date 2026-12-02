@@ -84,7 +84,10 @@ publicação original com a mesma chave preserva a disciplina atual.
 
 A versão 5.4.0 acrescenta a configuração HTTP do programa de apadrinhamento
 (§ 9.4 e § 9.6): criação em rascunho, leitura e substituição da configuração,
-abertura e encerramento. O Flutter usa
+abertura e encerramento. A versão 5.5.0 acrescenta a inscrição e o
+gerenciamento de participantes (§ 9.1): listagem de programas abertos,
+inscrição, consulta e saída da própria conta, listagem e remoção pelo gestor.
+O Flutter usa
 `mobile/lib/src/infrastructure/backend/mentorship/mentorship_api.dart`.
 As rotas são exercitadas em `backend/tests/integration/http/mentorship.rs`.
 

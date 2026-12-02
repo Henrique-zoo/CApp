@@ -25,7 +25,7 @@ use super::super::{
 };
 
 /// Colunas lidas por [`MentorshipProgram`] (`sqlx::FromRow`).
-const PROGRAM_COLUMNS: &str = "id, ca_id, created_by_id, name, status, matching_strategy, \
+pub(super) const PROGRAM_COLUMNS: &str = "id, ca_id, created_by_id, name, status, matching_strategy, \
      mentors_per_mentee, allow_other_courses, starts_at, ends_at";
 
 impl From<sqlx::Error> for ProgramError {

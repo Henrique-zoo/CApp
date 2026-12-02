@@ -1,7 +1,10 @@
-//! Rotas HTTP da configuração do programa de apadrinhamento (§ 9.4).
+//! Rotas HTTP do apadrinhamento: configuração do programa (§ 9.4) e inscrição e
+//! gerenciamento de participantes (§ 9.1).
 //!
 //! [`dto`] define os contratos JSON, [`handlers`] adapta as requisições ao
-//! [`ProgramConfigurationService`](super::application::services::ProgramConfigurationService)
+//! [`ProgramConfigurationService`](super::application::services::ProgramConfigurationService),
+//! [`participant_handlers`] ao
+//! [`ParticipantEnrollmentService`](super::application::services::ParticipantEnrollmentService)
 //! e `error` traduz as recusas para o envelope `ApiError`.
 //!
 //! # Rotas
@@ -13,12 +16,24 @@
 //! | `PUT /mentorship/programs/{id}/configuration` | Substitui a configuração e informa o efeito. |
 //! | `POST /mentorship/programs/{id}/open` | Abre um programa em rascunho. |
 //! | `POST /mentorship/programs/{id}/close` | Encerra um programa aberto. |
+//! | `GET /ca/{ca_id}/mentorship/programs/open` | Programas do CA que aceitam inscrição agora (estudante verificado). |
+//! | `POST /mentorship/programs/{id}/participants` | Inscreve a conta com o papel declarado (201 e `Location`). |
+//! | `GET /mentorship/programs/{id}/participants/me` | Inscrição da própria conta (404 se não inscrita). |
+//! | `DELETE /mentorship/programs/{id}/participants/me` | A conta sai do programa (200 com a inscrição inativa). |
+//! | `GET /mentorship/programs/{id}/participants?role=&status=` | Lista os participantes (gestor). |
+//! | `DELETE /mentorship/programs/{id}/participants/{participant_id}` | Gestor retira um participante (200 com a inscrição inativa). |
 //!
-//! Todas exigem conta autenticada e a permissão "Gerenciar o apadrinhamento",
-//! hoje decidida pela regra provisória (criador do programa ou do CA), que não
-//! é RBAC. Recusas: 401 sem credencial, 403 sem permissão, 404 para programa
-//! ou CA inexistente, 400 para configuração inválida, 409 para transição
-//! incompatível com o estado e 422 para estratégia ainda não habilitada.
+//! Todas exigem conta autenticada. Configuração, abertura, encerramento,
+//! listagem e remoção de participantes exigem a permissão "Gerenciar o
+//! apadrinhamento", hoje decidida pela regra provisória (criador do programa ou
+//! do CA), que não é RBAC; as demais dependem apenas da elegibilidade
+//! estudantil da conta. Recusas: 401 sem credencial, 403 sem permissão
+//! (`mentorship_forbidden`) ou sem elegibilidade (`mentorship_not_eligible`, com
+//! `details.reason` `not_verified_student` ou `course_not_allowed`), 404 para
+//! programa, CA ou participante inexistente, 400 para corpo, papel ou filtro
+//! inválido, 409 para transição incompatível com o estado (`invalid_program_state`,
+//! `enrollment_closed`, `already_enrolled`, `invalid_participant_state`) e 422
+//! para estratégia ainda não habilitada.
 
 use std::time::Duration;
 
@@ -26,7 +41,7 @@ use axum::{
     BoxError, Router,
     error_handling::HandleErrorLayer,
     extract::DefaultBodyLimit,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use tower::{ServiceBuilder, timeout::TimeoutLayer};
 
@@ -35,13 +50,15 @@ use crate::api::{error::ApiError, state::AppState};
 pub mod dto;
 mod error;
 pub mod handlers;
+mod participant_handlers;
 
-/// Limite do corpo de configuração; o contrato tem poucos campos curtos.
+/// Limite do corpo de configuração e de inscrição; os contratos têm poucos campos curtos.
 const MAX_CONFIGURATION_BYTES: usize = 16 * 1024;
 
 const JSON_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Agrupa as rotas autenticadas de configuração, abertura e encerramento.
+/// Agrupa as rotas autenticadas de configuração, abertura, encerramento e
+/// participantes do programa.
 ///
 /// O router raiz aplica App Check ao grupo; cada handler confere a identidade
 /// Firebase e, no serviço, a permissão de gestão. Construir não acessa o banco.
@@ -63,6 +80,24 @@ pub fn protected_routes() -> Router<AppState> {
             "/mentorship/programs/{id}/close",
             post(handlers::close_program),
         )
+        .route(
+            "/ca/{ca_id}/mentorship/programs/open",
+            get(participant_handlers::list_open_programs),
+        )
+        .route(
+            "/mentorship/programs/{id}/participants",
+            get(participant_handlers::list_participants).post(participant_handlers::enroll),
+        )
+        // `me` é segmento estático e prevalece sobre `{participant_id}`.
+        .route(
+            "/mentorship/programs/{id}/participants/me",
+            get(participant_handlers::read_own_participation)
+                .delete(participant_handlers::leave_program),
+        )
+        .route(
+            "/mentorship/programs/{id}/participants/{participant_id}",
+            delete(participant_handlers::remove_participant),
+        )
         .layer(DefaultBodyLimit::max(MAX_CONFIGURATION_BYTES))
         .route_layer(
             ServiceBuilder::new()
@@ -71,4 +106,16 @@ pub fn protected_routes() -> Router<AppState> {
                 }))
                 .layer(TimeoutLayer::new(JSON_REQUEST_TIMEOUT)),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// O roteador recusa caminhos conflitantes ao ser montado; construir as rotas
+    /// confirma que `participants/me` convive com `participants/{participant_id}`.
+    #[test]
+    fn routes_build_without_path_conflicts() {
+        let _ = protected_routes();
+    }
 }

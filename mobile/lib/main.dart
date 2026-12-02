@@ -91,6 +91,7 @@ Future<void> main() async {
       MentorshipDevApp(
         signIn: dependencies.signInMentorshipDev,
         service: dependencies.programConfiguration,
+        participation: dependencies.participation,
         programId: mentorshipProgramId.isEmpty ? null : mentorshipProgramId,
         caId: mentorshipCaId.isEmpty ? null : mentorshipCaId,
       ),

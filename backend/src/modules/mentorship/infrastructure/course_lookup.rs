@@ -1,7 +1,9 @@
 //! Origem provisória do curso dos participantes (§ 9.6).
 //!
-//! **Limitação conhecida:** ainda não existe `academic_enrollment` nem
-//! `represented_course`. Esta implementação aproxima ambos assim:
+//! **Limitação conhecida:** `academic_enrollment` existe só na forma mínima
+//! (`course_name`, sem a tabela `course`) e não há `represented_course`. Esta
+//! implementação ainda deriva o curso da verificação institucional e grava a
+//! matrícula mínima na inscrição ([`ParticipantCourseLookup::ensure_enrollment`]):
 //!
 //! - cursos representados: `academic_center_course` do CA do programa;
 //! - curso do veterano: `institutional_verification.course_name`, a evidência do
@@ -9,7 +11,7 @@
 //!   venceu, pertence à instituição do CA (tenant e grupo estudantil iguais aos
 //!   da instituição, como na política de eleições) e o usuário não está inativo.
 //!
-//! A troca por `academic_enrollment` é uma nova implementação de
+//! A troca por `course_id` é uma nova implementação de
 //! [`ParticipantCourseLookup`]; a política de participação não muda.
 
 use uuid::Uuid;
@@ -71,5 +73,40 @@ impl ParticipantCourseLookup for VerifiedCourseLookup {
         .fetch_optional(&self.database.pool)
         .await?;
         Ok(course)
+    }
+
+    async fn ensure_enrollment(
+        &self,
+        ca_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Option<Uuid>, ProgramError> {
+        // Mesmas condições de `verified_course`; sem elas o SELECT não produz
+        // linha e nada é gravado.
+        let enrollment_id = sqlx::query_scalar(
+            "INSERT INTO academic_enrollment
+                 (user_id, institution_id, course_name, entry_semester, last_verified_at)
+             SELECT u.id, i.id, btrim(v.course_name), u.institution_entry_semester,
+                    clock_timestamp()
+             FROM academic_center c
+             JOIN institution i ON i.id = c.institution_id
+             JOIN institutional_verification v ON v.institution_id = i.id
+             JOIN app_user u ON u.id = v.user_id
+             WHERE c.id = $1 AND v.user_id = $2
+               AND v.student_membership_confirmed
+               AND v.microsoft_tenant_id = i.microsoft_tenant_id
+               AND v.microsoft_student_group_id = i.microsoft_student_group_id
+               AND v.checked_at <= clock_timestamp()
+               AND v.expires_at > clock_timestamp()
+               AND u.status <> 'inactive'
+             ON CONFLICT (user_id, institution_id, course_name)
+             DO UPDATE SET last_verified_at = EXCLUDED.last_verified_at,
+                           entry_semester = EXCLUDED.entry_semester
+             RETURNING id",
+        )
+        .bind(ca_id)
+        .bind(user_id)
+        .fetch_optional(&self.database.pool)
+        .await?;
+        Ok(enrollment_id)
     }
 }

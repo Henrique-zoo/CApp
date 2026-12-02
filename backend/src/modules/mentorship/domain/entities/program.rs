@@ -206,19 +206,19 @@ impl MentorshipProgram {
         created_by_id: Uuid,
         config: ProgramConfig,
     ) -> Result<Self, InvalidProgram> {
-        let config = validate_config(config)?;
+        let (name, mentors_per_mentee, starts_at, ends_at) = validate_config(&config)?;
 
         Ok(Self {
             id,
             ca_id,
             created_by_id,
-            name: config.name,
+            name,
             status: MentorshipProgramStatus::Draft,
             matching_strategy: config.matching_strategy,
-            mentors_per_mentee: config.mentors_per_mentee,
+            mentors_per_mentee,
             allow_other_courses: config.allow_other_courses,
-            starts_at: config.starts_at,
-            ends_at: config.ends_at,
+            starts_at,
+            ends_at,
         })
     }
 
@@ -288,22 +288,22 @@ impl MentorshipProgram {
             return Err(InvalidProgram);
         }
 
-        let config = validate_config(config)?;
+        let (name, mentors_per_mentee, starts_at, ends_at) = validate_config(&config)?;
 
         let effect = ReconfigurationEffect {
             previous_strategy: self.matching_strategy,
             strategy_changed: self.matching_strategy != config.matching_strategy,
             previous_mentors_per_mentee: self.mentors_per_mentee,
-            mentors_per_mentee_reduced: config.mentors_per_mentee < self.mentors_per_mentee,
+            mentors_per_mentee_reduced: mentors_per_mentee < self.mentors_per_mentee,
             other_courses_disabled: self.allow_other_courses && !config.allow_other_courses,
         };
 
-        self.name = config.name;
+        self.name = name;
         self.matching_strategy = config.matching_strategy;
-        self.mentors_per_mentee = config.mentors_per_mentee;
+        self.mentors_per_mentee = mentors_per_mentee;
         self.allow_other_courses = config.allow_other_courses;
-        self.starts_at = config.starts_at;
-        self.ends_at = config.ends_at;
+        self.starts_at = starts_at;
+        self.ends_at = ends_at;
         Ok(effect)
     }
 
@@ -376,8 +376,11 @@ impl MentorshipProgram {
     }
 }
 
+/// Configuração normalizada: nome aparado, padrinhos por calouro, início e término.
+type NormalizedConfig = (String, i32, DateTime<Utc>, Option<DateTime<Utc>>);
+
 /// Valida e normaliza a configuração compartilhada por criação e reconfiguração.
-fn validate_config(mut config: ProgramConfig) -> Result<ProgramConfig, InvalidProgram> {
+fn validate_config(config: &ProgramConfig) -> Result<NormalizedConfig, InvalidProgram> {
     let name = config.name.trim();
     if name.is_empty() || config.mentors_per_mentee < 1 {
         return Err(InvalidProgram);
@@ -389,8 +392,12 @@ fn validate_config(mut config: ProgramConfig) -> Result<ProgramConfig, InvalidPr
         return Err(InvalidProgram);
     }
 
-    config.name = name.to_owned();
-    Ok(config)
+    Ok((
+        name.to_owned(),
+        config.mentors_per_mentee,
+        config.starts_at,
+        config.ends_at,
+    ))
 }
 
 #[cfg(test)]

@@ -149,3 +149,169 @@ Funcionalidade: Programa de apadrinhamento estudantil
       E o integrante da gestão não possui a permissão "Gerenciar o apadrinhamento" nesse CA
       Quando tenta consultar a configuração do programa
       Então a consulta é recusada por falta de permissão no CA do programa
+
+  # A inscrição (§ 9.1) é automatizada no backend contra o PostgreSQL real; a
+  # interface mobile é coberta por testes de widget e de serviço até existir um
+  # backend de integração para o app, por isso a regra carrega @pending_mobile.
+  # A verificação estudantil vale para calouro e veterano; a restrição de curso
+  # do § 9.6 vale só para o veterano. O papel é declarado pela própria pessoa e
+  # não pode ser corrigido depois: a saída não devolve a vaga no programa.
+  @isolated_database @pending_mobile
+  Regra: A inscrição identifica o papel e valida a elegibilidade
+
+    Cenário: Estudante verificado se inscreve como calouro
+      Dado que o programa de apadrinhamento está configurado
+      E que o programa está aberto para inscrições
+      E existe uma pessoa com verificação estudantil válida no curso "Medicina"
+      Quando essa pessoa se inscreve como "calouro"
+      Então a inscrição é registrada como ativa com o papel "calouro"
+      E o vínculo acadêmico da pessoa é registrado no curso "Medicina"
+
+    Cenário: Veterano de um curso representado pelo CA se inscreve como padrinho
+      Dado que o programa de apadrinhamento está configurado
+      E que o CA representa o curso "Ciência da Computação"
+      E que o programa aceita apenas veteranos dos cursos representados pelo CA
+      E que o programa está aberto para inscrições
+      E existe uma pessoa com verificação estudantil válida no curso "Ciência da Computação"
+      Quando essa pessoa se inscreve como "veterano"
+      Então a inscrição é registrada como ativa com o papel "veterano"
+      E o vínculo acadêmico da pessoa é registrado no curso "Ciência da Computação"
+
+    Cenário: Veterano de outro curso não se inscreve quando o programa é restrito aos cursos do CA
+      Dado que o programa de apadrinhamento está configurado
+      E que o CA representa o curso "Ciência da Computação"
+      E que o programa aceita apenas veteranos dos cursos representados pelo CA
+      E que o programa está aberto para inscrições
+      E existe uma pessoa com verificação estudantil válida no curso "Medicina"
+      Quando essa pessoa se inscreve como "veterano"
+      Então a inscrição é recusada porque o curso da pessoa não é aceito no programa
+      E nenhuma inscrição da pessoa é registrada
+
+    Cenário: Veterano de outro curso se inscreve quando o programa aceita outros cursos
+      Dado que o programa de apadrinhamento está configurado
+      E que o CA representa o curso "Ciência da Computação"
+      E que o programa aceita veteranos de outros cursos
+      E que o programa está aberto para inscrições
+      E existe uma pessoa com verificação estudantil válida no curso "Medicina"
+      Quando essa pessoa se inscreve como "veterano"
+      Então a inscrição é registrada como ativa com o papel "veterano"
+      E o vínculo acadêmico da pessoa é registrado no curso "Medicina"
+
+    Cenário: Calouro de qualquer curso se inscreve mesmo quando o programa é restrito aos cursos do CA
+      Dado que o programa de apadrinhamento está configurado
+      E que o CA representa o curso "Ciência da Computação"
+      E que o programa aceita apenas veteranos dos cursos representados pelo CA
+      E que o programa está aberto para inscrições
+      E existe uma pessoa com verificação estudantil válida no curso "Medicina"
+      Quando essa pessoa se inscreve como "calouro"
+      Então a inscrição é registrada como ativa com o papel "calouro"
+
+    Esquema do Cenário: Pessoa sem verificação estudantil válida não se inscreve
+      Dado que o programa de apadrinhamento está configurado
+      E que o programa está aberto para inscrições
+      E existe uma pessoa sem verificação estudantil válida
+      Quando essa pessoa se inscreve como "<papel>"
+      Então a inscrição é recusada porque a pessoa não tem verificação estudantil válida
+      E nenhuma inscrição da pessoa é registrada
+
+      Exemplos:
+        | papel    |
+        | calouro  |
+        | veterano |
+
+    Esquema do Cenário: Programa que não está aberto não recebe inscrições
+      Dado que o programa de apadrinhamento está configurado
+      E que o programa está <situacao>
+      E existe uma pessoa com verificação estudantil válida no curso "Medicina"
+      Quando essa pessoa se inscreve como "calouro"
+      Então a inscrição é recusada porque o programa não está aceitando inscrições
+      E nenhuma inscrição da pessoa é registrada
+
+      Exemplos:
+        | situacao    |
+        | em rascunho |
+        | encerrado   |
+
+    Cenário: Inscrição duplicada no mesmo programa é recusada
+      Dado que o programa de apadrinhamento está configurado
+      E que o programa está aberto para inscrições
+      E existe uma pessoa com verificação estudantil válida no curso "Medicina"
+      E essa pessoa está inscrita como "calouro"
+      Quando essa pessoa se inscreve como "veterano"
+      Então a inscrição é recusada porque a pessoa já está inscrita
+      E continua existindo uma única inscrição da pessoa no programa
+
+    Cenário: Participante sai do programa e a inscrição permanece como histórico
+      Dado que o programa de apadrinhamento está configurado
+      E que o programa está aberto para inscrições
+      E existe uma pessoa com verificação estudantil válida no curso "Medicina"
+      E essa pessoa está inscrita como "calouro"
+      Quando essa pessoa sai do programa
+      Então a inscrição da pessoa fica inativa e permanece no histórico
+      E a pessoa não consegue se inscrever novamente neste programa
+
+    Cenário: Estudante verificado consulta os programas abertos do CA
+      Dado que o programa de apadrinhamento está configurado
+      E que o programa está aberto para inscrições
+      E existe uma pessoa com verificação estudantil válida no curso "Medicina"
+      Quando essa pessoa consulta os programas abertos do CA
+      Então o programa aparece entre os programas abertos da pessoa
+
+    Cenário: Pessoa sem verificação estudantil não consulta os programas abertos
+      Dado que o programa de apadrinhamento está configurado
+      E que o programa está aberto para inscrições
+      E existe uma pessoa sem verificação estudantil válida
+      Quando essa pessoa consulta os programas abertos do CA
+      Então a consulta é recusada porque a pessoa não tem verificação estudantil válida
+
+    Cenário: Gestor lista os participantes com o curso de cada um
+      Dado que o programa de apadrinhamento está configurado
+      E que o programa está aberto para inscrições
+      E existem um calouro e um veterano inscritos no programa
+      E o gestor possui a permissão "Gerenciar o apadrinhamento" no CA do programa
+      Quando ele lista os participantes do programa
+      Então a lista traz o calouro e o veterano com o curso de cada um
+
+    Esquema do Cenário: Gestor filtra a lista de participantes por papel
+      Dado que o programa de apadrinhamento está configurado
+      E que o programa está aberto para inscrições
+      E existem um calouro e um veterano inscritos no programa
+      E o gestor possui a permissão "Gerenciar o apadrinhamento" no CA do programa
+      Quando ele lista os participantes do programa com o papel "<papel>"
+      Então a lista traz somente participantes com o papel "<papel>"
+
+      Exemplos:
+        | papel    |
+        | calouro  |
+        | veterano |
+
+    Cenário: Gestor retira um participante e a inscrição permanece como histórico
+      Dado que o programa de apadrinhamento está configurado
+      E que o programa está aberto para inscrições
+      E existem um calouro e um veterano inscritos no programa
+      E o gestor possui a permissão "Gerenciar o apadrinhamento" no CA do programa
+      Quando ele retira o veterano do programa
+      Então a inscrição do veterano fica inativa e permanece no histórico
+      E a inscrição do calouro continua ativa
+
+    Cenário: Integrante sem a permissão não lista nem retira participantes
+      Dado que o programa de apadrinhamento está configurado
+      E que o programa está aberto para inscrições
+      E existem um calouro e um veterano inscritos no programa
+      E o integrante da gestão não possui a permissão "Gerenciar o apadrinhamento" nesse CA
+      Quando tenta listar os participantes do programa
+      E tenta retirar um participante do programa
+      Então a listagem é recusada por falta de permissão no CA do programa
+      E a retirada é recusada por falta de permissão no CA do programa
+      E as duas inscrições continuam ativas
+
+    Cenário: A permissão em outro CA não autoriza listar nem retirar participantes deste programa
+      Dado que o programa de apadrinhamento está configurado
+      E que o programa está aberto para inscrições
+      E existem um calouro e um veterano inscritos no programa
+      E o integrante possui a permissão "Gerenciar o apadrinhamento" somente em outro CA
+      Quando tenta listar os participantes do programa
+      E tenta retirar um participante do programa
+      Então a listagem é recusada por falta de permissão no CA do programa
+      E a retirada é recusada por falta de permissão no CA do programa
+      E as duas inscrições continuam ativas

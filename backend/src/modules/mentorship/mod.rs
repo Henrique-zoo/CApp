@@ -13,7 +13,8 @@
 //! define os casos de uso de configuração do programa e suas portas;
 //! [`infrastructure`] os implementa em PostgreSQL (repositório com
 //! `SELECT ... FOR UPDATE` e autorização provisória, que não é RBAC). A camada
-//! [`api`] expõe as rotas de configuração, abertura e encerramento do programa.
+//! [`api`] expõe as rotas de configuração, abertura e encerramento do programa
+//! e as de inscrição, saída e gerenciamento de participantes.
 
 pub mod api;
 pub mod application;

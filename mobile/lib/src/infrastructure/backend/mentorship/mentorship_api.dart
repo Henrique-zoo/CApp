@@ -1,6 +1,7 @@
-/// Cliente de protocolo da configuração do programa de apadrinhamento (§ 9.4).
+/// Cliente de protocolo do apadrinhamento: configuração do programa (§ 9.4) e
+/// inscrição e gerenciamento de participantes (§ 9.1).
 ///
-/// Implementa os cinco endpoints do módulo `mentorship` do backend. Pertence ao
+/// Implementa os endpoints do módulo `mentorship` do backend. Pertence ao
 /// transporte compartilhado: conhece caminho, corpo, política de status e DTOs,
 /// mas não decide o que uma resposta significa para o gestor.
 ///
@@ -13,11 +14,17 @@
 /// | [configureProgram] | `PUT /mentorship/programs/{id}/configuration` | 200 |
 /// | [openProgram] | `POST /mentorship/programs/{id}/open` | 200 |
 /// | [closeProgram] | `POST /mentorship/programs/{id}/close` | 200 |
+/// | [listOpenPrograms] | `GET /ca/{caId}/mentorship/programs/open` | 200 |
+/// | [enroll] | `POST /mentorship/programs/{id}/participants` | 201 |
+/// | [readOwnParticipation] | `GET /mentorship/programs/{id}/participants/me` | 200 |
+/// | [leaveProgram] | `DELETE /mentorship/programs/{id}/participants/me` | 200 |
+/// | [listParticipants] | `GET /mentorship/programs/{id}/participants` | 200 |
+/// | [removeParticipant] | `DELETE /mentorship/programs/{id}/participants/{participantId}` | 200 |
 ///
 /// Todas as operações marcam Firebase Auth e App Check para os interceptors do
 /// transporte e aceitam somente o status de sucesso listado. Corpos de respostas
 /// rejeitadas continuam disponíveis em [DioException] para o gateway do módulo,
-/// que traduz o envelope `ApiError` (403, 404, 400, 409 e 422) em falhas de
+/// que traduz o envelope `ApiError` (400, 403, 404, 409 e 422) em falhas de
 /// aplicação. Este cliente não repete requisições, não persiste dados e não
 /// interpreta estado do programa.
 library;
@@ -26,6 +33,10 @@ import 'package:dio/dio.dart';
 import 'package:uuid/uuid.dart';
 
 import 'dto/configured_program_response.dart';
+import 'dto/enrollment_request.dart';
+import 'dto/open_program_list_response.dart';
+import 'dto/participant_list_response.dart';
+import 'dto/participant_response.dart';
 import 'dto/program_configuration_request.dart';
 import 'dto/program_response.dart';
 
@@ -109,9 +120,96 @@ final class MentorshipApi {
     ),
   );
 
+  /// Lista os programas do CA [caId] que aceitam inscrição agora.
+  ///
+  /// Exige verificação estudantil válida: sem ela o servidor responde 403
+  /// `mentorship_not_eligible`.
+  Future<OpenProgramListResponse> listOpenPrograms(
+    UuidValue caId, {
+    CancelToken? cancelToken,
+  }) async => OpenProgramListResponse.fromJson(
+    await _send(
+      'GET',
+      '/ca/${_id(caId)}/mentorship/programs/open',
+      cancelToken: cancelToken,
+    ),
+  );
+
+  /// Inscreve a conta em [programId] com o papel de [request] (HTTP 201).
+  Future<ParticipantResponse> enroll(
+    UuidValue programId,
+    EnrollmentRequest request, {
+    CancelToken? cancelToken,
+  }) async => ParticipantResponse.fromJson(
+    await _send(
+      'POST',
+      '/mentorship/programs/${_id(programId)}/participants',
+      expectedStatus: 201,
+      data: request.toJson(),
+      cancelToken: cancelToken,
+    ),
+  );
+
+  /// Lê a inscrição da própria conta em [programId], de qualquer situação.
+  ///
+  /// Sem inscrição o servidor responde 404 `participant_not_found`.
+  Future<ParticipantResponse> readOwnParticipation(
+    UuidValue programId, {
+    CancelToken? cancelToken,
+  }) async => ParticipantResponse.fromJson(
+    await _send(
+      'GET',
+      '/mentorship/programs/${_id(programId)}/participants/me',
+      cancelToken: cancelToken,
+    ),
+  );
+
+  /// A conta sai de [programId]; devolve a inscrição já inativa.
+  Future<ParticipantResponse> leaveProgram(
+    UuidValue programId, {
+    CancelToken? cancelToken,
+  }) async => ParticipantResponse.fromJson(
+    await _send(
+      'DELETE',
+      '/mentorship/programs/${_id(programId)}/participants/me',
+      cancelToken: cancelToken,
+    ),
+  );
+
+  /// Lista os participantes de [programId] (somente gestor).
+  ///
+  /// [role] e [status] são rótulos do contrato (`calouro`/`veterano` e
+  /// `active`/`inactive`); omitidos, não filtram.
+  Future<ParticipantListResponse> listParticipants(
+    UuidValue programId, {
+    String? role,
+    String? status,
+    CancelToken? cancelToken,
+  }) async => ParticipantListResponse.fromJson(
+    await _send(
+      'GET',
+      '/mentorship/programs/${_id(programId)}/participants',
+      queryParameters: {'role': ?role, 'status': ?status},
+      cancelToken: cancelToken,
+    ),
+  );
+
+  /// O gestor retira [participantId] de [programId]; devolve a inscrição inativa.
+  Future<ParticipantResponse> removeParticipant(
+    UuidValue programId,
+    UuidValue participantId, {
+    CancelToken? cancelToken,
+  }) async => ParticipantResponse.fromJson(
+    await _send(
+      'DELETE',
+      '/mentorship/programs/${_id(programId)}/participants/${_id(participantId)}',
+      cancelToken: cancelToken,
+    ),
+  );
+
   static String _id(UuidValue id) => id.uuid.toLowerCase();
 
-  /// Compartilha a configuração de transporte das cinco operações.
+  /// Compartilha a configuração de transporte das operações.
   ///
   /// Aceita somente [expectedStatus]; lança [FormatException] se o sucesso não
   /// trouxer um objeto JSON. Erros do Dio propagam com a resposta original.
@@ -120,11 +218,13 @@ final class MentorshipApi {
     String path, {
     int expectedStatus = 200,
     Map<String, dynamic>? data,
+    Map<String, dynamic>? queryParameters,
     CancelToken? cancelToken,
   }) async {
     final response = await _dio.request<Object?>(
       path,
       data: data,
+      queryParameters: queryParameters,
       cancelToken: cancelToken,
       options: Options(
         method: method,

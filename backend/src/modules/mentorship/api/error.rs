@@ -3,7 +3,10 @@
 //! Cada [`ProgramError`] vira um status e um código estáveis no envelope
 //! [`ApiError`]. Detalhes técnicos de armazenamento ficam só nos logs.
 
-use axum::{extract::rejection::JsonRejection, http::StatusCode};
+use axum::{
+    extract::rejection::{JsonRejection, QueryRejection},
+    http::StatusCode,
+};
 use serde_json::json;
 
 use crate::{api::error::ApiError, modules::mentorship::application::error::ProgramError};
@@ -24,6 +27,19 @@ impl From<ProgramError> for ApiError {
                 Some(json!({ "strategy": strategy.as_str() })),
             ),
             ProgramError::InvalidState => (StatusCode::CONFLICT, "invalid_program_state", None),
+            ProgramError::NotEligible(reason) => (
+                StatusCode::FORBIDDEN,
+                "mentorship_not_eligible",
+                Some(json!({ "reason": reason.as_str() })),
+            ),
+            ProgramError::AlreadyEnrolled => (StatusCode::CONFLICT, "already_enrolled", None),
+            ProgramError::EnrollmentClosed => (StatusCode::CONFLICT, "enrollment_closed", None),
+            ProgramError::ParticipantNotFound => {
+                (StatusCode::NOT_FOUND, "participant_not_found", None)
+            }
+            ProgramError::InvalidParticipant => {
+                (StatusCode::CONFLICT, "invalid_participant_state", None)
+            }
             ProgramError::Storage(_) => {
                 tracing::warn!(%error, source = ?std::error::Error::source(&error),
                     "Falha de armazenamento no programa de apadrinhamento.");
@@ -43,31 +59,64 @@ impl From<ProgramError> for ApiError {
 /// Corpo grande demais e tipo de mídia errado mantêm seus status; qualquer outra
 /// falha de sintaxe, de tipo ou de campo desconhecido é uma configuração inválida.
 pub(super) fn configuration_body_error(rejection: JsonRejection) -> ApiError {
+    json_body_error(
+        rejection,
+        "A configuração",
+        "invalid_program_configuration",
+        ProgramError::InvalidConfiguration.to_string(),
+    )
+}
+
+/// Preserva o envelope de erro da API para rejeições do corpo de inscrição.
+///
+/// Como em [`configuration_body_error`], tamanho e tipo de mídia mantêm seus
+/// status; papel desconhecido, ausente ou campo extra é `invalid_enrollment` (400).
+pub(super) fn enrollment_body_error(rejection: JsonRejection) -> ApiError {
+    json_body_error(
+        rejection,
+        "A inscrição",
+        "invalid_enrollment",
+        "Informe o papel como \"calouro\" ou \"veterano\".".to_owned(),
+    )
+}
+
+/// Recusa filtros de listagem desconhecidos ou com valor inválido (400).
+pub(super) fn participant_query_error(_: QueryRejection) -> ApiError {
+    ApiError::new(
+        StatusCode::BAD_REQUEST,
+        "invalid_participant_filter",
+        "Os filtros aceitos são role (calouro ou veterano) e status (active ou inactive).",
+        None,
+    )
+}
+
+fn json_body_error(
+    rejection: JsonRejection,
+    subject: &str,
+    invalid_code: &'static str,
+    invalid_message: String,
+) -> ApiError {
     match rejection.status() {
         StatusCode::PAYLOAD_TOO_LARGE => ApiError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
             "payload_too_large",
-            "A configuração excede o limite de tamanho.",
+            format!("{subject} excede o limite de tamanho."),
             None,
         ),
         StatusCode::UNSUPPORTED_MEDIA_TYPE => ApiError::new(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "unsupported_media_type",
-            "Envie a configuração como application/json.",
+            format!("Envie {} como application/json.", subject.to_lowercase()),
             None,
         ),
-        _ => ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "invalid_program_configuration",
-            ProgramError::InvalidConfiguration.to_string(),
-            None,
-        ),
+        _ => ApiError::new(StatusCode::BAD_REQUEST, invalid_code, invalid_message, None),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::mentorship::application::error::NotEligibleReason;
     use crate::modules::mentorship::domain::MatchingStrategy;
     use axum::{body::to_bytes, response::IntoResponse};
     use serde_json::Value;
@@ -90,6 +139,18 @@ mod tests {
                 "invalid_program_configuration",
             ),
             (ProgramError::InvalidState, 409, "invalid_program_state"),
+            (ProgramError::AlreadyEnrolled, 409, "already_enrolled"),
+            (ProgramError::EnrollmentClosed, 409, "enrollment_closed"),
+            (
+                ProgramError::ParticipantNotFound,
+                404,
+                "participant_not_found",
+            ),
+            (
+                ProgramError::InvalidParticipant,
+                409,
+                "invalid_participant_state",
+            ),
         ];
         for (error, status, code) in cases {
             let (actual, body) = render(error).await;
@@ -106,6 +167,23 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(body["error"]["code"], "matching_strategy_unavailable");
         assert_eq!(body["error"]["details"]["strategy"], "neural");
+    }
+
+    #[tokio::test]
+    async fn not_eligible_names_the_reason() {
+        for (reason, label) in [
+            (
+                NotEligibleReason::NotVerifiedStudent,
+                "not_verified_student",
+            ),
+            (NotEligibleReason::CourseNotAllowed, "course_not_allowed"),
+        ] {
+            let (status, body) = render(ProgramError::NotEligible(reason)).await;
+
+            assert_eq!(status, StatusCode::FORBIDDEN);
+            assert_eq!(body["error"]["code"], "mentorship_not_eligible");
+            assert_eq!(body["error"]["details"]["reason"], label);
+        }
     }
 
     #[tokio::test]

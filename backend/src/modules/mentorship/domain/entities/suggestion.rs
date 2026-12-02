@@ -201,7 +201,6 @@ fn validate_score(score: Option<f64>) -> Result<(), InvalidSuggestion> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::mentorship::domain::entities::participant::EnrollmentDetails;
     use crate::modules::mentorship::domain::entities::program::{MentorshipProgram, ProgramConfig};
     use crate::modules::mentorship::domain::entities::run::MatchingRun;
     use crate::modules::mentorship::domain::{MatchingStrategy, MentorshipParticipantRole};
@@ -240,11 +239,9 @@ mod tests {
             program,
             Uuid::new_v4(),
             Uuid::new_v4(),
-            EnrollmentDetails {
-                role,
-                include_other_courses_in_quiz: false,
-                joined_at: at(2026, 4, 1),
-            },
+            role,
+            false,
+            at(2026, 4, 1),
             &[],
         )
         .unwrap()
