@@ -47,13 +47,16 @@ Uint8List electionSigningBytes(Map<String, dynamic> payload) {
 String electionDigest(Map<String, dynamic> payload) =>
     sha256.convert(electionSigningBytes(payload)).toString();
 
-
 /// Mensagem da cédula: sem `kind`/`version`, com contexto de conta e eleição.
 /// A API recebe um DTO mínimo; o quadro conserva este payload assinado.
 Uint8List ballotSigningBytes(Map<String, dynamic> payload) {
   const domain = 'CAPP-ELECTIONS/BALLOT/1\u0000';
   const fields = {
-    'electionId', 'accountId', 'manifestHash', 'publicKey', 'ciphertexts',
+    'electionId',
+    'accountId',
+    'manifestHash',
+    'publicKey',
+    'ciphertexts',
   };
   if (payload.keys.toSet().difference(fields).isNotEmpty ||
       fields.difference(payload.keys.toSet()).isNotEmpty) {

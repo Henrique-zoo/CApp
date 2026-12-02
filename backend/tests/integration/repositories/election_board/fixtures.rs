@@ -27,7 +27,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Duration, Timelike, Utc};
 use crypto_bigint::U2048;
 use rsa::{
-    Pss, RsaPrivateKey,
+    PrivateKey,
     pkcs8::{DecodePrivateKey, EncodePrivateKey, LineEnding},
 };
 use serde_json::{Value, json};
@@ -104,13 +104,13 @@ impl Origin {
 pub(super) struct Voter {
     pub(super) account: Uuid,
     pub(super) key: ServerSigner,
-    private_key: RsaPrivateKey,
+    private_key: PrivateKey,
     pub(super) payload: Value,
 }
 
 impl Voter {
     pub(super) async fn new(pool: &PgPool, ballot_case: &str) -> Self {
-        let pem = RsaPrivateKey::new(&mut rand::rngs::OsRng, 2048)
+        let pem = PrivateKey::new(&mut getrandom::SysRng, 2048)
             .unwrap()
             .to_pkcs8_pem(LineEnding::LF)
             .unwrap();
@@ -128,7 +128,7 @@ impl Voter {
         Self {
             account,
             key,
-            private_key: RsaPrivateKey::from_pkcs8_pem(pem).unwrap(),
+            private_key: PrivateKey::from_pkcs8_pem(pem).unwrap(),
             payload,
         }
     }
@@ -147,11 +147,7 @@ impl Voter {
         let digest = Sha256::digest(&message);
         let signature = self
             .private_key
-            .sign_with_rng(
-                &mut rand::rngs::OsRng,
-                Pss::new_blinded_with_salt::<Sha256>(32),
-                &digest,
-            )
+            .pss_sign_prehash::<rsa::sha2::Sha256>(&digest)
             .unwrap();
         serde_json::to_vec(&json!({
             "payload": payload,

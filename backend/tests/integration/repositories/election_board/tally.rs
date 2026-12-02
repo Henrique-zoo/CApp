@@ -21,7 +21,7 @@ use backend::modules::elections::{
     },
 };
 use chrono::{Duration, Timelike, Utc};
-use rsa::BigUint;
+use num_bigint_dig::BigUint;
 use serde_json::{Value, json};
 use uuid::Uuid;
 

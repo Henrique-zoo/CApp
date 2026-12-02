@@ -27,6 +27,14 @@ pub struct MatchingSecret {
     discarded_at: Option<DateTime<Utc>>,
 }
 
+/// Valor previamente cifrado e referência à chave usada na cifragem.
+pub struct EncryptedValue {
+    /// Bytes cifrados a guardar no registro.
+    pub bytes: Vec<u8>,
+    /// Localizador externo da chave, sem o material criptográfico.
+    pub key_ref: String,
+}
+
 /// Uma criação ou descarte de segredo que não preservaria as regras do domínio.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[error("Segredo de matching inválido")]
@@ -83,8 +91,8 @@ impl MatchingSecret {
     /// # Parâmetros e pré-condições
     ///
     /// - `participant` precisa estar ativo.
-    /// - `field_key` e `encryption_key_ref` não vazios após `trim`.
-    /// - `encrypted_value` chega já cifrado; não é transformado aqui.
+    /// - `field_key` e `encrypted.key_ref` não vazios após `trim`.
+    /// - `encrypted.bytes` chega já cifrado e é armazenado como recebido.
     /// - `existing` traz segredos já conhecidos (inclusive descartados) para
     ///   conferir a unicidade `(participant_id, field_key, version)`.
     ///
@@ -94,14 +102,12 @@ impl MatchingSecret {
     ///
     /// Retorna [`InvalidSecret`] se o participante estiver inativo, as chaves
     /// textuais forem vazias ou a versão já existir para o mesmo campo.
-    #[allow(clippy::too_many_arguments)]
     pub fn record(
         id: Uuid,
         participant: &MentorshipParticipant,
         field_key: String,
         version: i32,
-        encrypted_value: Vec<u8>,
-        encryption_key_ref: String,
+        encrypted: EncryptedValue,
         created_at: DateTime<Utc>,
         existing: &[Self],
     ) -> Result<Self, InvalidSecret> {
@@ -110,7 +116,7 @@ impl MatchingSecret {
         }
 
         let field_key = normalize_non_empty(&field_key)?;
-        let encryption_key_ref = normalize_non_empty(&encryption_key_ref)?;
+        let encryption_key_ref = normalize_non_empty(&encrypted.key_ref)?;
 
         if existing.iter().any(|s| {
             s.participant_id == participant.id() && s.field_key == field_key && s.version == version
@@ -123,7 +129,7 @@ impl MatchingSecret {
             participant_id: participant.id(),
             field_key,
             version,
-            encrypted_value,
+            encrypted_value: encrypted.bytes,
             encryption_key_ref,
             created_at,
             discarded_at: None,
@@ -212,8 +218,10 @@ mod tests {
             &participant,
             "  hometown  ".into(),
             1,
-            ciphertext.clone(),
-            "  vault/keys/matching-1  ".into(),
+            EncryptedValue {
+                bytes: ciphertext.clone(),
+                key_ref: "  vault/keys/matching-1  ".into(),
+            },
             at(2026, 4, 2),
             &[],
         )
@@ -239,8 +247,10 @@ mod tests {
             &participant,
             "hometown".into(),
             1,
-            ciphertext.clone(),
-            "vault/keys/matching-1".into(),
+            EncryptedValue {
+                bytes: ciphertext.clone(),
+                key_ref: "vault/keys/matching-1".into(),
+            },
             at(2026, 4, 2),
             &[],
         )
@@ -251,8 +261,10 @@ mod tests {
             &participant,
             " hometown ".into(),
             1,
-            vec![9],
-            "vault/keys/matching-2".into(),
+            EncryptedValue {
+                bytes: vec![9],
+                key_ref: "vault/keys/matching-2".into(),
+            },
             at(2026, 4, 3),
             std::slice::from_ref(&first),
         );
@@ -263,8 +275,10 @@ mod tests {
             &participant,
             "hometown".into(),
             2,
-            vec![4, 5],
-            "vault/keys/matching-1".into(),
+            EncryptedValue {
+                bytes: vec![4, 5],
+                key_ref: "vault/keys/matching-1".into(),
+            },
             at(2026, 4, 3),
             std::slice::from_ref(&first),
         )
@@ -282,8 +296,10 @@ mod tests {
                 &participant,
                 field_key.into(),
                 3,
-                ciphertext.clone(),
-                key_ref.into(),
+                EncryptedValue {
+                    bytes: ciphertext.clone(),
+                    key_ref: key_ref.into(),
+                },
                 at(2026, 4, 4),
                 &[first.clone(), next_version.clone()],
             );
@@ -296,8 +312,10 @@ mod tests {
             &participant,
             "hometown".into(),
             3,
-            ciphertext,
-            "vault/keys/matching-1".into(),
+            EncryptedValue {
+                bytes: ciphertext,
+                key_ref: "vault/keys/matching-1".into(),
+            },
             at(2026, 5, 2),
             &[first, next_version],
         );
@@ -315,8 +333,10 @@ mod tests {
             &participant,
             "pet".into(),
             1,
-            ciphertext.clone(),
-            "vault/keys/matching-1".into(),
+            EncryptedValue {
+                bytes: ciphertext.clone(),
+                key_ref: "vault/keys/matching-1".into(),
+            },
             at(2026, 4, 2),
             &[],
         )
@@ -333,8 +353,10 @@ mod tests {
             &participant,
             "pet".into(),
             1,
-            vec![0],
-            "vault/keys/matching-1".into(),
+            EncryptedValue {
+                bytes: vec![0],
+                key_ref: "vault/keys/matching-1".into(),
+            },
             at(2026, 5, 3),
             &[secret],
         );

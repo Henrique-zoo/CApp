@@ -2,7 +2,9 @@ import '../support/step_registry.dart';
 import 'academic_identity/academic_data_steps.dart';
 import 'authentication/account_session_steps.dart';
 import 'authentication/authentication_steps.dart';
+import 'demands/demand_communication_steps.dart';
 import 'demands/demand_creation_steps.dart';
+import 'demands/demand_management_steps.dart';
 import 'demands/demand_tracking_steps.dart';
 import 'elections/tally_steps.dart';
 import 'elections/voting_steps.dart';
@@ -20,9 +22,11 @@ import 'management/management_members_steps.dart';
 import 'management/multi_ca_context_steps.dart';
 import 'management/role_deletion_steps.dart';
 import 'materials/material_organization_steps.dart';
+import 'materials/material_publication_steps.dart';
 import 'materials/material_viewing_steps.dart';
 import 'mentoring/manual_pairing_steps.dart';
 import 'mentoring/participant_enrollment_steps.dart';
+import 'mentoring/participant_registration_steps.dart';
 import 'mentoring/program_configuration_steps.dart';
 import 'news/news_publication_steps.dart';
 import 'news/news_viewing_steps.dart';
@@ -40,7 +44,9 @@ final stepDefinitions = <StepDefinition>[
   ...authenticationSteps,
   ...caCreationSteps,
   ...defaultRolesSteps,
+  ...demandCommunicationSteps,
   ...demandCreationSteps,
+  ...demandManagementSteps,
   ...demandTrackingSteps,
   ...eventBrowsingSteps,
   ...eventCapacitySteps,
@@ -51,14 +57,16 @@ final stepDefinitions = <StepDefinition>[
   ...institutionalPublicationSteps,
   ...managementMembersSteps,
   ...manualPairingSteps,
+  ...participantEnrollmentSteps,
+  ...participantRegistrationSteps,
   ...materialOrganizationSteps,
+  ...materialPublicationSteps,
   ...materialViewingSteps,
   ...multiCaContextSteps,
   ...navigationSteps,
   ...newsPublicationSteps,
   ...newsViewingSteps,
   ...occurrenceRegistrationSteps,
-  ...participantEnrollmentSteps,
   ...programConfigurationSteps,
   ...roleDeletionSteps,
   ...sessionSteps,

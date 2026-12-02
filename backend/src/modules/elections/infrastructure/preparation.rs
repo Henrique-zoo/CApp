@@ -1,7 +1,7 @@
 //! Persistência das designações explícitas e publicação das provas do manifesto.
 
 use chrono::{DateTime, Utc};
-use rsa::BigUint;
+use num_bigint_dig::BigUint;
 use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;

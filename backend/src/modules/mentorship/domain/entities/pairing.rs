@@ -33,6 +33,16 @@ pub struct MentorshipMatch {
     ends_at: Option<DateTime<Utc>>,
 }
 
+/// Identidade, gestor e instante do vínculo criado ao confirmar uma sugestão.
+pub struct MatchConfirmation {
+    /// Identificador do vínculo a criar.
+    pub id: Uuid,
+    /// Usuário que confirmou a formação do vínculo.
+    pub confirmed_by_id: Uuid,
+    /// Início da vigência usado para revalidar a formação do par.
+    pub starts_at: DateTime<Utc>,
+}
+
 /// Uma atribuição, aceitação ou encerramento que não preservaria as regras do vínculo.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[error("Vínculo de apadrinhamento inválido")]
@@ -144,6 +154,7 @@ impl MentorshipMatch {
     ///   a da sugestão.
     /// - `mentor` e `mentee` batem com a sugestão e passam pelas mesmas regras
     ///   de [`Self::assign`].
+    /// - `confirmation` indica quem confirmou o vínculo e seu início de vigência.
     /// - `active_matches` traz vínculos vigentes para unicidade e capacidade.
     ///
     /// # Erros
@@ -153,14 +164,12 @@ impl MentorshipMatch {
     /// ou se o limite de padrinhos for excedido.
     #[allow(clippy::too_many_arguments)]
     pub fn accept_suggestion(
-        id: Uuid,
         program: &MentorshipProgram,
         run: &MatchingRun,
         suggestion: &mut MatchingSuggestion,
         mentor: &MentorshipParticipant,
         mentee: &MentorshipParticipant,
-        confirmed_by_id: Uuid,
-        starts_at: DateTime<Utc>,
+        confirmation: MatchConfirmation,
         active_matches: &[Self],
     ) -> Result<Self, InvalidMatch> {
         if run.program_id() != program.id() || suggestion.run_id() != run.id() {
@@ -170,23 +179,22 @@ impl MentorshipMatch {
             return Err(InvalidMatch);
         }
 
-        validate_new_match(program, mentor, mentee, starts_at, active_matches)?;
+        let mut pairing = Self::assign(
+            confirmation.id,
+            program,
+            mentor,
+            mentee,
+            confirmation.confirmed_by_id,
+            confirmation.starts_at,
+            active_matches,
+        )?;
 
         suggestion
             .mark_accepted(run, mentor, mentee)
             .map_err(|_| InvalidMatch)?;
 
-        Ok(Self {
-            id,
-            program_id: program.id(),
-            mentor_id: mentor.id(),
-            mentee_id: mentee.id(),
-            suggestion_id: Some(suggestion.id()),
-            confirmed_by_id,
-            status: MentorshipMatchStatus::Active,
-            starts_at,
-            ends_at: None,
-        })
+        pairing.suggestion_id = Some(suggestion.id());
+        Ok(pairing)
     }
 
     /// Encerra o vínculo: preenche `ends_at`, passa a `ended` e libera a capacidade do calouro.
@@ -558,14 +566,16 @@ mod tests {
         let confirmed_by = Uuid::new_v4();
 
         let pairing = MentorshipMatch::accept_suggestion(
-            Uuid::new_v4(),
             &program,
             &run,
             &mut suggestion,
             &mentor,
             &mentee,
-            confirmed_by,
-            at(2026, 4, 3),
+            MatchConfirmation {
+                id: Uuid::new_v4(),
+                confirmed_by_id: confirmed_by,
+                starts_at: at(2026, 4, 3),
+            },
             &[],
         )
         .unwrap();
@@ -591,14 +601,16 @@ mod tests {
 
         assert_eq!(
             MentorshipMatch::accept_suggestion(
-                Uuid::new_v4(),
                 &program,
                 &other_run,
                 &mut suggestion,
                 &mentor,
                 &mentee,
-                confirmed_by,
-                at(2026, 4, 3),
+                MatchConfirmation {
+                    id: Uuid::new_v4(),
+                    confirmed_by_id: confirmed_by,
+                    starts_at: at(2026, 4, 3),
+                },
                 &[],
             )
             .err(),
@@ -608,14 +620,16 @@ mod tests {
 
         assert_eq!(
             MentorshipMatch::accept_suggestion(
-                Uuid::new_v4(),
                 &program,
                 &run,
                 &mut suggestion,
                 &mentor,
                 &other_mentee,
-                confirmed_by,
-                at(2026, 4, 3),
+                MatchConfirmation {
+                    id: Uuid::new_v4(),
+                    confirmed_by_id: confirmed_by,
+                    starts_at: at(2026, 4, 3),
+                },
                 &[],
             )
             .err(),
@@ -626,14 +640,16 @@ mod tests {
         suggestion.reject().unwrap();
         assert_eq!(
             MentorshipMatch::accept_suggestion(
-                Uuid::new_v4(),
                 &program,
                 &run,
                 &mut suggestion,
                 &mentor,
                 &mentee,
-                confirmed_by,
-                at(2026, 4, 3),
+                MatchConfirmation {
+                    id: Uuid::new_v4(),
+                    confirmed_by_id: confirmed_by,
+                    starts_at: at(2026, 4, 3),
+                },
                 &[],
             )
             .err(),
@@ -666,14 +682,16 @@ mod tests {
 
         assert_eq!(
             MentorshipMatch::accept_suggestion(
-                Uuid::new_v4(),
                 &program,
                 &run,
                 &mut suggestion,
                 &mentor_b,
                 &mentee,
-                Uuid::new_v4(),
-                at(2026, 4, 3),
+                MatchConfirmation {
+                    id: Uuid::new_v4(),
+                    confirmed_by_id: Uuid::new_v4(),
+                    starts_at: at(2026, 4, 3),
+                },
                 &[existing],
             )
             .err(),

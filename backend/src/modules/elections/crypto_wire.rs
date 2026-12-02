@@ -9,9 +9,9 @@ use std::{collections::HashSet, fmt};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use crypto_bigint::U2048;
-use rand::rngs::OsRng;
+use num_bigint_dig::BigUint;
 use rsa::{
-    BigUint, Pss, RsaPrivateKey, RsaPublicKey,
+    BoxedUint, PrivateKey, PublicKey,
     pkcs8::{DecodePrivateKey, DecodePublicKey, EncodePublicKey},
     traits::PublicKeyParts,
 };
@@ -283,9 +283,9 @@ fn decode_base64(value: &str) -> Result<Vec<u8>, CryptoWireError> {
     Ok(bytes)
 }
 
-fn decode_public_key(encoded: &str) -> Result<(RsaPublicKey, Vec<u8>), CryptoWireError> {
+fn decode_public_key(encoded: &str) -> Result<(PublicKey, Vec<u8>), CryptoWireError> {
     let bytes = decode_base64(encoded)?;
-    let key = RsaPublicKey::from_public_key_der(&bytes).map_err(|_| CryptoWireError::PublicKey)?;
+    let key = PublicKey::from_public_key_der(&bytes).map_err(|_| CryptoWireError::PublicKey)?;
     check_rsa_profile(&key)?;
     // A reserialização também impõe DER/SPKI rsaEncryption canônico, sem cauda.
     let canonical = key
@@ -297,8 +297,9 @@ fn decode_public_key(encoded: &str) -> Result<(RsaPublicKey, Vec<u8>), CryptoWir
     Ok((key, bytes))
 }
 
-fn check_rsa_profile(key: &RsaPublicKey) -> Result<(), CryptoWireError> {
-    if !matches!(key.n().bits(), 2048 | 3072 | 4096) || key.e() != &BigUint::from(65_537_u32) {
+fn check_rsa_profile(key: &PublicKey) -> Result<(), CryptoWireError> {
+    if !matches!(key.n().bit_width(), 2048 | 3072 | 4096) || key.e() != &BoxedUint::from(65_537_u32)
+    {
         return Err(CryptoWireError::PublicKey);
     }
     Ok(())
@@ -380,7 +381,7 @@ pub fn verify_signed_object(
     let signature = decode_base64(string(envelope, "signature")?)?;
     let digest = Sha256::digest(signature_input(&envelope["payload"])?);
     public_key
-        .verify(Pss::new_with_salt::<Sha256>(32), &digest, &signature)
+        .pss_verify_prehash::<rsa::sha2::Sha256>(&digest, &signature)
         .map_err(|_| CryptoWireError::Signature)
 }
 
@@ -735,21 +736,21 @@ pub(crate) fn verify_ballot_value(
 /// Não implementa Debug/Serialize para evitar exposição acidental da chave.
 #[derive(Clone)]
 pub struct ServerSigner {
-    key: RsaPrivateKey,
+    key: PrivateKey,
 }
 
 impl ServerSigner {
     /// Carrega PKCS#8 PEM e confere os parâmetros exigidos pelo protocolo.
     pub fn from_pkcs8_pem(pem: &str) -> Result<Self, CryptoWireError> {
-        let key = RsaPrivateKey::from_pkcs8_pem(pem).map_err(|_| CryptoWireError::Signing)?;
+        let key = PrivateKey::from_pkcs8_pem(pem).map_err(|_| CryptoWireError::Signing)?;
         key.validate().map_err(|_| CryptoWireError::Signing)?;
-        check_rsa_profile(&RsaPublicKey::from(&key)).map_err(|_| CryptoWireError::Signing)?;
+        check_rsa_profile(&PublicKey::from(&key)).map_err(|_| CryptoWireError::Signing)?;
         Ok(Self { key })
     }
 
     /// Chave pública SPKI DER em Base64url canônico, sem padding.
     pub fn public_key_base64(&self) -> Result<String, CryptoWireError> {
-        let der = RsaPublicKey::from(&self.key)
+        let der = PublicKey::from(&self.key)
             .to_public_key_der()
             .map_err(|_| CryptoWireError::Signing)?;
         Ok(URL_SAFE_NO_PAD.encode(der.as_bytes()))
@@ -763,11 +764,7 @@ impl ServerSigner {
         let digest = Sha256::digest(signature_input(payload)?);
         let signature = self
             .key
-            .sign_with_rng(
-                &mut OsRng,
-                Pss::new_blinded_with_salt::<Sha256>(32),
-                &digest,
-            )
+            .pss_sign_prehash::<rsa::sha2::Sha256>(&digest)
             .map_err(|_| CryptoWireError::Signing)?;
         let envelope = json!({"payload":payload,"signature":URL_SAFE_NO_PAD.encode(signature)});
         if serde_json::to_vec(&envelope)
