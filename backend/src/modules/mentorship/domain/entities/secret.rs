@@ -166,7 +166,6 @@ fn normalize_non_empty(value: &str) -> Result<String, InvalidSecret> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::mentorship::domain::entities::participant::EnrollmentDetails;
     use crate::modules::mentorship::domain::entities::program::{MentorshipProgram, ProgramConfig};
     use crate::modules::mentorship::domain::{MatchingStrategy, MentorshipParticipantRole};
     use chrono::TimeZone;
@@ -200,11 +199,9 @@ mod tests {
             program,
             Uuid::new_v4(),
             Uuid::new_v4(),
-            EnrollmentDetails {
-                role: MentorshipParticipantRole::Calouro,
-                include_other_courses_in_quiz: false,
-                joined_at: at(2026, 4, 1),
-            },
+            MentorshipParticipantRole::Calouro,
+            false,
+            at(2026, 4, 1),
             &[],
         )
         .unwrap()
