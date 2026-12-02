@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: CApp API
-  version: 5.3.0
+  version: 5.4.0
   description: |
     Contrato das rotas atualmente implementadas no backend CApp.
     Os caminhos são servidos sem prefixo /v1.
@@ -19,6 +19,7 @@ info:
     A partir de 4.1.0, as leituras do quadro eleitoral e de seu checkpoint são públicas.
     A versão 4.2.0 acrescenta o cadastro privado da chave quando a eleição o exige.
     A versão 4.3.0 recebe cédulas cifradas e assinadas no dispositivo.
+    A versão 5.4.0 acrescenta a configuração HTTP do programa de apadrinhamento.
 
     A verificação institucional valida um Firebase ID token e um Microsoft access
     token da mesma pessoa, consulta a instituição pelo tenant Microsoft, verifica
@@ -49,6 +50,11 @@ tags:
 
   - name: Materiais
     description: Publicação e consulta de materiais acadêmicos no contexto de um CA.
+
+  - name: Apadrinhamento
+    description: |
+      Configuração do programa de apadrinhamento do Centro Acadêmico (§ 9.4 e § 9.6).
+      Participantes, pareamento e matching automático ficam fora deste recorte.
 
 paths:
   /materials/contexts:
@@ -4299,6 +4305,467 @@ paths:
                   message: Esta consulta estudantil encontra-se encerrada
                   details: null
 
+  /ca/{caId}/mentorship/programs:
+    parameters:
+      - $ref: "#/components/parameters/MentorshipCenterId"
+    post:
+      operationId: createMentorshipProgram
+      tags: [Apadrinhamento]
+      summary: Criar programa de apadrinhamento em rascunho
+      description: |
+        Cria o programa no estado `draft` com a configuração inicial.
+        Exige conta autenticada e a permissão provisória de gerenciar o
+        apadrinhamento (criador do CA). Campos desconhecidos no corpo são
+        recusados. No MVP, somente `matchingStrategy: manual` é aceita.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProgramConfigurationRequest"
+            example:
+              name: Apadrinhamento 2026.1
+              matchingStrategy: manual
+              mentorsPerMentee: 2
+              allowOtherCourses: true
+              startsAt: "2026-03-01T12:00:00Z"
+              endsAt: "2026-07-01T12:00:00Z"
+      responses:
+        "201":
+          description: Programa criado em rascunho.
+          headers:
+            Cache-Control:
+              description: Sempre `no-store`.
+              schema: {type: string, const: no-store}
+            Location:
+              description: Caminho absoluto da configuração do programa criado.
+              schema: {type: string, format: uri-reference}
+              example: /mentorship/programs/00000000-0000-0000-0000-000000000100/configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MentorshipProgramResponse"
+              example:
+                id: "00000000-0000-0000-0000-000000000100"
+                caId: "00000000-0000-0000-0000-000000000001"
+                createdById: "00000000-0000-0000-0000-000000000010"
+                name: Apadrinhamento 2026.1
+                status: draft
+                matchingStrategy: manual
+                mentorsPerMentee: 2
+                allowOtherCourses: true
+                startsAt: "2026-03-01T12:00:00Z"
+                endsAt: "2026-07-01T12:00:00Z"
+                enabledStrategies: [manual]
+        "400":
+          description: |
+            invalid_program_configuration — JSON inválido, campos desconhecidos,
+            tipos incompatíveis, nome vazio, limite não positivo ou janela de datas inválida.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: invalid_program_configuration
+                  message: Configuração do programa inválida
+                  details: null
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          description: |
+            mentorship_forbidden, app_check_required ou app_check_invalid —
+            sem permissão de gestão ou App Check recusado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: mentorship_forbidden
+                  message: Sem permissão para gerenciar o apadrinhamento
+                  details: null
+        "413":
+          description: payload_too_large — corpo acima do limite de 16 KiB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: payload_too_large
+                  message: A configuração excede o limite de tamanho.
+                  details: null
+        "415":
+          description: unsupported_media_type — corpo que não é application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: unsupported_media_type
+                  message: Envie a configuração como application/json.
+                  details: null
+        "422":
+          description: |
+            matching_strategy_unavailable — estratégia conhecida, porém ainda
+            não habilitada no MVP. O detalhe nomeia a estratégia recusada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: matching_strategy_unavailable
+                  message: "Estratégia de matching indisponível: neural"
+                  details:
+                    strategy: neural
+        "500":
+          $ref: "#/components/responses/AccountInternalError"
+        "503":
+          $ref: "#/components/responses/AccountServiceUnavailable"
+
+  /mentorship/programs/{programId}/configuration:
+    parameters:
+      - $ref: "#/components/parameters/MentorshipProgramId"
+    get:
+      operationId: readMentorshipProgramConfiguration
+      tags: [Apadrinhamento]
+      summary: Ler configuração e estado do programa
+      description: |
+        Devolve a configuração vigente, o estado do ciclo de vida e as
+        estratégias habilitadas no servidor. Exige permissão de gestão do
+        apadrinhamento (criador do programa ou do CA).
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      responses:
+        "200":
+          description: Configuração e estado atuais.
+          headers:
+            Cache-Control:
+              description: Sempre `no-store`.
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MentorshipProgramResponse"
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          description: mentorship_forbidden, app_check_required ou app_check_invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: mentorship_forbidden
+                  message: Sem permissão para gerenciar o apadrinhamento
+                  details: null
+        "404":
+          description: mentorship_not_found — programa inexistente.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: mentorship_not_found
+                  message: Programa de apadrinhamento ou CA não encontrado.
+                  details: null
+        "500":
+          $ref: "#/components/responses/AccountInternalError"
+        "503":
+          $ref: "#/components/responses/AccountServiceUnavailable"
+    put:
+      operationId: configureMentorshipProgram
+      tags: [Apadrinhamento]
+      summary: Substituir a configuração do programa
+      description: |
+        Substitui a configuração inteira. `endsAt` ausente ou `null` remove o
+        término da vigência. A resposta inclui o efeito da mudança sobre o que
+        já existe; nada retroage em participantes ou vínculos. Programas
+        encerrados não podem ser reconfigurados (409).
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProgramConfigurationRequest"
+            example:
+              name: Apadrinhamento 2026.1
+              matchingStrategy: manual
+              mentorsPerMentee: 1
+              allowOtherCourses: false
+              startsAt: "2026-03-01T12:00:00Z"
+              endsAt: null
+      responses:
+        "200":
+          description: Programa gravado e efeito da reconfiguração.
+          headers:
+            Cache-Control:
+              description: Sempre `no-store`.
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfiguredMentorshipProgramResponse"
+              example:
+                program:
+                  id: "00000000-0000-0000-0000-000000000100"
+                  caId: "00000000-0000-0000-0000-000000000001"
+                  createdById: "00000000-0000-0000-0000-000000000010"
+                  name: Apadrinhamento 2026.1
+                  status: draft
+                  matchingStrategy: manual
+                  mentorsPerMentee: 1
+                  allowOtherCourses: false
+                  startsAt: "2026-03-01T12:00:00Z"
+                  endsAt: null
+                  enabledStrategies: [manual]
+                effect:
+                  previousStrategy: manual
+                  strategyChanged: false
+                  previousMentorsPerMentee: 2
+                  mentorsPerMenteeReduced: true
+                  otherCoursesDisabled: true
+                  requiresExistingReview: true
+        "400":
+          description: invalid_program_configuration — configuração inválida ou JSON rejeitado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: invalid_program_configuration
+                  message: Configuração do programa inválida
+                  details: null
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          description: mentorship_forbidden, app_check_required ou app_check_invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: mentorship_forbidden
+                  message: Sem permissão para gerenciar o apadrinhamento
+                  details: null
+        "404":
+          description: mentorship_not_found — programa inexistente.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: mentorship_not_found
+                  message: Programa de apadrinhamento ou CA não encontrado.
+                  details: null
+        "409":
+          description: invalid_program_state — estado atual não permite reconfigurar.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: invalid_program_state
+                  message: O estado atual do programa não permite esta operação
+                  details: null
+        "413":
+          description: payload_too_large — corpo acima do limite de 16 KiB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "415":
+          description: unsupported_media_type — corpo que não é application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: matching_strategy_unavailable — estratégia ainda não habilitada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: matching_strategy_unavailable
+                  message: "Estratégia de matching indisponível: criteria"
+                  details:
+                    strategy: criteria
+        "500":
+          $ref: "#/components/responses/AccountInternalError"
+        "503":
+          $ref: "#/components/responses/AccountServiceUnavailable"
+
+  /mentorship/programs/{programId}/open:
+    parameters:
+      - $ref: "#/components/parameters/MentorshipProgramId"
+    post:
+      operationId: openMentorshipProgram
+      tags: [Apadrinhamento]
+      summary: Abrir programa em rascunho
+      description: |
+        Transiciona um programa `draft` para `open`. Abrir um programa já
+        aberto ou encerrado retorna 409.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      responses:
+        "200":
+          description: Programa aberto.
+          headers:
+            Cache-Control:
+              description: Sempre `no-store`.
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MentorshipProgramResponse"
+              example:
+                id: "00000000-0000-0000-0000-000000000100"
+                caId: "00000000-0000-0000-0000-000000000001"
+                createdById: "00000000-0000-0000-0000-000000000010"
+                name: Apadrinhamento 2026.1
+                status: open
+                matchingStrategy: manual
+                mentorsPerMentee: 1
+                allowOtherCourses: false
+                startsAt: "2026-03-01T12:00:00Z"
+                endsAt: null
+                enabledStrategies: [manual]
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          description: mentorship_forbidden, app_check_required ou app_check_invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: mentorship_forbidden
+                  message: Sem permissão para gerenciar o apadrinhamento
+                  details: null
+        "404":
+          description: mentorship_not_found — programa inexistente.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: mentorship_not_found
+                  message: Programa de apadrinhamento ou CA não encontrado.
+                  details: null
+        "409":
+          description: invalid_program_state — apenas programas em rascunho podem ser abertos.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: invalid_program_state
+                  message: O estado atual do programa não permite esta operação
+                  details: null
+        "500":
+          $ref: "#/components/responses/AccountInternalError"
+        "503":
+          $ref: "#/components/responses/AccountServiceUnavailable"
+
+  /mentorship/programs/{programId}/close:
+    parameters:
+      - $ref: "#/components/parameters/MentorshipProgramId"
+    post:
+      operationId: closeMentorshipProgram
+      tags: [Apadrinhamento]
+      summary: Encerrar programa aberto
+      description: |
+        Transiciona um programa `open` para `closed`. Vínculos vigentes não
+        são encerrados por esta operação. Encerrar um programa que não está
+        aberto retorna 409.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      responses:
+        "200":
+          description: Programa encerrado.
+          headers:
+            Cache-Control:
+              description: Sempre `no-store`.
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MentorshipProgramResponse"
+              example:
+                id: "00000000-0000-0000-0000-000000000100"
+                caId: "00000000-0000-0000-0000-000000000001"
+                createdById: "00000000-0000-0000-0000-000000000010"
+                name: Apadrinhamento 2026.1
+                status: closed
+                matchingStrategy: manual
+                mentorsPerMentee: 1
+                allowOtherCourses: false
+                startsAt: "2026-03-01T12:00:00Z"
+                endsAt: null
+                enabledStrategies: [manual]
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          description: mentorship_forbidden, app_check_required ou app_check_invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: mentorship_forbidden
+                  message: Sem permissão para gerenciar o apadrinhamento
+                  details: null
+        "404":
+          description: mentorship_not_found — programa inexistente.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: mentorship_not_found
+                  message: Programa de apadrinhamento ou CA não encontrado.
+                  details: null
+        "409":
+          description: invalid_program_state — apenas programas abertos podem ser encerrados.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: invalid_program_state
+                  message: O estado atual do programa não permite esta operação
+                  details: null
+        "500":
+          $ref: "#/components/responses/AccountInternalError"
+        "503":
+          $ref: "#/components/responses/AccountServiceUnavailable"
+
 components:
   parameters:
     MaterialCenterId:
@@ -4334,6 +4801,22 @@ components:
       name: pollId
       required: true
       description: Identificador único da consulta estudantil (UUID).
+      schema:
+        type: string
+        format: uuid
+    MentorshipCenterId:
+      in: path
+      name: caId
+      required: true
+      description: UUID do Centro Acadêmico dono do programa.
+      schema:
+        type: string
+        format: uuid
+    MentorshipProgramId:
+      in: path
+      name: programId
+      required: true
+      description: UUID do programa de apadrinhamento.
       schema:
         type: string
         format: uuid
@@ -5581,3 +6064,150 @@ components:
           type: string
           format: date-time
           description: Instante em que o voto foi registrado.
+    MatchingStrategy:
+      type: string
+      description: |
+        Estratégia de matching do programa. Os quatro rótulos existem no
+        contrato; no MVP o servidor só aceita `manual` e responde 422 para as
+        demais.
+      enum: [manual, criteria, secrets, neural]
+    MentorshipProgramStatus:
+      type: string
+      description: Estado do ciclo de vida do programa.
+      enum: [draft, open, closed]
+    ProgramConfigurationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - matchingStrategy
+        - mentorsPerMentee
+        - allowOtherCourses
+        - startsAt
+      properties:
+        name:
+          type: string
+          description: Nome apresentado do programa.
+          example: Apadrinhamento 2026.1
+        matchingStrategy:
+          $ref: "#/components/schemas/MatchingStrategy"
+        mentorsPerMentee:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Máximo de padrinhos vigentes por calouro.
+          example: 2
+        allowOtherCourses:
+          type: boolean
+          description: Se aceita veteranos de outros cursos (§ 9.6).
+          example: true
+        startsAt:
+          type: string
+          format: date-time
+          description: Início da vigência em UTC (RFC 3339).
+          example: "2026-03-01T12:00:00Z"
+        endsAt:
+          type: [string, "null"]
+          format: date-time
+          description: |
+            Término da vigência em UTC, ou `null`/ausente para vigência sem
+            término. Em `PUT`, ausência ou `null` remove o término anterior.
+          example: "2026-07-01T12:00:00Z"
+    MentorshipProgramResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - caId
+        - createdById
+        - name
+        - status
+        - matchingStrategy
+        - mentorsPerMentee
+        - allowOtherCourses
+        - startsAt
+        - endsAt
+        - enabledStrategies
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identificador do programa.
+        caId:
+          type: string
+          format: uuid
+          description: Centro Acadêmico dono do programa.
+        createdById:
+          type: string
+          format: uuid
+          description: Conta que criou o programa.
+        name:
+          type: string
+          description: Nome apresentado do programa.
+        status:
+          $ref: "#/components/schemas/MentorshipProgramStatus"
+        matchingStrategy:
+          $ref: "#/components/schemas/MatchingStrategy"
+        mentorsPerMentee:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Máximo de padrinhos vigentes por calouro.
+        allowOtherCourses:
+          type: boolean
+          description: Se aceita veteranos de outros cursos (§ 9.6).
+        startsAt:
+          type: string
+          format: date-time
+          description: Início da vigência em UTC.
+        endsAt:
+          type: [string, "null"]
+          format: date-time
+          description: Término da vigência em UTC, ou null quando não há.
+        enabledStrategies:
+          type: array
+          description: Estratégias que o servidor aceita ativar hoje.
+          items:
+            $ref: "#/components/schemas/MatchingStrategy"
+          example: [manual]
+    ReconfigurationEffectResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - previousStrategy
+        - strategyChanged
+        - previousMentorsPerMentee
+        - mentorsPerMenteeReduced
+        - otherCoursesDisabled
+        - requiresExistingReview
+      properties:
+        previousStrategy:
+          $ref: "#/components/schemas/MatchingStrategy"
+        strategyChanged:
+          type: boolean
+          description: Se a estratégia ativa mudou.
+        previousMentorsPerMentee:
+          type: integer
+          format: int32
+          description: Limite de padrinhos por calouro antes da mudança.
+        mentorsPerMenteeReduced:
+          type: boolean
+          description: Se o limite de padrinhos foi reduzido.
+        otherCoursesDisabled:
+          type: boolean
+          description: Se o alcance multicurso foi desligado.
+        requiresExistingReview:
+          type: boolean
+          description: |
+            Se há participantes ou vínculos existentes que o gestor deve
+            revisar. Nada disso retroage no servidor.
+    ConfiguredMentorshipProgramResponse:
+      type: object
+      additionalProperties: false
+      required: [program, effect]
+      properties:
+        program:
+          $ref: "#/components/schemas/MentorshipProgramResponse"
+        effect:
+          $ref: "#/components/schemas/ReconfigurationEffectResponse"
+
