@@ -40,6 +40,9 @@
 /// I/O local já iniciado pode concluir sem publicar estado depois do descarte.
 library;
 
+import '../modules/faq/faq.dart';
+import '../modules/faq/infrastructure/backend_faq_gateway.dart';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
@@ -50,11 +53,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../infrastructure/backend/backend_api.dart';
+import '../modules/demands/demands.dart';
+import '../modules/demands/infrastructure/backend/backend_demands_gateway.dart';
 import '../modules/elections/elections.dart';
 import '../modules/elections/infrastructure/backend/voter_registration_gateway.dart';
 import '../modules/elections/infrastructure/device_voter_keys.dart';
 import '../modules/elections/infrastructure/election_failure_adapter.dart';
 import '../modules/elections/infrastructure/secret_voting.dart';
+import '../modules/events/events.dart';
+import '../modules/events/infrastructure/backend_events_gateway.dart';
 import '../modules/identity/application/institutional_auth_service.dart';
 import '../modules/identity/identity.dart';
 import '../modules/identity/infrastructure/backend/backend_institutional_identity_gateway.dart';
@@ -67,6 +74,9 @@ import '../modules/mentorship/infrastructure/backend/backend_program_configurati
 import '../modules/mentorship/mentorship.dart';
 import '../modules/identity/infrastructure/microsoft/msal_client.dart';
 import '../modules/identity/infrastructure/microsoft/msal_microsoft_token_provider.dart';
+import '../modules/materials/infrastructure/backend_materials_gateway.dart';
+import '../modules/materials/infrastructure/material_device.dart';
+import '../modules/materials/materials.dart';
 import 'backend_readiness_controller.dart';
 
 /// Proprietário do transporte e dos controladores compartilhados.
@@ -143,6 +153,40 @@ final class AppDependencies {
     _voterRegistrationGateway,
     _currentAccount,
     _preferences,
+  );
+
+  /// Porta de consulta de eventos publicados e seus detalhes no backend.
+  late final EventsGateway eventsGateway = BackendEventsGateway(
+    _backendApi.events,
+  );
+
+  final MaterialDevice materialDevice = const PlatformMaterialDevice();
+
+  MaterialsGateway materialsFor(UuidValue account) =>
+      BackendMaterialsGateway(_backendApi.materials, () {
+        if (_currentAccount() != account) {
+          throw const MaterialFailure('A conta ativa mudou.');
+        }
+      });
+
+  /// Porta de acesso remoto do módulo de demandas.
+  late final DemandsGateway demandsGateway = BackendDemandsGateway(
+    _backendApi.demands,
+  );
+
+  /// Gateway de acesso ao módulo de FAQ no backend CApp.
+  late final FaqGateway faqGateway = BackendFaqGateway(_backendApi.faq);
+
+  /// Cria um controlador de FAQ vinculado ao Centro Acadêmico ativo.
+  FaqController createFaqController({
+    UuidValue? academicCenterId,
+    String? academicCenterName,
+    bool canManage = false,
+  }) => FaqController(
+    gateway: faqGateway,
+    academicCenterId: academicCenterId,
+    academicCenterName: academicCenterName,
+    canManage: canManage,
   );
 
   /// Coordenação exposta à interface pela API pública do módulo.

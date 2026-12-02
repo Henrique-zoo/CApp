@@ -47,7 +47,15 @@ Iterable<File> _sources(String root) => Directory(root)
 /// Registra os limites fiscalizáveis pelas diretivas das bibliotecas.
 void main() {
   test('aplicação não depende de outras camadas ou módulos', () {
-    for (final module in ['identity', 'elections', 'mentorship']) {
+    for (final module in [
+      'identity',
+      'elections',
+      'events',
+      'materials',
+      'demands',
+      'faq',
+      'mentorship',
+    ]) {
       final path = 'lib/src/modules/$module/application';
       final root = Directory(path).absolute.uri.toString();
       for (final source in _sources(path)) {
@@ -64,27 +72,31 @@ void main() {
   });
 
   test('apresentação preserva as fronteiras do módulo e dos adaptadores', () {
-    final identity = Directory('lib/src/modules/identity').absolute.uri
-        .toString();
     final sharedPresentation = File('lib/src/presentation/presentation.dart')
         .absolute
         .uri
         .toString();
-    for (final source in _sources('lib/src/modules/identity/presentation')) {
-      for (final uri in _directives(source)) {
-        if (_isExternalDependency(uri)) continue;
-        final target = _target(source, uri);
-        if (target == sharedPresentation) continue;
-        expect(
-          target.startsWith(identity),
-          isTrue,
-          reason: '${source.path} depende de $uri',
-        );
-        expect(
-          target.contains('/infrastructure/'),
-          isFalse,
-          reason: '${source.path} acessa uma implementação',
-        );
+    for (final moduleName in ['identity', 'events', 'demands']) {
+      final moduleRoot = Directory('lib/src/modules/$moduleName').absolute.uri
+          .toString();
+      for (final source in _sources(
+        'lib/src/modules/$moduleName/presentation',
+      )) {
+        for (final uri in _directives(source)) {
+          if (_isExternalDependency(uri)) continue;
+          final target = _target(source, uri);
+          if (target == sharedPresentation) continue;
+          expect(
+            target.startsWith(moduleRoot),
+            isTrue,
+            reason: '${source.path} depende de $uri',
+          );
+          expect(
+            target.contains('/infrastructure/'),
+            isFalse,
+            reason: '${source.path} acessa uma implementação',
+          );
+        }
       }
     }
   });
@@ -155,6 +167,14 @@ void main() {
       ('lib/src/modules/identity/identity.dart', 'application/'),
       ('lib/src/modules/identity/identity_widgets.dart', 'presentation/'),
       ('lib/src/modules/elections/elections.dart', 'application/'),
+      ('lib/src/modules/events/events.dart', 'application/'),
+      ('lib/src/modules/events/events_widgets.dart', 'presentation/'),
+      ('lib/src/modules/materials/materials.dart', 'application/'),
+      ('lib/src/modules/materials/materials_widgets.dart', 'presentation/'),
+      ('lib/src/modules/demands/demands.dart', 'application/'),
+      ('lib/src/modules/demands/demands_widgets.dart', 'presentation/'),
+      ('lib/src/modules/faq/faq.dart', 'application/'),
+      ('lib/src/modules/faq/faq_widgets.dart', 'presentation/'),
       ('lib/src/modules/mentorship/mentorship.dart', 'application/'),
       ('lib/src/modules/mentorship/mentorship_widgets.dart', 'presentation/'),
     ]) {

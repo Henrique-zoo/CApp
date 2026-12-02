@@ -43,6 +43,7 @@ library;
 
 import 'package:capp/src/presentation/presentation.dart';
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
 import '../modules/identity/identity.dart';
 import '../modules/identity/identity_widgets.dart';
@@ -69,6 +70,12 @@ class CApp extends StatelessWidget {
     required this.sessionController,
     required this.backendReadinessController,
     this.electionHome,
+    this.eventsHome,
+    this.eventsHomeBuilder,
+    this.materialsBuilder,
+    this.demandsHome,
+    this.demandsHomeBuilder,
+    this.faqHome,
     this.mentorshipHome,
   });
 
@@ -80,6 +87,26 @@ class CApp extends StatelessWidget {
 
   /// Conteúdo eleitoral apresentado no Início após o login institucional.
   final Widget? electionHome;
+
+  /// Agenda de eventos publicados apresentada na aba Eventos.
+  final Widget? eventsHome;
+
+  /// Construtor opcional da aba Eventos com acesso ao estado autenticado da sessão.
+  final Widget Function(BuildContext context, SessionSignedIn state)?
+  eventsHomeBuilder;
+
+  /// Entrada do módulo de materiais vinculada à conta da sessão.
+  final Widget Function(UuidValue)? materialsBuilder;
+
+  /// Conteúdo de demandas apresentado diretamente na aba Demandas.
+  final Widget? demandsHome;
+
+  /// Construtor opcional da aba Demandas com acesso ao estado da sessão atual.
+  final Widget Function(BuildContext context, SessionSignedIn state)?
+  demandsHomeBuilder;
+
+  /// Conteúdo de FAQ apresentado na aba FAQ.
+  final Widget? faqHome;
 
   /// Configuração do apadrinhamento (§ 9.4), apresentada em aba própria.
   final Widget? mentorshipHome;
@@ -151,6 +178,9 @@ class CApp extends StatelessWidget {
                 state.failure == SessionFailure.signOutFailed
             ? cause
             : null;
+        final accountId = state.user?.id;
+        final student =
+            state.verification?.profile.affiliation is StudentAffiliation;
 
         return _buildApplication(
           TemporaryWarning(
@@ -159,6 +189,13 @@ class CApp extends StatelessWidget {
             child: MainPage(
               state: state,
               electionHome: electionHome,
+              eventsHome: eventsHomeBuilder?.call(context, state) ?? eventsHome,
+              materialsHome: student && accountId != null
+                  ? materialsBuilder?.call(accountId)
+                  : null,
+              demandsHome:
+                  demandsHomeBuilder?.call(context, state) ?? demandsHome,
+              faqHome: faqHome,
               mentorshipHome: mentorshipHome,
               onSignOut: (mode) => _signOut(mode: mode),
             ),

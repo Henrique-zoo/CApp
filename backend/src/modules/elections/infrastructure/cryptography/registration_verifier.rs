@@ -2,7 +2,6 @@
 //!
 //! Não interpreta JSON/HTTP, não consulta o cadastro e não decide elegibilidade.
 
-use rsa::Pss;
 use sha2::{Digest, Sha256};
 
 use crate::modules::elections::{
@@ -35,7 +34,7 @@ impl VoterKeyProofVerifier for RsaPssVoterKeyProofVerifier {
             .map_err(|_| RegistrationError::InvalidProof)?;
         let message = registration_message(election_id, account_id, proof.public_key())?;
         let digest = Sha256::digest(&message);
-        key.verify(Pss::new_with_salt::<Sha256>(32), &digest, proof.signature())
+        key.pss_verify_prehash::<rsa::sha2::Sha256>(&digest, proof.signature())
             .map_err(|_| RegistrationError::InvalidProof)?;
         Ok(VerifiedRegistrationKey::from_verified_proof(proof))
     }
