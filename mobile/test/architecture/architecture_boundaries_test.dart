@@ -54,6 +54,7 @@ void main() {
       'materials',
       'demands',
       'faq',
+      'mentorship',
     ]) {
       final path = 'lib/src/modules/$module/application';
       final root = Directory(path).absolute.uri.toString();
@@ -174,6 +175,8 @@ void main() {
       ('lib/src/modules/demands/demands_widgets.dart', 'presentation/'),
       ('lib/src/modules/faq/faq.dart', 'application/'),
       ('lib/src/modules/faq/faq_widgets.dart', 'presentation/'),
+      ('lib/src/modules/mentorship/mentorship.dart', 'application/'),
+      ('lib/src/modules/mentorship/mentorship_widgets.dart', 'presentation/'),
     ]) {
       for (final uri in _directives(File(api.$1))) {
         expect(uri.startsWith(api.$2), isTrue, reason: '${api.$1}: $uri');

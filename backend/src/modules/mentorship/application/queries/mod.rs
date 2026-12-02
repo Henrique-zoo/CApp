@@ -1,4 +1,8 @@
-//! Espaço reservado para consultas do módulo de apadrinhamento.
+//! Consultas do módulo de apadrinhamento.
 //!
-//! Ainda não define operações. Este módulo organizará os casos de uso de leitura
-//! e a obtenção dos dados necessários às respostas da aplicação.
+//! [`program`] reúne a leitura da configuração do programa. O caso de uso que a
+//! executa está em [`services`](super::services).
+
+pub mod program;
+
+pub use program::GetProgramConfiguration;

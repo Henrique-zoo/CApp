@@ -40,6 +40,30 @@ pub enum MatchingStrategy {
     Neural,
 }
 
+impl MatchingStrategy {
+    /// Estratégias que o produto permite ativar no MVP.
+    ///
+    /// Hoje só o pareamento manual tem implementação. As demais continuam
+    /// representáveis (enum PostgreSQL e execuções já gravadas), mas a
+    /// configuração do programa as recusa até existir o método correspondente.
+    pub const ENABLED_IN_MVP: &'static [Self] = &[Self::Manual];
+
+    /// Indica se a estratégia pode ser ativada em um programa no MVP.
+    pub fn is_enabled(self) -> bool {
+        Self::ENABLED_IN_MVP.contains(&self)
+    }
+
+    /// Rótulo estável, idêntico ao do enum PostgreSQL.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Manual => "manual",
+            Self::Criteria => "criteria",
+            Self::Secrets => "secrets",
+            Self::Neural => "neural",
+        }
+    }
+}
+
 /// Papel do participante no programa: veterano/padrinho ou calouro/afilhado.
 ///
 /// Mapeado ao enum PostgreSQL `mentorship_participant_role`, com

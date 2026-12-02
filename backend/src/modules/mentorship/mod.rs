@@ -9,9 +9,11 @@
 //! e o vínculo ([`MentorshipMatch`](domain::entities::MentorshipMatch)).
 //!
 //! O esquema PostgreSQL (tipos, tabelas, restrições e gatilhos) é criado pela
-//! migration `20261129120000_create_mentorship_tables.sql`. As camadas [`api`],
-//! [`application`] e [`infrastructure`] continuam reservadas; este módulo ainda
-//! não expõe HTTP, casos de uso nem repositório.
+//! migration `20261129120000_create_mentorship_tables.sql`. [`application`]
+//! define os casos de uso de configuração do programa e suas portas;
+//! [`infrastructure`] os implementa em PostgreSQL (repositório com
+//! `SELECT ... FOR UPDATE` e autorização provisória, que não é RBAC). A camada
+//! [`api`] expõe as rotas de configuração, abertura e encerramento do programa.
 
 pub mod api;
 pub mod application;

@@ -564,9 +564,101 @@ Inclui:
 
 O esquema PostgreSQL está na migration `20261129120000_create_mentorship_tables.sql`
 (seção 11 do [modelo relacional](../MODELO_ENTIDADE_RELACIONAMENTO.md)) e o
-domínio Rust em `src/modules/mentorship/domain`. API, casos de uso e repositório
-continuam reservados e os cenários de `features/apadrinhamento.feature` seguem
-pendentes do backend.
+domínio Rust em `src/modules/mentorship/domain`. A configuração do programa
+(§ 9.4 e § 9.6 do relatório) tem casos de uso, repositório PostgreSQL e rotas
+HTTP. Participantes, pareamento, critérios, execuções e segredos de matching
+seguem apenas como domínio e esquema, sem API; os cenários de pareamento de
+`features/apadrinhamento.feature` continuam pendentes do backend.
+
+### Configuração do programa (§ 9.4 e § 9.6)
+
+O gestor do CA define, por programa:
+
+- **estratégia ativa** (`matchingStrategy`): `manual`, `criteria`, `secrets` ou `neural`;
+- **padrinhos por calouro** (`mentorsPerMentee`, inteiro ≥ 1);
+- **alcance multicurso** (`allowOtherCourses`): se aceita veteranos de cursos não
+  representados pelo CA (§ 9.6, Código 51);
+- **vigência** (`startsAt` e `endsAt`, esta opcional).
+
+No MVP só `manual` é ativável. As demais estratégias existem no tipo, mas o
+serviço as recusa com 422 até haver implementação (matching por critérios,
+segredos e rede neural são pós-MVP). A resposta traz `enabledStrategies`, para o
+cliente desativar as opções indisponíveis sem duplicar a regra. Isso é uma
+decisão de produto a confirmar na revisão.
+
+| Método e caminho | Comportamento |
+| --- | --- |
+| `POST /ca/{ca_id}/mentorship/programs` | Cria o programa em rascunho (201). |
+| `GET /mentorship/programs/{id}/configuration` | Lê configuração e estado. |
+| `PUT /mentorship/programs/{id}/configuration` | Substitui a configuração e devolve o efeito da mudança. |
+| `POST /mentorship/programs/{id}/open` | Abre um programa em rascunho. |
+| `POST /mentorship/programs/{id}/close` | Encerra um programa aberto. |
+
+As rotas ficam no grupo protegido por App Check e exigem conta autenticada.
+Recusas usam o envelope `ApiError`: 401 sem credencial, 403 sem permissão, 404
+para programa ou CA inexistente, 400 para configuração inválida, 409 para
+transição incompatível com o estado e 422 para estratégia não habilitada.
+Os contratos JSON (camelCase, campos desconhecidos recusados) estão em
+`src/modules/mentorship/api/dto.rs`.
+
+Organização do módulo:
+
+- `domain/rules/participation.rs`: `ParticipationPolicy`, derivada do programa
+  e usada tanto no pareamento manual quanto no filtro de candidatos das
+  estratégias automáticas, para a regra não divergir. Padrinho e afilhado não
+  precisam ser do mesmo curso; o curso só importa na inscrição do veterano
+  (`can_enroll_mentor`).
+- `domain/entities/program.rs`: `draft`, `open`, `close`, `reconfigure` e
+  `configuration_snapshot`, a fotografia gravada em
+  `matching_run.configuration_snapshot` para que mudanças futuras não reescrevam
+  execuções passadas.
+- `application`: comandos, consulta, erros tipados e as portas
+  `MentorshipProgramRepository`, `MentorshipAuthorization` e
+  `ParticipantCourseLookup`.
+- `infrastructure`: repositório `sqlx` sobre `mentorship_program`. Alterações em
+  programa existente leem com `SELECT ... FOR UPDATE`, de modo que configuração,
+  abertura, encerramento e confirmação de vínculos não corram entre si.
+
+**Mudanças não retroagem.** Com o programa aberto, reconfigurar vale para novas
+inscrições e novos vínculos:
+
+- reduzir `mentorsPerMentee` não encerra vínculos vigentes; só limita os novos;
+- desligar `allowOtherCourses` não remove participantes; veteranos já inscritos
+  com a preferência de outros cursos ficam marcados como incompatíveis;
+- trocar a estratégia não altera execuções já criadas.
+
+O `PUT` devolve `effect` (`strategyChanged`, `mentorsPerMenteeReduced`,
+`otherCoursesDisabled` e `requiresExistingReview`) para o gestor revisar o que
+já existe. Programa encerrado não pode ser reconfigurado.
+
+**Limitações provisórias**, cada uma isolada atrás de uma porta:
+
+- **Autorização, não é RBAC.** Ainda não existem tabelas de cargos e permissões;
+  a permissão "Gerenciar o apadrinhamento" é aproximada em
+  `infrastructure/authorization.rs`: criar programa exige ter criado o CA, e
+  ler, configurar, abrir e encerrar exige ter criado o programa ou o CA. Um CA
+  sem `created_by_id` não autoriza ninguém a criar programas. Quando o RBAC
+  existir, basta outra implementação de `MentorshipAuthorization`; serviço, API
+  e testes de aplicação não mudam.
+- **Curso do participante.** Ainda não existem `academic_enrollment` nem
+  `represented_course`. Em `infrastructure/course_lookup.rs`, os cursos
+  representados vêm de `academic_center_course` do CA do programa e o curso do
+  veterano vem de `institutional_verification.course_name`, aceito só com
+  verificação estudantil confirmada, não vencida, da instituição do CA e com
+  usuário não inativo. Trocar por `academic_enrollment` é uma nova
+  implementação de `ParticipantCourseLookup`; `ParticipationPolicy` não muda.
+
+Testes e rastreabilidade:
+
+- unidade (`cargo test --lib`): `ParticipationPolicy`, reconfiguração, estratégia
+  não suportada e limites de `mentors_per_mentee`;
+- integração: `tests/integration/repositories/mentorship_program.rs` (repositório,
+  inclusive concorrência com `FOR UPDATE`) e `tests/integration/http/mentorship.rs`;
+- BDD: regras de configuração em `features/apadrinhamento.feature` (estratégia,
+  padrinhos por calouro, alcance entre cursos e permissão), com steps em
+  `tests/cucumber/step_definitions/apadrinhamento.rs`.
+
+### Regras impostas pelo banco
 
 O banco impõe as regras que o domínio não consegue garantir sozinho: participantes
 e pares do mesmo programa (FKs compostas e gatilhos), padrinho `veterano` e afilhado
