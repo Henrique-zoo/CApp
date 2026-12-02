@@ -40,6 +40,21 @@ impl From<ProgramError> for ApiError {
             ProgramError::InvalidParticipant => {
                 (StatusCode::CONFLICT, "invalid_participant_state", None)
             }
+            ProgramError::PairingRefused(refusal) if refusal.is_incomplete() => (
+                StatusCode::BAD_REQUEST,
+                "pairing_selection_incomplete",
+                None,
+            ),
+            ProgramError::PairingRefused(refusal) if refusal.is_invalid_selection() => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_pairing",
+                Some(json!({ "reason": refusal.as_str() })),
+            ),
+            ProgramError::PairingRefused(refusal) => (
+                StatusCode::CONFLICT,
+                "pairing_conflict",
+                Some(json!({ "reason": refusal.as_str() })),
+            ),
             ProgramError::Storage(_) => {
                 tracing::warn!(%error, source = ?std::error::Error::source(&error),
                     "Falha de armazenamento no programa de apadrinhamento.");
@@ -86,6 +101,30 @@ pub(super) fn participant_query_error(_: QueryRejection) -> ApiError {
         StatusCode::BAD_REQUEST,
         "invalid_participant_filter",
         "Os filtros aceitos são role (calouro ou veterano) e status (active ou inactive).",
+        None,
+    )
+}
+
+/// Preserva o envelope de erro da API para rejeições do corpo do pareamento.
+///
+/// Tamanho e tipo de mídia mantêm seus status; campo extra ou identificador
+/// malformado é `invalid_pairing_request` (400). A seleção incompleta não chega
+/// aqui: o serviço a recusa como `pairing_selection_incomplete`.
+pub(super) fn pairing_body_error(rejection: JsonRejection) -> ApiError {
+    json_body_error(
+        rejection,
+        "O pareamento",
+        "invalid_pairing_request",
+        "Informe mentorId e menteeId como identificadores válidos.".to_owned(),
+    )
+}
+
+/// Recusa filtros de pareamento desconhecidos ou com valor inválido (400).
+pub(super) fn pairing_query_error(_: QueryRejection) -> ApiError {
+    ApiError::new(
+        StatusCode::BAD_REQUEST,
+        "invalid_pairing_filter",
+        "O único filtro aceito é status (active ou ended).",
         None,
     )
 }
@@ -183,6 +222,31 @@ mod tests {
             assert_eq!(status, StatusCode::FORBIDDEN);
             assert_eq!(body["error"]["code"], "mentorship_not_eligible");
             assert_eq!(body["error"]["details"]["reason"], label);
+        }
+    }
+
+    #[tokio::test]
+    async fn pairing_refusals_map_to_status_code_and_reason() {
+        use crate::modules::mentorship::application::error::PairingRefusal::*;
+
+        let cases = [
+            (IncompleteSelection, 400, "pairing_selection_incomplete"),
+            (SameParticipant, 422, "invalid_pairing"),
+            (RoleMismatch, 422, "invalid_pairing"),
+            (InactiveParticipant, 409, "pairing_conflict"),
+            (ProgramNotAcceptingPairings, 409, "pairing_conflict"),
+            (AlreadyPaired, 409, "pairing_conflict"),
+            (MentorCapacityReached, 409, "pairing_conflict"),
+        ];
+        for (refusal, status, code) in cases {
+            let (actual, body) = render(ProgramError::PairingRefused(refusal)).await;
+
+            assert_eq!(actual.as_u16(), status);
+            assert_eq!(body["error"]["code"], code);
+            assert_eq!(body["error"]["message"], refusal.message());
+            if status != 400 {
+                assert_eq!(body["error"]["details"]["reason"], refusal.as_str());
+            }
         }
     }
 

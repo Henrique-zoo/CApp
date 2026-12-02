@@ -1,5 +1,5 @@
-//! Contratos HTTP da configuração do programa (§ 9.4) e da inscrição e gestão
-//! de participantes (§ 9.1) do apadrinhamento.
+//! Contratos HTTP da configuração do programa (§ 9.4), da inscrição e gestão
+//! de participantes (§ 9.1) e do pareamento manual (§ 9.2) do apadrinhamento.
 //!
 //! Separam a mensagem da API do modelo de domínio: nomes em `camelCase`,
 //! estratégia e estado como textos estáveis e datas em RFC 3339 (UTC). As
@@ -14,12 +14,15 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::modules::mentorship::{
-    application::{ports::ParticipantSummary, services::ConfiguredProgram},
+    application::{
+        ports::{PairingSummary, ParticipantSummary},
+        services::ConfiguredProgram,
+    },
     domain::{
-        MatchingStrategy, MentorshipParticipantRole, MentorshipParticipantStatus,
-        MentorshipProgramStatus,
+        MatchingStrategy, MentorshipMatchStatus, MentorshipParticipantRole,
+        MentorshipParticipantStatus, MentorshipProgramStatus,
         entities::{
-            MentorshipParticipant, MentorshipProgram,
+            MentorshipMatch, MentorshipParticipant, MentorshipProgram,
             program::{ProgramConfig, ReconfigurationEffect},
         },
     },
@@ -339,6 +342,127 @@ impl From<Vec<ParticipantSummary>> for ParticipantListResponse {
     }
 }
 
+/// Situação do vínculo como trafega na API: `active` ou `ended`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum PairingStatusDto {
+    Active,
+    Ended,
+}
+
+impl From<MentorshipMatchStatus> for PairingStatusDto {
+    fn from(status: MentorshipMatchStatus) -> Self {
+        match status {
+            MentorshipMatchStatus::Active => Self::Active,
+            MentorshipMatchStatus::Ended => Self::Ended,
+        }
+    }
+}
+
+impl From<PairingStatusDto> for MentorshipMatchStatus {
+    fn from(status: PairingStatusDto) -> Self {
+        match status {
+            PairingStatusDto::Active => Self::Active,
+            PairingStatusDto::Ended => Self::Ended,
+        }
+    }
+}
+
+/// Corpo do pareamento manual: as inscrições do padrinho e do afilhado.
+///
+/// Os identificadores são opcionais na desserialização para a seleção
+/// incompleta chegar ao serviço, que a recusa com um motivo próprio (400
+/// `pairing_selection_incomplete`). Campo desconhecido ou identificador
+/// malformado é recusado aqui.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct AssignPairingRequest {
+    #[serde(default)]
+    pub(super) mentor_id: Option<Uuid>,
+    #[serde(default)]
+    pub(super) mentee_id: Option<Uuid>,
+}
+
+/// Filtro opcional da listagem de pareamentos (`?status=`).
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PairingListQuery {
+    pub(super) status: Option<PairingStatusDto>,
+}
+
+/// Vínculo entre um padrinho e um afilhado.
+///
+/// `mentorId` e `menteeId` são as inscrições no programa, não as contas.
+/// `endsAt` só vem preenchido depois do encerramento e `suggestionId` é nulo no
+/// pareamento manual.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PairingResponse {
+    id: Uuid,
+    program_id: Uuid,
+    mentor_id: Uuid,
+    mentee_id: Uuid,
+    suggestion_id: Option<Uuid>,
+    confirmed_by_id: Uuid,
+    status: PairingStatusDto,
+    starts_at: DateTime<Utc>,
+    ends_at: Option<DateTime<Utc>>,
+}
+
+impl From<&MentorshipMatch> for PairingResponse {
+    fn from(pairing: &MentorshipMatch) -> Self {
+        Self {
+            id: pairing.id(),
+            program_id: pairing.program_id(),
+            mentor_id: pairing.mentor_id(),
+            mentee_id: pairing.mentee_id(),
+            suggestion_id: pairing.suggestion_id(),
+            confirmed_by_id: pairing.confirmed_by_id(),
+            status: pairing.status().into(),
+            starts_at: pairing.starts_at(),
+            ends_at: pairing.ends_at(),
+        }
+    }
+}
+
+/// Linha da listagem do gestor: o vínculo e o nome e o curso de cada lado.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PairingSummaryResponse {
+    #[serde(flatten)]
+    pairing: PairingResponse,
+    mentor_display_name: String,
+    mentor_course_name: String,
+    mentee_display_name: String,
+    mentee_course_name: String,
+}
+
+impl From<PairingSummary> for PairingSummaryResponse {
+    fn from(summary: PairingSummary) -> Self {
+        Self {
+            pairing: PairingResponse::from(&summary.pairing),
+            mentor_display_name: summary.mentor_display_name,
+            mentor_course_name: summary.mentor_course_name,
+            mentee_display_name: summary.mentee_display_name,
+            mentee_course_name: summary.mentee_course_name,
+        }
+    }
+}
+
+/// Resposta da listagem de pareamentos do programa.
+#[derive(Debug, Serialize)]
+pub(super) struct PairingListResponse {
+    pairings: Vec<PairingSummaryResponse>,
+}
+
+impl From<Vec<PairingSummary>> for PairingListResponse {
+    fn from(summaries: Vec<PairingSummary>) -> Self {
+        Self {
+            pairings: summaries.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
 /// Programa aberto à inscrição, como o estudante o vê.
 ///
 /// Omite dados de gestão (criador, estratégias habilitadas): o estudante só
@@ -596,5 +720,110 @@ mod tests {
         assert_eq!(item["mentorsPerMentee"], 2);
         assert!(item.get("createdById").is_none());
         assert!(item.get("enabledStrategies").is_none());
+    }
+
+    fn paired(program: &MentorshipProgram) -> MentorshipMatch {
+        let enroll = |role| {
+            MentorshipParticipant::enroll(
+                Uuid::new_v4(),
+                program,
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                role,
+                false,
+                "2026-03-02T12:00:00Z".parse().unwrap(),
+                &[],
+            )
+            .unwrap()
+        };
+        MentorshipMatch::assign(
+            Uuid::new_v4(),
+            program,
+            &enroll(MentorshipParticipantRole::Veterano),
+            &enroll(MentorshipParticipantRole::Calouro),
+            Uuid::new_v4(),
+            "2026-03-03T12:00:00Z".parse().unwrap(),
+            &[],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn pairing_request_keeps_missing_ids_for_the_service_to_refuse() {
+        let ok = |value| serde_json::from_value::<AssignPairingRequest>(value);
+        let id = Uuid::new_v4();
+
+        let full = ok(json!({ "mentorId": id, "menteeId": id })).unwrap();
+        assert_eq!((full.mentor_id, full.mentee_id), (Some(id), Some(id)));
+        let partial = ok(json!({ "mentorId": id })).unwrap();
+        assert_eq!((partial.mentor_id, partial.mentee_id), (Some(id), None));
+        let nulls = ok(json!({ "mentorId": null, "menteeId": null })).unwrap();
+        assert_eq!((nulls.mentor_id, nulls.mentee_id), (None, None));
+        assert!(ok(json!({})).is_ok());
+    }
+
+    #[test]
+    fn pairing_request_rejects_unknown_fields_and_malformed_ids() {
+        let bad = |value| serde_json::from_value::<AssignPairingRequest>(value).is_err();
+        let id = Uuid::new_v4();
+
+        assert!(bad(json!({ "mentorId": "x", "menteeId": id })));
+        assert!(bad(json!({ "mentorId": 1, "menteeId": id })));
+        assert!(bad(
+            json!({ "mentorId": id, "menteeId": id, "status": "active" })
+        ));
+    }
+
+    #[test]
+    fn pairing_status_labels_match_the_domain() {
+        for (status, label) in [
+            (MentorshipMatchStatus::Active, "active"),
+            (MentorshipMatchStatus::Ended, "ended"),
+        ] {
+            let dto = PairingStatusDto::from(status);
+            assert_eq!(serde_json::to_value(dto).unwrap(), json!(label));
+            assert_eq!(MentorshipMatchStatus::from(dto), status);
+        }
+        let query = |value| serde_json::from_value::<PairingListQuery>(value);
+        assert!(query(json!({})).unwrap().status.is_none());
+        assert!(
+            query(json!({ "status": "ended" }))
+                .unwrap()
+                .status
+                .is_some()
+        );
+        assert!(query(json!({ "status": "pending" })).is_err());
+        assert!(query(json!({ "role": "calouro" })).is_err());
+    }
+
+    #[test]
+    fn pairing_response_is_camel_case_and_summary_flattens_the_pair() {
+        let program = open_program();
+        let pairing = paired(&program);
+
+        let value = serde_json::to_value(PairingResponse::from(&pairing)).unwrap();
+        assert_eq!(value["status"], "active");
+        assert_eq!(value["startsAt"], "2026-03-03T12:00:00Z");
+        assert_eq!(value["endsAt"], json!(null));
+        assert_eq!(value["suggestionId"], json!(null));
+        assert_eq!(value["mentorId"], json!(pairing.mentor_id()));
+        assert_eq!(value["menteeId"], json!(pairing.mentee_id()));
+        assert_eq!(value["confirmedById"], json!(pairing.confirmed_by_id()));
+        assert_eq!(value["programId"], json!(program.id()));
+
+        let list = PairingListResponse::from(vec![PairingSummary {
+            pairing,
+            mentor_display_name: "Bia".into(),
+            mentor_course_name: "Direito".into(),
+            mentee_display_name: "Caio".into(),
+            mentee_course_name: "Medicina".into(),
+        }]);
+        let value = serde_json::to_value(list).unwrap();
+        let item = &value["pairings"][0];
+        assert_eq!(item["mentorDisplayName"], "Bia");
+        assert_eq!(item["mentorCourseName"], "Direito");
+        assert_eq!(item["menteeDisplayName"], "Caio");
+        assert_eq!(item["menteeCourseName"], "Medicina");
+        assert_eq!(item["status"], "active");
     }
 }

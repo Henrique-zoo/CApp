@@ -1,7 +1,8 @@
-//! Estado e acesso ao banco dos cenários de configuração e de inscrição do
-//! apadrinhamento.
+//! Estado e acesso ao banco dos cenários de configuração, de inscrição e de
+//! pareamento manual do apadrinhamento.
 //!
-//! Os steps exercitam os serviços de configuração e de inscrição reais sobre o
+//! Os steps exercitam os serviços de configuração, de inscrição e de pareamento
+//! reais sobre o
 //! PostgreSQL do cenário, com a autorização provisória (criador do programa ou do
 //! CA), a verificação estudantil gravada no banco e sem dublês. A camada HTTP é verificada à parte em `tests/integration/http`.
 //! O estado deste módulo pertence a um único cenário e nasce vazio.
@@ -11,21 +12,25 @@ use backend::{
     modules::mentorship::{
         application::{
             commands::{
-                CloseProgram, ConfigureProgram, CreateProgram, EnrollParticipant, LeaveProgram,
-                OpenProgram, RemoveParticipant,
+                AssignPairing, CloseProgram, ConfigureProgram, CreateProgram, EnrollParticipant,
+                LeaveProgram, OpenProgram, RemoveParticipant,
             },
             error::ProgramError,
             ports::{
-                MentorshipParticipantRepository, MentorshipProgramRepository, ParticipantSummary,
+                MentorshipParticipantRepository, MentorshipProgramRepository, PairingSummary,
+                ParticipantSummary,
             },
-            queries::{GetProgramConfiguration, ListOpenPrograms, ListParticipants},
+            queries::{GetProgramConfiguration, ListOpenPrograms, ListPairings, ListParticipants},
             services::{
-                ConfiguredProgram, ParticipantEnrollmentService, ProgramConfigurationService,
+                ConfiguredProgram, ManualPairingService, ParticipantEnrollmentService,
+                ProgramConfigurationService,
             },
         },
         domain::{
-            MatchingStrategy, MentorshipParticipantRole,
-            entities::{MentorshipParticipant, MentorshipProgram, program::ProgramConfig},
+            MatchingStrategy, MentorshipParticipantRole, MentorshipProgramStatus,
+            entities::{
+                MentorshipMatch, MentorshipParticipant, MentorshipProgram, program::ProgramConfig,
+            },
         },
         infrastructure::{ProvisionalMentorshipAuthorization, VerifiedCourseLookup},
     },
@@ -45,6 +50,15 @@ pub(crate) type EnrollmentService = ParticipantEnrollmentService<
     VerifiedCourseLookup,
     ProvisionalMentorshipAuthorization,
 >;
+
+/// Serviço de pareamento manual ligado aos adaptadores PostgreSQL do cenário.
+pub(crate) type PairingService =
+    ManualPairingService<PgDatabase, ProvisionalMentorshipAuthorization>;
+
+/// Instante das operações de pareamento, depois das inscrições e dentro da vigência.
+pub(crate) fn pairing_time() -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 4, 2, 12, 0, 0).unwrap()
+}
 
 /// Instante das operações de inscrição, dentro da vigência da configuração inicial.
 pub(crate) fn enrollment_time() -> DateTime<Utc> {
@@ -84,6 +98,12 @@ pub(crate) struct MentorshipScenario {
     pub(crate) removal: Option<Result<MentorshipParticipant, ProgramError>>,
     /// Resultado da última consulta de programas abertos da pessoa.
     pub(crate) open_programs: Option<Result<Vec<MentorshipProgram>, ProgramError>>,
+    /// Padrinho (inscrição) escolhido pela gestão no pareamento manual.
+    pub(crate) selected_mentor: Option<Uuid>,
+    /// Resultado de cada tentativa de pareamento manual, na ordem em que ocorreram.
+    pub(crate) pairings: Vec<Result<MentorshipMatch, ProgramError>>,
+    /// Quantos vínculos o programa tinha antes da última tentativa de pareamento.
+    pub(crate) pairings_before: Option<i64>,
 }
 
 /// Monta o serviço sobre o pool do cenário.
@@ -104,6 +124,16 @@ pub(crate) fn enrollment_service(pool: &PgPool) -> EnrollmentService {
         database.clone(),
         database.clone(),
         VerifiedCourseLookup::new(database.clone()),
+        ProvisionalMentorshipAuthorization::new(database),
+    )
+}
+
+/// Monta o serviço de pareamento manual sobre o pool do cenário.
+pub(crate) fn pairing_service(pool: &PgPool) -> PairingService {
+    let database = PgDatabase::new(pool.clone());
+
+    ManualPairingService::new(
+        database.clone(),
         ProvisionalMentorshipAuthorization::new(database),
     )
 }
@@ -545,5 +575,124 @@ impl MentorshipScenario {
         .fetch_one(pool)
         .await
         .expect("o vínculo acadêmico da inscrição deveria existir")
+    }
+
+    // --- Pareamento manual (§ 9.2) ---------------------------------------------------
+
+    /// Garante um programa aberto com um calouro de Medicina e um veterano de
+    /// curso representado pelo CA, ambos inscritos pelo serviço de inscrição.
+    ///
+    /// Idempotente: só abre o programa se ainda estiver em rascunho e só inscreve
+    /// quem ainda não foi inscrito pelo cenário.
+    ///
+    /// # Panics
+    ///
+    /// Se o programa não puder ser aberto ou as inscrições forem recusadas.
+    pub(crate) async fn ensure_enrolled_pair(&mut self, pool: &PgPool) {
+        if self.stored(pool).await.status() == MentorshipProgramStatus::Draft {
+            self.open_program(pool).await;
+        }
+        self.represent_course(pool, "Ciência da Computação").await;
+        if self.mentee.is_none() {
+            let user = self.insert_student(pool, "Medicina").await;
+            self.mentee = Some(
+                self.enroll(pool, user, MentorshipParticipantRole::Calouro)
+                    .await
+                    .expect("a inscrição do calouro deveria ser aceita"),
+            );
+        }
+        if self.mentor.is_none() {
+            let user = self.insert_student(pool, "Ciência da Computação").await;
+            self.mentor = Some(
+                self.enroll(pool, user, MentorshipParticipantRole::Veterano)
+                    .await
+                    .expect("a inscrição do veterano deveria ser aceita"),
+            );
+        }
+    }
+
+    /// Inscrição do calouro preparada pelo cenário.
+    ///
+    /// # Panics
+    ///
+    /// Se o calouro ainda não foi inscrito.
+    pub(crate) fn mentee_id(&self) -> Uuid {
+        self.mentee.as_ref().expect("calouro inscrito").id()
+    }
+
+    /// Inscrição do veterano preparada pelo cenário.
+    ///
+    /// # Panics
+    ///
+    /// Se o veterano ainda não foi inscrito.
+    pub(crate) fn mentor_id(&self) -> Uuid {
+        self.mentor.as_ref().expect("veterano inscrito").id()
+    }
+
+    /// Quantos vínculos o programa do cenário tem, vigentes ou encerrados.
+    ///
+    /// # Panics
+    ///
+    /// Se a contagem falhar.
+    pub(crate) async fn pairing_count(&self, pool: &PgPool) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM mentorship_match WHERE program_id = $1")
+            .bind(self.program_id())
+            .fetch_one(pool)
+            .await
+            .expect("a contagem de vínculos deveria funcionar")
+    }
+
+    /// Quantos vínculos têm a pessoa informada como padrinho ou afilhado.
+    ///
+    /// # Panics
+    ///
+    /// Se a contagem falhar.
+    pub(crate) async fn pairing_count_of_user(&self, pool: &PgPool, user: Uuid) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM mentorship_match m
+             JOIN mentorship_participant p ON p.id IN (m.mentor_id, m.mentee_id)
+             WHERE p.user_id = $1",
+        )
+        .bind(user)
+        .fetch_one(pool)
+        .await
+        .expect("a contagem de vínculos da pessoa deveria funcionar")
+    }
+
+    /// Tenta formar o par como o ator do cenário e acrescenta o resultado a
+    /// [`Self::pairings`]. Guarda quantos vínculos existiam antes da tentativa.
+    pub(crate) async fn assign_as_actor(
+        &mut self,
+        pool: &PgPool,
+        mentor_id: Option<Uuid>,
+        mentee_id: Option<Uuid>,
+    ) {
+        self.pairings_before = Some(self.pairing_count(pool).await);
+        let result = pairing_service(pool)
+            .assign(AssignPairing {
+                actor: self.actor(),
+                program_id: self.program_id(),
+                mentor_id,
+                mentee_id,
+                now: pairing_time(),
+            })
+            .await;
+        self.pairings.push(result);
+    }
+
+    /// Lista os vínculos do programa como o gestor que o criou.
+    ///
+    /// # Panics
+    ///
+    /// Se a consulta for recusada.
+    pub(crate) async fn list_pairings_as_owner(&self, pool: &PgPool) -> Vec<PairingSummary> {
+        pairing_service(pool)
+            .list_pairings(ListPairings {
+                actor: self.owner(),
+                program_id: self.program_id(),
+                status: None,
+            })
+            .await
+            .expect("o gestor deveria listar os pareamentos")
     }
 }

@@ -38,7 +38,7 @@ use super::{
 const UNIQUE_PROGRAM_USER: &str = "uk_mentorship_participant_program_user";
 
 /// Colunas lidas por [`MentorshipParticipant`] (`sqlx::FromRow`).
-const PARTICIPANT_COLUMNS: &str = "id, program_id, user_id, enrollment_id, role, status, \
+pub(super) const PARTICIPANT_COLUMNS: &str = "id, program_id, user_id, enrollment_id, role, status, \
      include_other_courses_in_quiz, joined_at, left_at";
 
 /// Linha da listagem do gestor.

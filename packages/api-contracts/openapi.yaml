@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: CApp API
-  version: 5.5.0
+  version: 5.6.0
   description: |
     Contrato das rotas atualmente implementadas no backend CApp.
     Os caminhos são servidos sem prefixo /v1.
@@ -21,6 +21,7 @@ info:
     A versão 4.3.0 recebe cédulas cifradas e assinadas no dispositivo.
     A versão 5.4.0 acrescenta a configuração HTTP do programa de apadrinhamento.
     A versão 5.5.0 acrescenta a inscrição e o gerenciamento HTTP de participantes.
+    A versão 5.6.0 acrescenta o pareamento manual HTTP de padrinho e afilhado.
 
     A verificação institucional valida um Firebase ID token e um Microsoft access
     token da mesma pessoa, consulta a instituição pelo tenant Microsoft, verifica
@@ -54,9 +55,9 @@ tags:
 
   - name: Apadrinhamento
     description: |
-      Configuração do programa (§ 9.4 e § 9.6) e inscrição e gerenciamento de
-      participantes (§ 9.1). Pareamento e matching automático ficam fora deste
-      recorte.
+      Configuração do programa (§ 9.4 e § 9.6), inscrição e gerenciamento de
+      participantes (§ 9.1) e pareamento manual de padrinho e afilhado (§ 9.2).
+      Matching automático fica fora deste recorte.
 
 paths:
   /materials/contexts:
@@ -5226,6 +5227,255 @@ paths:
         "503":
           $ref: "#/components/responses/AccountServiceUnavailable"
 
+  /mentorship/programs/{programId}/pairings:
+    parameters:
+      - $ref: "#/components/parameters/MentorshipProgramId"
+    get:
+      operationId: listMentorshipPairings
+      tags: [Apadrinhamento]
+      summary: Listar pareamentos do programa
+      description: |
+        Lista os vínculos de padrinho e afilhado do programa, com nome de
+        exibição e curso de cada lado. Aceita filtro opcional `status`.
+        Exige permissão de gestão do apadrinhamento (criador do programa ou
+        do CA).
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Filtra por situação (`active` ou `ended`).
+          schema:
+            $ref: "#/components/schemas/MentorshipPairingStatus"
+      responses:
+        "200":
+          description: Pareamentos do programa.
+          headers:
+            Cache-Control:
+              description: Sempre `no-store`.
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairingListResponse"
+              example:
+                pairings:
+                  - id: "00000000-0000-0000-0000-000000000300"
+                    programId: "00000000-0000-0000-0000-000000000100"
+                    mentorId: "00000000-0000-0000-0000-000000000201"
+                    menteeId: "00000000-0000-0000-0000-000000000200"
+                    suggestionId: null
+                    confirmedById: "00000000-0000-0000-0000-000000000010"
+                    status: active
+                    startsAt: "2026-03-03T12:00:00Z"
+                    endsAt: null
+                    mentorDisplayName: Bia Costa
+                    mentorCourseName: Direito
+                    menteeDisplayName: Ana Silva
+                    menteeCourseName: Ciência da Computação
+        "400":
+          description: |
+            invalid_pairing_filter — filtro desconhecido ou com valor inválido.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: invalid_pairing_filter
+                  message: O único filtro aceito é status (active ou ended).
+                  details: null
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          description: mentorship_forbidden, app_check_required ou app_check_invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: mentorship_forbidden
+                  message: Sem permissão para gerenciar o apadrinhamento
+                  details: null
+        "404":
+          description: mentorship_not_found — programa inexistente.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: mentorship_not_found
+                  message: Programa de apadrinhamento ou CA não encontrado.
+                  details: null
+        "500":
+          $ref: "#/components/responses/AccountInternalError"
+        "503":
+          $ref: "#/components/responses/AccountServiceUnavailable"
+    post:
+      operationId: assignMentorshipPairing
+      tags: [Apadrinhamento]
+      summary: Confirmar pareamento manual
+      description: |
+        A gestão confirma o vínculo entre um padrinho (`mentorId`) e um
+        afilhado (`menteeId`) inscritos no programa. Os identificadores são
+        das inscrições, não das contas. Responde 201 com o vínculo e
+        `Location` para a listagem de pareamentos do programa. Exige
+        permissão de gestão do apadrinhamento.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignPairingRequest"
+            example:
+              mentorId: "00000000-0000-0000-0000-000000000201"
+              menteeId: "00000000-0000-0000-0000-000000000200"
+      responses:
+        "201":
+          description: Pareamento criado.
+          headers:
+            Cache-Control:
+              description: Sempre `no-store`.
+              schema: {type: string, const: no-store}
+            Location:
+              description: Caminho absoluto da listagem de pareamentos do programa.
+              schema: {type: string, format: uri-reference}
+              example: /mentorship/programs/00000000-0000-0000-0000-000000000100/pairings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairingResponse"
+              example:
+                id: "00000000-0000-0000-0000-000000000300"
+                programId: "00000000-0000-0000-0000-000000000100"
+                mentorId: "00000000-0000-0000-0000-000000000201"
+                menteeId: "00000000-0000-0000-0000-000000000200"
+                suggestionId: null
+                confirmedById: "00000000-0000-0000-0000-000000000010"
+                status: active
+                startsAt: "2026-03-03T12:00:00Z"
+                endsAt: null
+        "400":
+          description: |
+            pairing_selection_incomplete — falta `mentorId` e/ou `menteeId`;
+            invalid_pairing_request — JSON inválido, campos desconhecidos ou
+            identificadores malformados.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                selectionIncomplete:
+                  value:
+                    error:
+                      code: pairing_selection_incomplete
+                      message: Selecione um padrinho e um afilhado para formar o par.
+                      details: null
+                invalidRequest:
+                  value:
+                    error:
+                      code: invalid_pairing_request
+                      message: Informe mentorId e menteeId como identificadores válidos.
+                      details: null
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          description: mentorship_forbidden, app_check_required ou app_check_invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: mentorship_forbidden
+                  message: Sem permissão para gerenciar o apadrinhamento
+                  details: null
+        "404":
+          description: |
+            participant_not_found — inscrição inexistente neste programa;
+            mentorship_not_found — programa inexistente.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error:
+                  code: participant_not_found
+                  message: Participante não encontrado no programa
+                  details: null
+        "409":
+          description: |
+            pairing_conflict — programa fora de operação
+            (`program_not_accepting_pairings`), par repetido (`already_paired`),
+            capacidade esgotada (`mentor_capacity_reached`) ou participante
+            inativo (`inactive_participant`). O motivo está em `details.reason`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                alreadyPaired:
+                  value:
+                    error:
+                      code: pairing_conflict
+                      message: Este padrinho e este afilhado já estão pareados.
+                      details:
+                        reason: already_paired
+                capacityReached:
+                  value:
+                    error:
+                      code: pairing_conflict
+                      message: O afilhado já tem o número máximo de padrinhos do programa.
+                      details:
+                        reason: mentor_capacity_reached
+        "413":
+          description: payload_too_large — corpo acima do limite de 16 KiB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "415":
+          description: unsupported_media_type — corpo que não é application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: |
+            invalid_pairing — mesmo participante (`same_participant`) ou
+            papéis incompatíveis (`role_mismatch`). O motivo está em
+            `details.reason`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                sameParticipant:
+                  value:
+                    error:
+                      code: invalid_pairing
+                      message: Padrinho e afilhado devem ser participantes diferentes.
+                      details:
+                        reason: same_participant
+                roleMismatch:
+                  value:
+                    error:
+                      code: invalid_pairing
+                      message: O padrinho deve ser veterano e o afilhado, calouro.
+                      details:
+                        reason: role_mismatch
+        "500":
+          $ref: "#/components/responses/AccountInternalError"
+        "503":
+          $ref: "#/components/responses/AccountServiceUnavailable"
+
 components:
   parameters:
     MaterialCenterId:
@@ -6840,4 +7090,148 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/OpenProgramResponse"
+    MentorshipPairingStatus:
+      type: string
+      description: Situação do vínculo entre padrinho e afilhado.
+      enum: [active, ended]
+    AssignPairingRequest:
+      type: object
+      additionalProperties: false
+      description: |
+        Corpo do pareamento manual. `mentorId` e `menteeId` ausentes ou `null`
+        chegam ao serviço e são recusados como `pairing_selection_incomplete`.
+      properties:
+        mentorId:
+          type: [string, "null"]
+          format: uuid
+          description: Inscrição do padrinho (veterano) no programa.
+        menteeId:
+          type: [string, "null"]
+          format: uuid
+          description: Inscrição do afilhado (calouro) no programa.
+    PairingResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - programId
+        - mentorId
+        - menteeId
+        - suggestionId
+        - confirmedById
+        - status
+        - startsAt
+        - endsAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identificador do vínculo.
+        programId:
+          type: string
+          format: uuid
+          description: Programa em que o par foi formado.
+        mentorId:
+          type: string
+          format: uuid
+          description: Inscrição do padrinho no programa.
+        menteeId:
+          type: string
+          format: uuid
+          description: Inscrição do afilhado no programa.
+        suggestionId:
+          type: [string, "null"]
+          format: uuid
+          description: |
+            Sugestão de matching que originou o vínculo, ou null no pareamento
+            manual.
+        confirmedById:
+          type: string
+          format: uuid
+          description: Conta da gestão que confirmou o pareamento.
+        status:
+          $ref: "#/components/schemas/MentorshipPairingStatus"
+        startsAt:
+          type: string
+          format: date-time
+          description: Início do vínculo em UTC.
+        endsAt:
+          type: [string, "null"]
+          format: date-time
+          description: Encerramento do vínculo em UTC, ou null enquanto ativo.
+    PairingSummaryResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - programId
+        - mentorId
+        - menteeId
+        - suggestionId
+        - confirmedById
+        - status
+        - startsAt
+        - endsAt
+        - mentorDisplayName
+        - mentorCourseName
+        - menteeDisplayName
+        - menteeCourseName
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identificador do vínculo.
+        programId:
+          type: string
+          format: uuid
+          description: Programa em que o par foi formado.
+        mentorId:
+          type: string
+          format: uuid
+          description: Inscrição do padrinho no programa.
+        menteeId:
+          type: string
+          format: uuid
+          description: Inscrição do afilhado no programa.
+        suggestionId:
+          type: [string, "null"]
+          format: uuid
+          description: |
+            Sugestão de matching que originou o vínculo, ou null no pareamento
+            manual.
+        confirmedById:
+          type: string
+          format: uuid
+          description: Conta da gestão que confirmou o pareamento.
+        status:
+          $ref: "#/components/schemas/MentorshipPairingStatus"
+        startsAt:
+          type: string
+          format: date-time
+          description: Início do vínculo em UTC.
+        endsAt:
+          type: [string, "null"]
+          format: date-time
+          description: Encerramento do vínculo em UTC, ou null enquanto ativo.
+        mentorDisplayName:
+          type: string
+          description: Nome de exibição do padrinho.
+        mentorCourseName:
+          type: string
+          description: Curso associado à evidência estudantil do padrinho.
+        menteeDisplayName:
+          type: string
+          description: Nome de exibição do afilhado.
+        menteeCourseName:
+          type: string
+          description: Curso associado à evidência estudantil do afilhado.
+    PairingListResponse:
+      type: object
+      additionalProperties: false
+      required: [pairings]
+      properties:
+        pairings:
+          type: array
+          items:
+            $ref: "#/components/schemas/PairingSummaryResponse"
 

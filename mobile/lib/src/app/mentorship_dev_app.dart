@@ -23,9 +23,10 @@ typedef DevSignIn = Future<void> Function({
 });
 
 /// Tela de login de teste seguida das abas do apadrinhamento: configuração do
-/// programa, participação do estudante e gestão de participantes.
+/// programa, participação do estudante, gestão de participantes e pareamento
+/// manual.
 ///
-/// [service], [participation], [programId] e [caId] são recebidos da
+/// [service], [participation], [pairing], [programId] e [caId] são recebidos da
 /// composição; esta tela não cria adaptadores nem acessa o backend diretamente.
 class MentorshipDevApp extends StatefulWidget {
   /// Cria a entrada de teste com a autenticação e a configuração já prontas.
@@ -34,6 +35,7 @@ class MentorshipDevApp extends StatefulWidget {
     required this.signIn,
     required this.service,
     required this.participation,
+    required this.pairing,
     this.programId,
     this.caId,
   });
@@ -47,7 +49,10 @@ class MentorshipDevApp extends StatefulWidget {
   /// Serviço da inscrição e dos participantes, já ligado ao backend.
   final ParticipationService participation;
 
-  /// Programa a configurar e cujos participantes gerir, quando já existir.
+  /// Serviço do pareamento manual, já ligado ao backend.
+  final PairingService pairing;
+
+  /// Programa a configurar, cujos participantes e pares gerir, quando já existir.
   final String? programId;
 
   /// CA para criar o programa, quando [programId] não for informado, e cujos
@@ -153,7 +158,8 @@ class _MentorshipDevAppState extends State<MentorshipDevApp> {
     ),
   );
 
-  /// Abas de configuração, participação do estudante e gestão de participantes.
+  /// Abas de configuração, participação do estudante, gestão de participantes e
+  /// pareamento manual.
   ///
   /// `TabBarView` monta só a aba visível, então cada aba consulta o servidor ao
   /// ser aberta e reflete o estado atual.
@@ -161,7 +167,7 @@ class _MentorshipDevAppState extends State<MentorshipDevApp> {
     final programId = widget.programId;
     final caId = widget.caId;
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Apadrinhamento (teste)'),
@@ -170,6 +176,7 @@ class _MentorshipDevAppState extends State<MentorshipDevApp> {
               Tab(text: 'Configuração'),
               Tab(text: 'Participação'),
               Tab(text: 'Participantes'),
+              Tab(text: 'Pareamentos'),
             ],
           ),
         ),
@@ -189,6 +196,13 @@ class _MentorshipDevAppState extends State<MentorshipDevApp> {
                   )
                 : ParticipantsManagementPage(
                     service: widget.participation,
+                    programId: programId,
+                  ),
+            programId == null
+                ? _missing('Informe MENTORSHIP_PROGRAM_ID para formar pares.')
+                : ManualPairingPage(
+                    pairing: widget.pairing,
+                    participation: widget.participation,
                     programId: programId,
                   ),
           ],

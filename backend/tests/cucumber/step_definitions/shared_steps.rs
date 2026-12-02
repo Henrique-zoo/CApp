@@ -11,6 +11,8 @@
 
 use cucumber::{given, then, when};
 
+use backend::modules::mentorship::application::error::ProgramError;
+
 use super::pending_step;
 use crate::support::AppWorld;
 
@@ -237,9 +239,22 @@ fn then_a_operacao_e_recusada_informando_que_o_cargo_possui_integrante_ativo(
     pending_step("a operação é recusada informando que o cargo possui integrante ativo");
 }
 
-/// Verifica que a operação foi recusada devido à ausência da permissão exigida no CA.
+/// Verifica que a operação foi recusada por falta de permissão.
+///
+/// No pareamento manual do apadrinhamento, todas as tentativas em
+/// `world.mentorship.pairings` precisam ter sido `Forbidden`. Fora desse
+/// contexto, delega à verificação de outcome das operações de eventos.
 #[then(regex = r#"^a operação é recusada por falta de permissão$"#)]
 async fn then_a_operacao_e_recusada_por_falta_de_permissao(world: &mut AppWorld) {
+    if !world.mentorship.pairings.is_empty() {
+        for attempt in &world.mentorship.pairings {
+            assert!(
+                matches!(attempt, Err(ProgramError::Forbidden)),
+                "esperava recusa por falta de permissão, mas obteve {attempt:?}"
+            );
+        }
+        return;
+    }
     super::criacao_edicao_eventos::operation_is_rejected_for_lack_of_permission(world).await;
 }
 

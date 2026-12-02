@@ -87,6 +87,8 @@ A versão 5.4.0 acrescenta a configuração HTTP do programa de apadrinhamento
 abertura e encerramento. A versão 5.5.0 acrescenta a inscrição e o
 gerenciamento de participantes (§ 9.1): listagem de programas abertos,
 inscrição, consulta e saída da própria conta, listagem e remoção pelo gestor.
+A versão 5.6.0 acrescenta o pareamento manual (§ 9.2): confirmação do par de
+padrinho e afilhado e listagem dos vínculos do programa pelo gestor.
 O Flutter usa
 `mobile/lib/src/infrastructure/backend/mentorship/mentorship_api.dart`.
 As rotas são exercitadas em `backend/tests/integration/http/mentorship.rs`.

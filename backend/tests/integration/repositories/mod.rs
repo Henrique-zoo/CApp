@@ -8,5 +8,6 @@ mod functional_delivery;
 mod identity;
 mod materials;
 mod mentorship;
+mod mentorship_pairing;
 mod mentorship_participant;
 mod mentorship_program;

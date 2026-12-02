@@ -1,5 +1,5 @@
-//! Fluxos HTTP da configuração do programa de apadrinhamento (§ 9.4) e da inscrição
-//! e do gerenciamento de participantes (§ 9.1).
+//! Fluxos HTTP da configuração do programa de apadrinhamento (§ 9.4), da inscrição
+//! e do gerenciamento de participantes (§ 9.1) e do pareamento manual (§ 9.2).
 //!
 //! Exercitam as rotas reais de `mentorship::api::protected_routes` com o extrator
 //! de conta real, PostgreSQL real e um JWKS local, sem Firebase, Graph ou App Check.
@@ -7,7 +7,9 @@
 //! erro de cada recusa e a leitura sem nenhum efeito colateral em recusas. A inscrição
 //! cobre o ciclo inscrever → consultar → sair → listar → remover, a elegibilidade
 //! (verificação estudantil e curso do veterano), os programas que não aceitam
-//! inscrição e a restrição de listagem e remoção ao gestor.
+//! inscrição e a restrição de listagem e remoção ao gestor. O pareamento manual
+//! (§ 9.2) cobre o ciclo confirmar → listar com filtro, cada recusa (400, 401, 403,
+//! 404, 409 e 422, com `details.reason`) sem gravar vínculo e a restrição ao gestor.
 //! Execute `cargo test --test integration --features test-support http::mentorship::`.
 
 use crate::support::TestDatabase;
@@ -1381,6 +1383,464 @@ async fn should_refuse_invalid_participant_filters() {
 
     let valid = plain_request(&app, "GET", &list_uri, &owner_jwt).await;
     assert_eq!(valid.body["participants"], json!([]));
+
+    db.close().await;
+}
+
+// --- Pareamento manual (§ 9.2) -----------------------------------------------------
+
+fn pairings_uri(program_id: &str) -> String {
+    format!("/mentorship/programs/{program_id}/pairings")
+}
+
+async fn assign_pair(
+    app: &Router,
+    jwt: &str,
+    program_id: &str,
+    mentor: &str,
+    mentee: &str,
+) -> Reply {
+    json_request(
+        app,
+        "POST",
+        &pairings_uri(program_id),
+        jwt,
+        json!({ "mentorId": mentor, "menteeId": mentee }),
+    )
+    .await
+}
+
+/// Inscreve um estudante verificado e devolve a inscrição, sem checar o conteúdo.
+async fn enrolled_participant(
+    app: &Router,
+    pool: &PgPool,
+    ca_id: Uuid,
+    program_id: &str,
+    course: &str,
+    role: &str,
+) -> (String, String) {
+    let (_, jwt) = verified_account(pool, ca_id, course).await;
+    let enrolled = enroll_as(app, &jwt, program_id, role).await;
+    assert_eq!(enrolled.status, StatusCode::CREATED, "{}", enrolled.body);
+    (enrolled.body["id"].as_str().unwrap().to_owned(), jwt)
+}
+
+/// Quantos vínculos existem; recusas não podem gravar nenhum.
+async fn pairing_count(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM mentorship_match")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn should_run_the_pairing_lifecycle_over_http() {
+    let db = TestDatabase::new().await;
+    let jwks = MockServer::start().await;
+    let app = app(&db.pool, &jwks).await;
+    let (owner, owner_jwt) = new_account(&db.pool).await;
+    let ca_id = new_ca(&db.pool, owner).await;
+    let program_id = open_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+    let (mentor, _) = enrolled_participant(
+        &app,
+        &db.pool,
+        ca_id,
+        &program_id,
+        "Ciência da Computação",
+        "veterano",
+    )
+    .await;
+    let (other_mentor, _) =
+        enrolled_participant(&app, &db.pool, ca_id, &program_id, "Direito", "veterano").await;
+    let (mentee, _) =
+        enrolled_participant(&app, &db.pool, ca_id, &program_id, "Medicina", "calouro").await;
+
+    let empty = plain_request(&app, "GET", &pairings_uri(&program_id), &owner_jwt).await;
+    assert_eq!(empty.status, StatusCode::OK, "{}", empty.body);
+    assert_eq!(empty.cache_control.as_deref(), Some("no-store"));
+    assert_eq!(empty.body, json!({ "pairings": [] }));
+
+    let created = assign_pair(&app, &owner_jwt, &program_id, &mentor, &mentee).await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    assert_eq!(created.cache_control.as_deref(), Some("no-store"));
+    assert_eq!(
+        created.location.as_deref(),
+        Some(pairings_uri(&program_id).as_str())
+    );
+    assert_eq!(created.body["programId"], program_id);
+    assert_eq!(created.body["mentorId"], mentor);
+    assert_eq!(created.body["menteeId"], mentee);
+    assert_eq!(created.body["confirmedById"], owner.to_string());
+    assert_eq!(created.body["status"], "active");
+    assert_eq!(created.body["suggestionId"], Value::Null);
+    assert_eq!(created.body["endsAt"], Value::Null);
+    let pairing_id = created.body["id"].as_str().unwrap().to_owned();
+
+    // Mais um padrinho para o mesmo afilhado: o programa permite dois.
+    let second = assign_pair(&app, &owner_jwt, &program_id, &other_mentor, &mentee).await;
+    assert_eq!(second.status, StatusCode::CREATED, "{}", second.body);
+
+    let listed = plain_request(&app, "GET", &pairings_uri(&program_id), &owner_jwt).await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
+    assert_eq!(listed.cache_control.as_deref(), Some("no-store"));
+    let pairings = listed.body["pairings"].as_array().unwrap();
+    assert_eq!(pairings.len(), 2, "{}", listed.body);
+    // Ordem de início: o vínculo mais antigo primeiro, com os dados de cada lado.
+    assert_eq!(pairings[0]["id"], pairing_id);
+    assert_eq!(pairings[0]["startsAt"], created.body["startsAt"]);
+    assert_eq!(pairings[0]["mentorCourseName"], "Ciência da Computação");
+    assert_eq!(pairings[0]["menteeCourseName"], "Medicina");
+    assert!(pairings[0]["mentorDisplayName"].is_string());
+    assert!(pairings[0]["menteeDisplayName"].is_string());
+    assert_eq!(pairings[1]["mentorId"], other_mentor);
+    assert_eq!(pairings[1]["mentorCourseName"], "Direito");
+
+    let active = plain_request(
+        &app,
+        "GET",
+        &format!("{}?status=active", pairings_uri(&program_id)),
+        &owner_jwt,
+    )
+    .await;
+    assert_eq!(active.body["pairings"].as_array().unwrap().len(), 2);
+    let ended = plain_request(
+        &app,
+        "GET",
+        &format!("{}?status=ended", pairings_uri(&program_id)),
+        &owner_jwt,
+    )
+    .await;
+    assert_eq!(ended.status, StatusCode::OK, "{}", ended.body);
+    assert_eq!(ended.body, json!({ "pairings": [] }));
+
+    // Encerrado no banco, o vínculo passa para o filtro `ended`.
+    sqlx::query(
+        "UPDATE mentorship_match SET status = 'ended', ends_at = starts_at + interval '1 day'
+         WHERE id = $1",
+    )
+    .bind(Uuid::parse_str(&pairing_id).unwrap())
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let ended = plain_request(
+        &app,
+        "GET",
+        &format!("{}?status=ended", pairings_uri(&program_id)),
+        &owner_jwt,
+    )
+    .await;
+    let ended = ended.body["pairings"].as_array().unwrap().clone();
+    assert_eq!(ended.len(), 1);
+    assert_eq!(ended[0]["id"], pairing_id);
+    assert_eq!(ended[0]["status"], "ended");
+    assert_ne!(ended[0]["endsAt"], Value::Null);
+    let active = plain_request(
+        &app,
+        "GET",
+        &format!("{}?status=active", pairings_uri(&program_id)),
+        &owner_jwt,
+    )
+    .await;
+    assert_eq!(active.body["pairings"].as_array().unwrap().len(), 1);
+
+    // O vínculo encerrado libera o par e o afilhado volta a ter uma vaga.
+    let renewed = assign_pair(&app, &owner_jwt, &program_id, &mentor, &mentee).await;
+    assert_eq!(renewed.status, StatusCode::CREATED, "{}", renewed.body);
+    assert_eq!(pairing_count(&db.pool).await, 3);
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn should_refuse_invalid_pairing_selections_without_writing() {
+    let db = TestDatabase::new().await;
+    let jwks = MockServer::start().await;
+    let app = app(&db.pool, &jwks).await;
+    let (owner, owner_jwt) = new_account(&db.pool).await;
+    let ca_id = new_ca(&db.pool, owner).await;
+    let program_id = open_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+    let other_program = open_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+    let uri = pairings_uri(&program_id);
+
+    let (mentor, _) = enrolled_participant(
+        &app,
+        &db.pool,
+        ca_id,
+        &program_id,
+        "Ciência da Computação",
+        "veterano",
+    )
+    .await;
+    let (mentee, _) =
+        enrolled_participant(&app, &db.pool, ca_id, &program_id, "Medicina", "calouro").await;
+    let (other_mentee, _) =
+        enrolled_participant(&app, &db.pool, ca_id, &program_id, "Medicina", "calouro").await;
+    let (foreign_mentee, _) =
+        enrolled_participant(&app, &db.pool, ca_id, &other_program, "Medicina", "calouro").await;
+
+    // 400: seleção incompleta chega ao serviço; corpo malformado é recusado antes.
+    for body in [
+        json!({}),
+        json!({ "mentorId": mentor }),
+        json!({ "menteeId": mentee }),
+        json!({ "mentorId": null, "menteeId": null }),
+    ] {
+        let reply = json_request(&app, "POST", &uri, &owner_jwt, body).await;
+        assert_error(
+            &reply,
+            StatusCode::BAD_REQUEST,
+            "pairing_selection_incomplete",
+        );
+        assert_eq!(
+            reply.body["error"]["message"],
+            "Selecione um padrinho e um afilhado para formar o par."
+        );
+    }
+    for body in [
+        json!({ "mentorId": "nao-e-uuid", "menteeId": mentee }),
+        json!({ "mentorId": mentor, "menteeId": 7 }),
+        json!({ "mentorId": mentor, "menteeId": mentee, "status": "ended" }),
+        json!({ "mentor_id": mentor, "mentee_id": mentee }),
+    ] {
+        let reply = json_request(&app, "POST", &uri, &owner_jwt, body).await;
+        assert_error(&reply, StatusCode::BAD_REQUEST, "invalid_pairing_request");
+    }
+
+    // 404: inscrição inexistente ou de outro programa; programa desconhecido.
+    for (mentor_id, mentee_id) in [
+        (Uuid::new_v4().to_string(), mentee.clone()),
+        (mentor.clone(), Uuid::new_v4().to_string()),
+        (mentor.clone(), foreign_mentee.clone()),
+    ] {
+        let reply = assign_pair(&app, &owner_jwt, &program_id, &mentor_id, &mentee_id).await;
+        assert_error(&reply, StatusCode::NOT_FOUND, "participant_not_found");
+    }
+    let unknown = assign_pair(
+        &app,
+        &owner_jwt,
+        &Uuid::new_v4().to_string(),
+        &mentor,
+        &mentee,
+    )
+    .await;
+    assert_error(&unknown, StatusCode::NOT_FOUND, "mentorship_not_found");
+
+    // 422: o mesmo participante e papéis incompatíveis.
+    let reply = assign_pair(&app, &owner_jwt, &program_id, &mentor, &mentor).await;
+    assert_error(&reply, StatusCode::UNPROCESSABLE_ENTITY, "invalid_pairing");
+    assert_eq!(reply.body["error"]["details"]["reason"], "same_participant");
+    for (mentor_id, mentee_id) in [
+        (&mentee, &mentor),
+        (&mentee, &other_mentee),
+        (&mentor, &mentor),
+    ] {
+        let reply = assign_pair(&app, &owner_jwt, &program_id, mentor_id, mentee_id).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            reply.body
+        );
+        assert_eq!(reply.body["error"]["code"], "invalid_pairing");
+    }
+    let roles = assign_pair(&app, &owner_jwt, &program_id, &mentee, &other_mentee).await;
+    assert_eq!(roles.body["error"]["details"]["reason"], "role_mismatch");
+
+    assert_eq!(pairing_count(&db.pool).await, 0);
+
+    // Depois de todas as recusas, o par válido continua sendo aceito.
+    let valid = assign_pair(&app, &owner_jwt, &program_id, &mentor, &mentee).await;
+    assert_eq!(valid.status, StatusCode::CREATED, "{}", valid.body);
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn should_refuse_conflicting_pairings_with_the_reason() {
+    let db = TestDatabase::new().await;
+    let jwks = MockServer::start().await;
+    let app = app(&db.pool, &jwks).await;
+    let (owner, owner_jwt) = new_account(&db.pool).await;
+    let ca_id = new_ca(&db.pool, owner).await;
+    let mut single = open_ended_config(true);
+    single["mentorsPerMentee"] = json!(1);
+    let program_id = open_program(&app, &owner_jwt, ca_id, single).await;
+
+    let (mentor, _) =
+        enrolled_participant(&app, &db.pool, ca_id, &program_id, "Direito", "veterano").await;
+    let (other_mentor, _) =
+        enrolled_participant(&app, &db.pool, ca_id, &program_id, "Direito", "veterano").await;
+    let (departing_mentor, departing_jwt) =
+        enrolled_participant(&app, &db.pool, ca_id, &program_id, "Direito", "veterano").await;
+    let (mentee, _) =
+        enrolled_participant(&app, &db.pool, ca_id, &program_id, "Medicina", "calouro").await;
+    let (other_mentee, _) =
+        enrolled_participant(&app, &db.pool, ca_id, &program_id, "Medicina", "calouro").await;
+
+    let first = assign_pair(&app, &owner_jwt, &program_id, &mentor, &mentee).await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.body);
+
+    let repeated = assign_pair(&app, &owner_jwt, &program_id, &mentor, &mentee).await;
+    assert_error(&repeated, StatusCode::CONFLICT, "pairing_conflict");
+    assert_eq!(
+        repeated.body["error"]["details"]["reason"],
+        "already_paired"
+    );
+
+    let full = assign_pair(&app, &owner_jwt, &program_id, &other_mentor, &mentee).await;
+    assert_error(&full, StatusCode::CONFLICT, "pairing_conflict");
+    assert_eq!(
+        full.body["error"]["details"]["reason"],
+        "mentor_capacity_reached"
+    );
+
+    let left = plain_request(&app, "DELETE", &own_uri(&program_id), &departing_jwt).await;
+    assert!(left.status.is_success(), "{}", left.body);
+    let inactive = assign_pair(
+        &app,
+        &owner_jwt,
+        &program_id,
+        &departing_mentor,
+        &other_mentee,
+    )
+    .await;
+    assert_error(&inactive, StatusCode::CONFLICT, "pairing_conflict");
+    assert_eq!(
+        inactive.body["error"]["details"]["reason"],
+        "inactive_participant"
+    );
+    assert_eq!(pairing_count(&db.pool).await, 1);
+
+    // Programa encerrado não recebe novos vínculos, mas continua consultável.
+    transition(&app, &owner_jwt, &program_id, "close").await;
+    let closed = assign_pair(&app, &owner_jwt, &program_id, &other_mentor, &other_mentee).await;
+    assert_error(&closed, StatusCode::CONFLICT, "pairing_conflict");
+    assert_eq!(
+        closed.body["error"]["details"]["reason"],
+        "program_not_accepting_pairings"
+    );
+    assert_eq!(pairing_count(&db.pool).await, 1);
+    let listed = plain_request(&app, "GET", &pairings_uri(&program_id), &owner_jwt).await;
+    assert_eq!(listed.body["pairings"].as_array().unwrap().len(), 1);
+
+    // Programa em rascunho tampouco: nem existe inscrição para escolher.
+    let draft = create_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+    let reply = assign_pair(
+        &app,
+        &owner_jwt,
+        &draft,
+        &Uuid::new_v4().to_string(),
+        &Uuid::new_v4().to_string(),
+    )
+    .await;
+    assert_error(&reply, StatusCode::NOT_FOUND, "participant_not_found");
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn should_refuse_pairing_routes_without_a_valid_credential() {
+    let db = TestDatabase::new().await;
+    let jwks = MockServer::start().await;
+    let app = app(&db.pool, &jwks).await;
+    let uri = pairings_uri(&Uuid::new_v4().to_string());
+
+    for method in ["GET", "POST"] {
+        let anonymous = send(
+            &app,
+            method,
+            &uri,
+            None,
+            Some(Body::from(
+                json!({ "mentorId": Uuid::new_v4(), "menteeId": Uuid::new_v4() }).to_string(),
+            )),
+            Some("application/json"),
+        )
+        .await;
+        assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED, "{method}");
+
+        let forged = json_request(&app, method, &uri, "nao.e.um.jwt", json!({})).await;
+        assert_eq!(forged.status, StatusCode::UNAUTHORIZED, "{method}");
+    }
+    assert_eq!(pairing_count(&db.pool).await, 0);
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn should_restrict_pairing_to_program_managers() {
+    let db = TestDatabase::new().await;
+    let jwks = MockServer::start().await;
+    let app = app(&db.pool, &jwks).await;
+    let (owner, owner_jwt) = new_account(&db.pool).await;
+    let ca_id = new_ca(&db.pool, owner).await;
+    let program_id = open_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+    let (mentor, mentor_jwt) = enrolled_participant(
+        &app,
+        &db.pool,
+        ca_id,
+        &program_id,
+        "Ciência da Computação",
+        "veterano",
+    )
+    .await;
+    let (mentee, _) =
+        enrolled_participant(&app, &db.pool, ca_id, &program_id, "Medicina", "calouro").await;
+    // Gere outro CA, mas não este.
+    let (rival, rival_jwt) = new_account(&db.pool).await;
+    new_ca(&db.pool, rival).await;
+    let uri = pairings_uri(&program_id);
+
+    // Nem participante nem gestor de outro CA formam ou consultam pares, e a
+    // recusa vem antes da validação da seleção.
+    for jwt in [&mentor_jwt, &rival_jwt] {
+        let assign = assign_pair(&app, jwt, &program_id, &mentor, &mentee).await;
+        assert_error(&assign, StatusCode::FORBIDDEN, "mentorship_forbidden");
+        let incomplete = json_request(&app, "POST", &uri, jwt, json!({})).await;
+        assert_error(&incomplete, StatusCode::FORBIDDEN, "mentorship_forbidden");
+        let list = plain_request(&app, "GET", &uri, jwt).await;
+        assert_error(&list, StatusCode::FORBIDDEN, "mentorship_forbidden");
+    }
+    assert_eq!(pairing_count(&db.pool).await, 0);
+
+    let missing = plain_request(
+        &app,
+        "GET",
+        &pairings_uri(&Uuid::new_v4().to_string()),
+        &owner_jwt,
+    )
+    .await;
+    assert_error(&missing, StatusCode::NOT_FOUND, "mentorship_not_found");
+
+    let created = assign_pair(&app, &owner_jwt, &program_id, &mentor, &mentee).await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn should_refuse_invalid_pairing_filters() {
+    let db = TestDatabase::new().await;
+    let jwks = MockServer::start().await;
+    let app = app(&db.pool, &jwks).await;
+    let (owner, owner_jwt) = new_account(&db.pool).await;
+    let ca_id = new_ca(&db.pool, owner).await;
+    let program_id = open_program(&app, &owner_jwt, ca_id, open_ended_config(true)).await;
+    let uri = pairings_uri(&program_id);
+
+    for query in [
+        "?status=pendente",
+        "?status=Active",
+        "?status=",
+        "?extra=1",
+        "?status=active&extra=1",
+    ] {
+        let reply = plain_request(&app, "GET", &format!("{uri}{query}"), &owner_jwt).await;
+        assert_error(&reply, StatusCode::BAD_REQUEST, "invalid_pairing_filter");
+    }
+
+    let valid = plain_request(&app, "GET", &uri, &owner_jwt).await;
+    assert_eq!(valid.body["pairings"], json!([]));
 
     db.close().await;
 }

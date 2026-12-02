@@ -17,9 +17,10 @@
 //!
 //! O papel não pode ser corrigido depois: o banco o torna imutável e a
 //! unicidade `(programa, usuário)` impede nova inscrição após a saída. Sair do
-//! programa só desativa o participante; criar e encerrar vínculos pertence ao
-//! pareamento manual (§ 9.2). Vínculos vigentes de quem saiu ou foi removido
-//! continuam vigentes e precisam ser tratados por aquele caso de uso.
+//! programa só desativa o participante. Criar vínculos pertence ao pareamento
+//! manual (`ManualPairingService`, § 9.2); encerrá-los ainda não tem caso de
+//! uso. Vínculos vigentes de quem saiu ou foi removido continuam vigentes até
+//! que esse encerramento exista.
 //!
 //! `include_other_courses_in_quiz` pertence ao quiz (§ 9.7) e nasce `false`.
 //!

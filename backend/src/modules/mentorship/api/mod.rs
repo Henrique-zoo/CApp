@@ -1,11 +1,13 @@
-//! Rotas HTTP do apadrinhamento: configuração do programa (§ 9.4) e inscrição e
-//! gerenciamento de participantes (§ 9.1).
+//! Rotas HTTP do apadrinhamento: configuração do programa (§ 9.4), inscrição e
+//! gerenciamento de participantes (§ 9.1) e pareamento manual (§ 9.2).
 //!
 //! [`dto`] define os contratos JSON, [`handlers`] adapta as requisições ao
 //! [`ProgramConfigurationService`](super::application::services::ProgramConfigurationService),
 //! [`participant_handlers`] ao
 //! [`ParticipantEnrollmentService`](super::application::services::ParticipantEnrollmentService)
-//! e `error` traduz as recusas para o envelope `ApiError`.
+//! e [`pairing_handlers`] ao
+//! [`ManualPairingService`](super::application::services::ManualPairingService).
+//! `error` traduz as recusas para o envelope `ApiError`.
 //!
 //! # Rotas
 //!
@@ -22,9 +24,11 @@
 //! | `DELETE /mentorship/programs/{id}/participants/me` | A conta sai do programa (200 com a inscrição inativa). |
 //! | `GET /mentorship/programs/{id}/participants?role=&status=` | Lista os participantes (gestor). |
 //! | `DELETE /mentorship/programs/{id}/participants/{participant_id}` | Gestor retira um participante (200 com a inscrição inativa). |
+//! | `POST /mentorship/programs/{id}/pairings` | Gestor confirma o par de padrinho e afilhado (201 e `Location`). |
+//! | `GET /mentorship/programs/{id}/pairings?status=` | Lista os pareamentos do programa (gestor). |
 //!
 //! Todas exigem conta autenticada. Configuração, abertura, encerramento,
-//! listagem e remoção de participantes exigem a permissão "Gerenciar o
+//! listagem e remoção de participantes e pareamento exigem a permissão "Gerenciar o
 //! apadrinhamento", hoje decidida pela regra provisória (criador do programa ou
 //! do CA), que não é RBAC; as demais dependem apenas da elegibilidade
 //! estudantil da conta. Recusas: 401 sem credencial, 403 sem permissão
@@ -34,6 +38,13 @@
 //! inválido, 409 para transição incompatível com o estado (`invalid_program_state`,
 //! `enrollment_closed`, `already_enrolled`, `invalid_participant_state`) e 422
 //! para estratégia ainda não habilitada.
+//!
+//! O pareamento recusa com: 400 `pairing_selection_incomplete` (falta padrinho
+//! ou afilhado) e `invalid_pairing_request` (corpo malformado) ou
+//! `invalid_pairing_filter`; 404 `participant_not_found` para inscrição fora do
+//! programa; 409 `pairing_conflict` (programa fora de operação, par repetido,
+//! capacidade esgotada ou participante inativo) e 422 `invalid_pairing` (mesmo
+//! participante ou papéis incompatíveis), ambos com `details.reason`.
 
 use std::time::Duration;
 
@@ -50,6 +61,7 @@ use crate::api::{error::ApiError, state::AppState};
 pub mod dto;
 mod error;
 pub mod handlers;
+mod pairing_handlers;
 mod participant_handlers;
 
 /// Limite do corpo de configuração e de inscrição; os contratos têm poucos campos curtos.
@@ -97,6 +109,10 @@ pub fn protected_routes() -> Router<AppState> {
         .route(
             "/mentorship/programs/{id}/participants/{participant_id}",
             delete(participant_handlers::remove_participant),
+        )
+        .route(
+            "/mentorship/programs/{id}/pairings",
+            get(pairing_handlers::list_pairings).post(pairing_handlers::assign_pairing),
         )
         .layer(DefaultBodyLimit::max(MAX_CONFIGURATION_BYTES))
         .route_layer(

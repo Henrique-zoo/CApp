@@ -21,3 +21,7 @@ export 'dto/open_program_list_response.dart' show OpenProgramListResponse;
 export 'dto/participant_response.dart' show ParticipantResponse;
 export 'dto/participant_summary_response.dart' show ParticipantSummaryResponse;
 export 'dto/participant_list_response.dart' show ParticipantListResponse;
+export 'dto/assign_pairing_request.dart' show AssignPairingRequest;
+export 'dto/pairing_response.dart' show PairingResponse;
+export 'dto/pairing_summary_response.dart' show PairingSummaryResponse;
+export 'dto/pairing_list_response.dart' show PairingListResponse;
