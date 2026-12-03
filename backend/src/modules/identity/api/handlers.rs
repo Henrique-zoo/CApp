@@ -5,8 +5,7 @@
 //! anterior, pois essa mesma operação deve permitir sua criação e renovação.
 //!
 //! A restauração atende o acesso com credencial interna reutilizando a evidência
-//! registrada, e a conclusão do perfil adapta o formulário depois da autenticação
-//! por senha. Os handlers escolhem DTOs, extraem dados e convertem erros para HTTP;
+//! registrada, e a conclusão do perfil adapta o formulário na sessão autenticada. Os handlers escolhem DTOs, extraem dados e convertem erros para HTTP;
 //! os serviços conferem propriedade, validade institucional e regras da conta.
 //! App Check pertence ao middleware da composição. Nenhum handler recebe senha,
 //! cria token Firebase ou toma o curso declarado pelo cliente como evidência.
@@ -138,9 +137,9 @@ pub(super) async fn restore_session(
 ///
 /// `state` fornece verificador e persistência; `headers` contém o Bearer Firebase.
 /// `body` deve corresponder a [`CompleteProfileRequest`], com apelido, período atual,
-/// ingresso e eventual nome declarado. Senha e e-mail de entrada já foram tratados
-/// no Firebase; UID, estado, curso e contato institucional não fazem parte do JSON.
-/// O backend exige token originado do provedor `password` da mesma identidade.
+/// ingresso e eventual nome declarado. A API aceita a sessão autenticada pela
+/// Microsoft, mesmo sem uma credencial interna. O Firebase gerencia o vínculo
+/// opcional de e-mail e senha com a mesma conta.
 ///
 /// # Retorno e efeitos
 ///
@@ -153,7 +152,7 @@ pub(super) async fn restore_session(
 ///
 /// Toda rejeição do extractor JSON, inclusive campos desconhecidos, retorna 400.
 /// Credencial Bearer ausente/malformada retorna 401. Perfil inválido retorna 400;
-/// senha, evidência ou estado de conta incompatíveis retornam 403. Demais falhas
+/// evidência ou estado de conta incompatíveis retornam 403. Demais falhas
 /// seguem a conversão dos erros de aplicação. O serviço é limitado a 15 segundos
 /// e timeout retorna 503; cancelar a espera não desfaz uma escrita já concluída.
 pub(super) async fn complete_profile(

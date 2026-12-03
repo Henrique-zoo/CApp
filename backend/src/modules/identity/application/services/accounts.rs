@@ -2,8 +2,8 @@
 //!
 //! O Firebase autentica a requisição. A conta interna e a evidência persistida
 //! determinam o perfil e o prazo de sincronização; cache cliente não é evidência.
-//! Um perfil incompleto pode ser retomado, mas somente uma credencial password
-//! validada no mesmo UID permite concluir o cadastro. Nenhuma senha chega aqui.
+//! Um perfil incompleto pode ser retomado e concluído na sessão institucional.
+//! O Firebase permite vincular e-mail e senha ao mesmo UID como entrada adicional.
 //! Um nome declarado preenche somente uma ausência do Graph no perfil interno,
 //! sem substituir os dados externos ou a evidência persistida. O e-mail escolhido
 //! vem do Firebase; o endereço de sugestão do Graph não é armazenado nem restaurado.
@@ -14,8 +14,8 @@
 //! institucional. Ela retorna o perfil incompleto para retomada do cadastro ou o
 //! perfil ativo para uso do aplicativo. A ausência de evidência vigente acompanha
 //! a conta como `None`, permitindo que a coordenação solicite sincronização.
-//! [`complete_profile`] recebe os dados acadêmicos depois de vincular e autenticar
-//! a credencial de senha no Firebase; só então valida e persiste a conclusão.
+//! [`complete_profile`] recebe a credencial Firebase da sessão e os dados
+//! acadêmicos. A conclusão depende da confirmação institucional vigente.
 //!
 //! Os serviços recebem portas, não clientes HTTP ou conexões SQL. O verificador
 //! fornece a identidade confiável; os repositórios resolvem a conta e a evidência.
@@ -191,16 +191,18 @@ pub(crate) async fn authenticate_account(
 ///
 /// # Parâmetros
 ///
-/// - `verifier`: valida o token e identifica o provedor que autenticou a sessão.
+/// - `verifier`: valida a credencial da sessão e fornece a identidade vinculada.
 /// - `repositories`: recupera conta/evidência e grava o perfil validado.
-/// - `token`: Firebase ID token emitido após autenticação pelo provedor `password`
-///   da mesma conta institucional; não inclui prefixo `Bearer`.
+/// - `token`: Firebase ID token da conta com vínculo Microsoft, sem prefixo
+///   `Bearer`. Tanto a sessão Microsoft quanto a entrada por senha são aceitas.
 /// - `data`: apelido, período atual, ingresso e eventual nome declarado para uma
 ///   ausência do Graph. A credencial e a senha já foram tratadas no Firebase.
 ///
 /// # Validação, persistência e retorno
 ///
-/// O e-mail interno vem do JWT validado, não do formulário ou da sugestão Graph.
+/// O perfil pode ficar ativo sem e-mail de entrada. Para uma sessão por senha,
+/// o e-mail interno continua disponível no JWT validado. A sessão Microsoft
+/// preserva o e-mail interno anteriormente registrado, quando houver.
 /// Exige conta não desativada e evidência vigente do mesmo usuário e objeto
 /// Microsoft. A confirmação pode ser não estudantil: concluir o perfil não cria
 /// direitos de estudante nem modifica a evidência institucional.
@@ -216,8 +218,6 @@ pub(crate) async fn authenticate_account(
 ///
 /// - Propaga falhas do verificador e converte falhas dos repositórios em
 ///   [`AuthenticationError::Internal`].
-/// - [`AuthenticationError::PasswordRequired`] se a sessão não foi autenticada
-///   por senha ou não contém e-mail não vazio.
 /// - [`AuthenticationError::InstitutionalVerificationRequired`] se falta conta
 ///   ou evidência, ela expirou ou seu objeto Microsoft diverge do token.
 /// - [`AuthenticationError::InvalidMicrosoftId`] para vínculo Microsoft ausente
@@ -229,8 +229,8 @@ pub(crate) async fn authenticate_account(
 ///
 /// # Exemplos
 ///
-/// A senha é configurada no cliente antes desta chamada. O exemplo exige
-/// adaptadores e um token do provedor correto para ser executado:
+/// O exemplo usa o token da sessão institucional, inclusive quando a conta
+/// ainda não possui credencial interna de e-mail e senha.
 ///
 /// ```no_run
 /// use backend::modules::identity::{
@@ -242,13 +242,13 @@ pub(crate) async fn authenticate_account(
 ///     domain::entities::user::{ProfileCompletion, User},
 /// };
 ///
-/// async fn finish<V, R>(verifier: &V, repositories: &R, password_id_token: &str)
+/// async fn finish<V, R>(verifier: &V, repositories: &R, firebase_id_token: &str)
 ///     -> Result<User, AuthenticationError>
 /// where
 ///     V: IdentityTokenVerifier,
 ///     R: UserRepository + InstitutionalVerificationRepository,
 /// {
-///     complete_profile(verifier, repositories, password_id_token, ProfileCompletion {
+///     complete_profile(verifier, repositories, firebase_id_token, ProfileCompletion {
 ///         nickname: "Pessoa".into(), current_semester: 4,
 ///         institution_entry_semester: "2024.1".into(), name: None,
 ///     }).await
@@ -262,15 +262,12 @@ pub async fn complete_profile(
 ) -> Result<User, AuthenticationError> {
     let identity = verifier.verify(token).await?;
 
-    if identity.sign_in_provider.as_deref() != Some("password") {
-        return Err(AuthenticationError::PasswordRequired);
-    }
+    let email = if identity.sign_in_provider.as_deref() == Some("password") {
+        identity.email.as_deref().filter(|email| !email.is_empty())
+    } else {
+        None
+    };
 
-    let email = identity
-        .email
-        .as_deref()
-        .filter(|email| !email.is_empty())
-        .ok_or(AuthenticationError::PasswordRequired)?;
     let mut user = repositories
         .get_by_firebase_uid(&identity.firebase_uid)
         .await?

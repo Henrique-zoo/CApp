@@ -339,12 +339,17 @@ async fn institutional_http_flows_with_real_database() {
         let profile =
             json!({"nickname":" Apelido ","currentSemester":4,"institutionEntrySemester":"2023.2"});
 
-        assert_eq!(
-            request(&app, "/users/me/profile", &jwt, Some(profile.clone()))
-                .await
-                .0,
-            StatusCode::FORBIDDEN
-        );
+        let (status, completed_with_microsoft) =
+            request(&app, "/users/me/profile", &jwt, Some(profile.clone())).await;
+
+        assert_eq!(status, StatusCode::OK, "{completed_with_microsoft}");
+        assert_eq!(completed_with_microsoft["id"], session["user"]["id"]);
+        assert_eq!(completed_with_microsoft["status"], "active");
+        assert_eq!(completed_with_microsoft.get("email"), Some(&Value::Null));
+
+        let (status, restored) = request(&app, "/auth/session", &jwt, None).await;
+        assert_eq!(status, StatusCode::OK, "{restored}");
+        assert_eq!(restored["user"], completed_with_microsoft);
 
         let password_token =
             token_with_provider(&uid, object, "password", "escolhido@example.test");

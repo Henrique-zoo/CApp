@@ -25,9 +25,6 @@ impl From<AuthenticationError> for ApiError {
             AuthenticationError::InvalidProfile => {
                 (StatusCode::BAD_REQUEST, "invalid_profile", None)
             }
-            AuthenticationError::PasswordRequired => {
-                (StatusCode::FORBIDDEN, "password_required", None)
-            }
             AuthenticationError::AccountInactive => {
                 (StatusCode::FORBIDDEN, "account_inactive", None)
             }

@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: CApp API
-  version: 5.6.0
+  version: 6.0.0
   description: |
     Contrato das rotas atualmente implementadas no backend CApp.
     Os caminhos são servidos sem prefixo /v1.
@@ -1043,15 +1043,18 @@ paths:
       tags: [Identidade]
       summary: Concluir ou atualizar o perfil da conta autenticada
       description: |
-        Exige ID token Firebase originado de autenticação password, com a credencial
-        vinculada ao mesmo UID da Microsoft, e confirmação institucional vigente.
-        Não recebe senha, UID, status ou e-mail de login no corpo. O e-mail interno vem do JWT
-        validado, podendo ser diferente do institucional. Apelido, período atual e
-        semestre de ingresso são obrigatórios. O apelido é aparado.
+        Exige ID token Firebase da conta com vínculo Microsoft e confirmação
+        institucional vigente. A sessão iniciada pela Microsoft pode concluir o
+        perfil sem criar uma credencial de e-mail e senha.
+        Apelido, período atual e semestre de ingresso são obrigatórios.
+        O apelido é aparado.
         name é um complemento opcional declarado pelo usuário, aceito somente
         quando o Graph retornou null para o nome. Não substitui a evidência
         institucional. Curso e e-mail institucional não são aceitos no formulário.
-        O e-mail escolhido é confirmado pelo Firebase, independente da sugestão Graph.
+        O Firebase gerencia a credencial interna opcional. Se o token for de uma
+        sessão por senha, o e-mail interno pode ser recuperado do JWT validado.
+        Na sessão Microsoft, a resposta preserva o e-mail interno já cadastrado,
+        ou devolve null para contas que ainda não o tenham.
         Concluir o perfil muda Incomplete para Active, sem reativar contas inativas.
         Repetir a atualização preserva ID e a data da primeira conclusão.
         Apelido não é tratado como identificador único. Timeout total de 15 segundos.
@@ -1079,7 +1082,7 @@ paths:
                 id: "00000000-0000-0000-0000-000000000010"
                 status: active
                 nickname: Pessoa
-                email: escolhido@example.test
+                email: null
                 currentSemester: 4
                 institutionEntrySemester: "2023.2"
         "400":
@@ -1091,7 +1094,7 @@ paths:
         "401":
           $ref: "#/components/responses/InvalidAccountCredential"
         "403":
-          description: app_check_required, app_check_invalid, password_required, institutional_verification_required ou account_inactive.
+          description: app_check_required, app_check_invalid, institutional_verification_required ou account_inactive.
           content:
             application/json:
               schema:
@@ -5875,7 +5878,7 @@ components:
         email:
           type: [string, "null"]
           format: email
-          description: E-mail escolhido para a credencial interna; não é necessariamente institucional.
+          description: E-mail interno confirmado em sessão por senha, quando disponível. Pode ser nulo numa conta ativa.
         currentSemester:
           type: [integer, "null"]
           minimum: 1
@@ -5898,7 +5901,7 @@ components:
                 type: string
                 pattern: '\S'
               email:
-                type: string
+                type: [string, "null"]
                 minLength: 1
               currentSemester:
                 type: integer

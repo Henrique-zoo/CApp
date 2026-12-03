@@ -18,9 +18,6 @@ pub enum AuthenticationError {
     /// Campos acadêmicos ou apelido não satisfazem as invariantes do perfil.
     #[error("Dados de perfil inválidos")]
     InvalidProfile,
-    /// Conclusão do perfil exige JWT emitido após autenticação pela senha interna.
-    #[error("Entre com a senha interna antes de concluir o perfil")]
-    PasswordRequired,
     /// A conta interna foi desativada e não pode ser reativada por login.
     #[error("Esta conta está desativada")]
     AccountInactive,

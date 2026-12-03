@@ -1000,7 +1000,7 @@ async fn graph_email_is_transient_and_only_suggested_for_incomplete_accounts() {
                         institution_entry_semester: "2024.1".into(),
                         name: None,
                     },
-                    "escolhido@example.test",
+                    Some("escolhido@example.test"),
                     Utc::now(),
                 )
                 .unwrap();
