@@ -1,6 +1,7 @@
 import '../support/step_registry.dart';
 import 'academic_identity/academic_data_steps.dart';
 import 'authentication/account_session_steps.dart';
+import 'authentication/session_renewal_steps.dart';
 import 'authentication/authentication_steps.dart';
 import 'demands/demand_communication_steps.dart';
 import 'demands/demand_creation_steps.dart';
@@ -31,6 +32,7 @@ import 'mentoring/program_configuration_steps.dart';
 import 'news/news_publication_steps.dart';
 import 'news/news_viewing_steps.dart';
 import 'occurrences/occurrence_registration_steps.dart';
+import 'provisioning/profile_completion_steps.dart';
 import 'provisioning/user_provisioning_steps.dart';
 import 'shared/access_control_steps.dart';
 import 'shared/navigation_steps.dart';
@@ -69,8 +71,10 @@ final stepDefinitions = <StepDefinition>[
   ...occurrenceRegistrationSteps,
   ...programConfigurationSteps,
   ...roleDeletionSteps,
+  ...sessionRenewalSteps,
   ...sessionSteps,
   ...sharedSteps,
+  ...profileCompletionSteps,
   ...userProvisioningSteps,
   ...tallySteps,
   ...votingSteps,

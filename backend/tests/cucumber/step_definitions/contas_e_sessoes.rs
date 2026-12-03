@@ -1,25 +1,34 @@
-//! Vocabulário de contas internas e retomada da confirmação institucional.
+//! Valida a conclusão do perfil e a reutilização da confirmação institucional.
 //!
-//! Os cenários compartilhados de identidade registram aqui seus novos passos
-//! enquanto a automação Gherkin é integrada. Cada registro chama `pending_step`.
-//! Os testes técnicos exercitam serviços, repositórios e HTTP em suas suítes;
-//! remover a pendência exige conectar estes passos ao fluxo real do produto.
+//! A API recebe credenciais Firebase locais e usa PostgreSQL para recuperar
+//! o perfil. O serviço Graph simulado permite verificar que a restauração não
+//! consulta o diretório e que a renovação não altera o e-mail interno.
 
 use cucumber::{given, then, when};
 
 use super::pending_step;
-use crate::support::AppWorld;
+use axum::http::StatusCode;
+use chrono::{DateTime, Duration};
+use serde_json::json;
 
-/// Pendente: que seu perfil interno está completo e possui uma credencial de e-mail e senha vinculada.
-#[given(
-    regex = r#"^que seu perfil interno está completo e possui uma credencial de e-mail e senha vinculada$"#
-)]
-fn given_que_seu_perfil_interno_esta_completo_e_possui_uma_credencial_de_e_mail_e_senha_vinculada(
-    _world: &mut AppWorld,
-) {
-    pending_step(
-        "que seu perfil interno está completo e possui uma credencial de e-mail e senha vinculada",
-    );
+use crate::support::{
+    AppWorld,
+    identity::{EMAIL, INTERNAL_EMAIL, identity, profile_fields, provision},
+};
+
+#[given("que seu perfil interno está completo e possui uma credencial de e-mail e senha vinculada")]
+async fn existing_profile_with_password(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    scenario.verify().await;
+    let evidence = scenario.success().clone();
+
+    scenario.authenticate_with_password();
+    scenario.complete(profile_fields()).await;
+
+    let account = scenario.success().clone();
+    assert_eq!(account["status"], "active");
+    scenario.original = evidence;
+    scenario.original["user"] = account;
 }
 
 /// Pendente: o sistema provisiona uma única conta interna com status Incomplete.
@@ -158,60 +167,80 @@ fn then_o_usuario_pode_entrar_na_area_principal(_world: &mut AppWorld) {
     pending_step("o usuário pode entrar na área principal");
 }
 
-/// Pendente: que o Graph retornou nome nulo e curso válido para um estudante confirmado.
 #[given(regex = r#"^que o Graph retornou nome nulo e curso válido para um estudante confirmado$"#)]
-fn given_que_o_graph_retornou_nome_e_mail_e_curso_nulos_para_um_estudante_confirmado(
-    _world: &mut AppWorld,
-) {
-    pending_step("que o Graph retornou nome nulo e curso válido para um estudante confirmado");
+async fn graph_without_name(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    scenario.graph_name = None;
+    provision(world, false).await;
 }
 
-/// Pendente: ele informa seu nome e conclui seu cadastro.
 #[when(regex = r#"^ele informa seu nome e conclui seu cadastro$"#)]
-fn when_ele_completa_esses_dados_e_conclui_seu_cadastro(_world: &mut AppWorld) {
-    pending_step("ele informa seu nome e conclui seu cadastro");
+async fn complete_missing_name(world: &mut AppWorld) {
+    let mut profile = profile_fields();
+    profile["name"] = json!("Nome declarado");
+    let scenario = identity(world).await;
+    scenario.authenticate_with_password();
+    scenario.complete(profile).await;
 }
 
-/// Pendente: os complementos são guardados em seu perfil CApp.
 #[then(regex = r#"^os complementos são guardados em seu perfil CApp$"#)]
-fn then_os_complementos_sao_guardados_em_seu_perfil_capp(_world: &mut AppWorld) {
-    pending_step("os complementos são guardados em seu perfil CApp");
+async fn supplied_name_is_in_account(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert_eq!(scenario.success()["name"], "Nome declarado");
+    assert_eq!(scenario.users().await[0]["name"], "Nome declarado");
 }
 
-/// Pendente: a evidência institucional preserva os valores nulos do Graph.
 #[then(regex = r#"^a evidência institucional preserva os valores nulos do Graph$"#)]
-fn then_a_evidencia_institucional_preserva_os_valores_nulos_do_graph(_world: &mut AppWorld) {
-    pending_step("a evidência institucional preserva os valores nulos do Graph");
+async fn institutional_name_remains_null(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert!(scenario.verification().await.unwrap()["profile_name"].is_null());
 }
 
-/// Pendente: os complementos são apresentados como informados pelo usuário.
 #[then(regex = r#"^os complementos são apresentados como informados pelo usuário$"#)]
-fn then_os_complementos_sao_apresentados_como_informados_pelo_usuario(_world: &mut AppWorld) {
-    pending_step("os complementos são apresentados como informados pelo usuário");
+async fn restored_profile_distinguishes_declared_and_verified_name(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    scenario.restore().await;
+    let restored = scenario.success();
+    assert_eq!(restored["user"]["name"], "Nome declarado");
+    assert!(restored["verification"]["profile"]["name"].is_null());
 }
 
-/// Pendente: que o Graph retornou nome e curso não nulos.
 #[given(regex = r#"^que o Graph retornou nome e curso não nulos$"#)]
-fn given_que_o_graph_retornou_nome_e_mail_e_curso_nao_nulos(_world: &mut AppWorld) {
-    pending_step("que o Graph retornou nome e curso não nulos");
+async fn graph_confirms_name_and_course(world: &mut AppWorld) {
+    provision(world, false).await;
+    let scenario = identity(world).await;
+    let evidence = scenario.verification().await.unwrap();
+    assert!(evidence["profile_name"].is_string());
+    assert!(evidence["course_name"].is_string());
+    scenario.prior_verification = Some(evidence);
 }
 
-/// Pendente: uma requisição tenta substituir esses dados por complementos.
 #[when(regex = r#"^uma requisição tenta substituir esses dados por complementos$"#)]
-fn when_uma_requisicao_tenta_substituir_esses_dados_por_complementos(_world: &mut AppWorld) {
-    pending_step("uma requisição tenta substituir esses dados por complementos");
+async fn attempt_override_verified_data(world: &mut AppWorld) {
+    let mut profile = profile_fields();
+    profile["name"] = json!("Outro nome");
+    profile["courseName"] = json!("Outro curso");
+    let scenario = identity(world).await;
+    scenario.authenticate_with_password();
+    scenario.complete(profile).await;
 }
 
-/// Pendente: a atualização é recusada.
 #[then(regex = r#"^a atualização é recusada$"#)]
-fn then_a_atualizacao_e_recusada(_world: &mut AppWorld) {
-    pending_step("a atualização é recusada");
+async fn override_is_rejected(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert_eq!(
+        scenario.last.0,
+        StatusCode::BAD_REQUEST,
+        "{}",
+        scenario.last.1
+    );
+    assert_eq!(scenario.users().await[0]["status"], "incomplete");
 }
 
-/// Pendente: os dados institucionais são preservados.
 #[then(regex = r#"^os dados institucionais são preservados$"#)]
-fn then_os_dados_institucionais_sao_preservados(_world: &mut AppWorld) {
-    pending_step("os dados institucionais são preservados");
+async fn evidence_survives_invalid_request(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert_eq!(scenario.verification().await, scenario.prior_verification);
 }
 
 /// Pendente: que o usuário adiou a conclusão do cadastro.
@@ -248,97 +277,113 @@ fn then_nao_e_necessaria_uma_nova_autenticacao_microsoft(_world: &mut AppWorld) 
     pending_step("não é necessária uma nova autenticação Microsoft");
 }
 
-/// Pendente: que a conta está Incomplete.
 #[given(regex = r#"^que a conta está Incomplete$"#)]
-fn given_que_a_conta_esta_incomplete(_world: &mut AppWorld) {
-    pending_step("que a conta está Incomplete");
+async fn account_is_incomplete(world: &mut AppWorld) {
+    provision(world, false).await;
 }
 
-/// Pendente: faltam apelido, período atual ou semestre de ingresso no perfil enviado.
 #[when(regex = r#"^faltam apelido, período atual ou semestre de ingresso no perfil enviado$"#)]
-fn when_faltam_apelido_periodo_atual_ou_semestre_de_ingresso_no_perfil_enviado(
-    _world: &mut AppWorld,
-) {
-    pending_step("faltam apelido, período atual ou semestre de ingresso no perfil enviado");
+async fn send_incomplete_profile(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    scenario.authenticate_with_password();
+    for field in ["nickname", "currentSemester", "institutionEntrySemester"] {
+        let mut profile = profile_fields();
+        profile.as_object_mut().unwrap().remove(field);
+        scenario.complete(profile).await;
+        assert_eq!(
+            scenario.last.0,
+            StatusCode::BAD_REQUEST,
+            "campo ausente: {field}, {}",
+            scenario.last.1
+        );
+    }
 }
 
-/// Pendente: a conclusão é recusada.
 #[then(regex = r#"^a conclusão é recusada$"#)]
-fn then_a_conclusao_e_recusada(_world: &mut AppWorld) {
-    pending_step("a conclusão é recusada");
+async fn incomplete_profile_is_rejected(world: &mut AppWorld) {
+    assert_eq!(identity(world).await.last.0, StatusCode::BAD_REQUEST);
 }
 
-/// Pendente: a conta permanece Incomplete.
 #[then(regex = r#"^a conta permanece Incomplete$"#)]
-fn then_a_conta_permanece_incomplete(_world: &mut AppWorld) {
-    pending_step("a conta permanece Incomplete");
+async fn incomplete_account_stays_incomplete(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    scenario.restore().await;
+    assert_eq!(scenario.success()["user"], scenario.original["user"]);
+    assert_eq!(scenario.success()["user"]["status"], "incomplete");
 }
 
-/// Pendente: que uma conta interna possui confirmação institucional ainda vigente.
 #[given(regex = r#"^que uma conta interna possui confirmação institucional ainda vigente$"#)]
-fn given_que_uma_conta_interna_possui_confirmacao_institucional_ainda_vigente(
-    _world: &mut AppWorld,
-) {
-    pending_step("que uma conta interna possui confirmação institucional ainda vigente");
+async fn account_with_current_verification(world: &mut AppWorld) {
+    provision(world, true).await;
+    let scenario = identity(world).await;
+    scenario.prior_verification = scenario.verification().await;
 }
 
-/// Pendente: o usuário entra com sua credencial interna ou sessão salva utilizável.
 #[when(regex = r#"^o usuário entra com sua credencial interna ou sessão salva utilizável$"#)]
-fn when_o_usuario_entra_com_sua_credencial_interna_ou_sessao_salva_utilizavel(
-    _world: &mut AppWorld,
-) {
-    pending_step("o usuário entra com sua credencial interna ou sessão salva utilizável");
+async fn restore_with_password_token(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    scenario.authenticate_with_password();
+    scenario.restore().await;
 }
 
-/// Pendente: o backend restaura o perfil sem consultar o Microsoft Graph.
 #[then(regex = r#"^o backend restaura o perfil sem consultar o Microsoft Graph$"#)]
-fn then_o_backend_restaura_o_perfil_sem_consultar_o_microsoft_graph(_world: &mut AppWorld) {
-    pending_step("o backend restaura o perfil sem consultar o Microsoft Graph");
+async fn restored_without_graph(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert_eq!(scenario.success()["user"], scenario.original["user"]);
+    assert!(scenario.success()["verification"].is_object());
+    assert_eq!(scenario.graph_calls().await, 0);
 }
 
-/// Pendente: não é solicitado login Microsoft.
 #[then(regex = r#"^não é solicitado login Microsoft$"#)]
-fn then_nao_e_solicitado_login_microsoft(_world: &mut AppWorld) {
-    pending_step("não é solicitado login Microsoft");
+async fn restored_verification_is_current(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert_eq!(scenario.verification().await, scenario.prior_verification);
 }
 
-/// Pendente: que os 120 dias da confirmação institucional venceram.
 #[given(regex = r#"^que os 120 dias da confirmação institucional venceram$"#)]
-fn given_que_os_120_dias_da_confirmacao_institucional_venceram(_world: &mut AppWorld) {
-    pending_step("que os 120 dias da confirmação institucional venceram");
+async fn expire_institutional_verification(world: &mut AppWorld) {
+    provision(world, true).await;
+    let scenario = identity(world).await;
+    scenario.expire_verification().await;
+    scenario.prior_verification = scenario.verification().await;
 }
 
-/// Pendente: o MSAL consegue autorizar silenciosamente a mesma identidade Microsoft.
 #[given(regex = r#"^o MSAL consegue autorizar silenciosamente a mesma identidade Microsoft$"#)]
-fn given_o_msal_consegue_autorizar_silenciosamente_a_mesma_identidade_microsoft(
-    _world: &mut AppWorld,
-) {
-    pending_step("o MSAL consegue autorizar silenciosamente a mesma identidade Microsoft");
+async fn firebase_identity_can_obtain_graph_token(world: &mut AppWorld) {
+    identity(world).await.authenticate("password", EMAIL, false);
 }
 
-/// Pendente: a conta é retomada.
 #[when(regex = r#"^a conta é retomada$"#)]
-fn when_a_conta_e_retomada(_world: &mut AppWorld) {
-    pending_step("a conta é retomada");
+async fn resume_expired_account(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    scenario.restore().await;
+    assert!(scenario.success()["verification"].is_null());
+    scenario.verify().await;
 }
 
-/// Pendente: o aplicativo sincroniza seu vínculo institucional.
 #[then(regex = r#"^o aplicativo sincroniza seu vínculo institucional$"#)]
-fn then_o_aplicativo_sincroniza_seu_vinculo_institucional(_world: &mut AppWorld) {
-    pending_step("o aplicativo sincroniza seu vínculo institucional");
+async fn verification_reused_for_original_account(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert_eq!(
+        scenario.success()["user"]["id"],
+        scenario.original["user"]["id"]
+    );
+    assert!(scenario.success()["verification"].is_object());
 }
 
-/// Pendente: o backend atribui uma nova validade de 120 dias.
 #[then(regex = r#"^o backend atribui uma nova validade de 120 dias$"#)]
-fn then_o_backend_atribui_uma_nova_validade_de_120_dias(_world: &mut AppWorld) {
-    pending_step("o backend atribui uma nova validade de 120 dias");
+async fn renewal_extends_evidence_by_120_days(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    let evidence = scenario.verification().await.unwrap();
+    let parse = |key| DateTime::parse_from_rfc3339(evidence[key].as_str().unwrap()).unwrap();
+    assert_eq!(
+        parse("expires_at") - parse("checked_at"),
+        Duration::days(120)
+    );
+    assert_ne!(Some(evidence), scenario.prior_verification);
 }
 
 /// Pendente: nenhuma interface Microsoft é aberta.
-#[then(regex = r#"^nenhuma interface Microsoft é aberta$"#)]
-fn then_nenhuma_interface_microsoft_e_aberta(_world: &mut AppWorld) {
-    pending_step("nenhuma interface Microsoft é aberta");
-}
 
 /// Pendente: o usuário autentica novamente pela opção Microsoft.
 #[when(regex = r#"^o usuário autentica novamente pela opção Microsoft$"#)]
@@ -396,29 +441,46 @@ fn then_uma_falha_de_rede_nao_e_interpretada_como_conta_ainda_nao_provisionada(
     pending_step("uma falha de rede não é interpretada como conta ainda não provisionada");
 }
 
-/// Pendente: mudança de endereço no diretório, independente da credencial interna.
 #[given("a instituição passou a informar outro e-mail para essa identidade")]
-fn graph_email_changes(_world: &mut AppWorld) {
-    pending_step("a instituição passou a informar outro e-mail para essa identidade");
+async fn graph_email_changes(world: &mut AppWorld) {
+    identity(world).await.graph_email = "novo@institucional.example".into();
 }
 
-/// Pendente: sincronização atualiza o vínculo sem escolher outra credencial.
 #[when("uma nova sincronização institucional é concluída")]
-fn institutional_sync_finishes(_world: &mut AppWorld) {
-    pending_step("uma nova sincronização institucional é concluída");
+async fn institutional_sync_finishes(world: &mut AppWorld) {
+    identity(world).await.verify().await;
 }
 
-/// Pendente: sugestão institucional não vira outro e-mail persistido no perfil.
-#[then("o e-mail de entrada escolhido pelo usuário é preservado")]
-#[then("o perfil da conta contém somente o e-mail de entrada escolhido")]
-fn chosen_email_is_preserved(_world: &mut AppWorld) {
-    pending_step("o perfil da conta contém somente o e-mail de entrada escolhido");
-}
-
-/// Pendente: conta ativa usa a credencial escolhida e já tem confirmação vigente.
-#[given("que o usuário concluiu a entrada com perfil ativo e confirmação institucional vigente")]
-fn active_account_has_current_verification(_world: &mut AppWorld) {
-    pending_step(
-        "que o usuário concluiu a entrada com perfil ativo e confirmação institucional vigente",
+#[then("o novo endereço institucional não é persistido no perfil")]
+async fn graph_address_stays_out_of_profile(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert!(scenario.success().get("suggestedEmail").is_none());
+    assert!(
+        scenario.success()["verification"]["profile"]
+            .get("email")
+            .is_none()
     );
+    assert_eq!(scenario.users().await[0]["email"], INTERNAL_EMAIL);
+}
+
+/// Pendente: conclui o perfil com a sessão Microsoft e sem cadastrar senha.
+#[when("escolhe concluir o cadastro sem vincular e-mail e senha")]
+fn finish_profile_without_password(_world: &mut AppWorld) {
+    pending_step("escolhe concluir o cadastro sem vincular e-mail e senha");
+}
+
+/// Pendente: o perfil é ativado sem adicionar uma credencial de acesso interna.
+#[then("nenhuma credencial interna é vinculada")]
+fn no_internal_credential_is_linked(_world: &mut AppWorld) {
+    pending_step("nenhuma credencial interna é vinculada");
+}
+
+#[given("que o usuário concluiu a entrada com perfil ativo e confirmação institucional vigente")]
+async fn active_account_has_current_verification(world: &mut AppWorld) {
+    provision(world, false).await;
+    let scenario = identity(world).await;
+    scenario.authenticate_with_password();
+    scenario.complete(profile_fields()).await;
+    assert_eq!(scenario.success()["status"], "active");
+    assert_eq!(scenario.success()["email"], INTERNAL_EMAIL);
 }

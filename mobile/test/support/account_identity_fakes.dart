@@ -40,19 +40,7 @@ class AccountIdentityHarness {
     identity.resolveUid = () => auth.currentUserId;
     gateway.proofProvider = () => identity.verifiedByUid[auth.currentUserId];
     ms = FakeMicrosoftSignIn(auth);
-    controller = SessionController(
-      authSession: auth,
-      sessionStore: store,
-      authService: InstitutionalAuthService(
-        identityGateway: identity,
-        microsoftSignIn: ms,
-        authSession: auth,
-      ),
-      now: () => currentTime,
-      accountAuthentication: accounts,
-      accountGateway: gateway,
-      accountProfileStore: users,
-    );
+    controller = _newController();
   }
 
   DateTime currentTime = accountTestNow;
@@ -64,7 +52,30 @@ class AccountIdentityHarness {
   late final FakeMicrosoftSignIn ms;
   late final FakeAccountAuthentication accounts;
   late final FakeAccountGateway gateway;
-  late final SessionController controller;
+  late SessionController controller;
+
+  SessionController _newController() => SessionController(
+    authSession: auth,
+    sessionStore: store,
+    authService: InstitutionalAuthService(
+      identityGateway: identity,
+      microsoftSignIn: ms,
+      authSession: auth,
+    ),
+    now: () => currentTime,
+    accountAuthentication: accounts,
+    accountGateway: gateway,
+    accountProfileStore: users,
+  );
+
+  /// Recria o controlador com as mesmas portas do dispositivo.
+  ///
+  /// Permite testar o relogin sem preservar o estado do controlador anterior,
+  /// mantendo somente a identidade do SDK e os registros das portas locais.
+  Future<void> restart() async {
+    await controller.dispose();
+    controller = _newController();
+  }
 
   Future<void> start() async {
     controller.start();

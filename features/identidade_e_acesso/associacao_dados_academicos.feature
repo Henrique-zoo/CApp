@@ -4,7 +4,7 @@
 # A associação acadêmica contempla curso e situação acadêmica.
 # As integrações e a persistência são verificadas nas implementações de cada componente.
 
-@pending_backend @pending_mobile
+@identity @isolated_database
 Funcionalidade: Associação dos dados acadêmicos
   Como estudante
   Quero que meu curso e minha situação acadêmica sejam identificados automaticamente
