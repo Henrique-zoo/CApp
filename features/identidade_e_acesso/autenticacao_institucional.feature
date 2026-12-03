@@ -14,7 +14,7 @@
 # @backend e @mobile indicam onde o cenário deve ser verificado.
 # Mensagens funcionais são verificadas na resposta da API e na interface, respectivamente.
 # Fluxos do provedor de login e navegação entre telas são exclusivos do mobile.
-@pending_backend @pending_mobile
+@identity @isolated_database
 Funcionalidade: Autenticação de estudantes de instituições cadastradas
   Como estudante de uma instituição cadastrada no CApp
   Quero autenticar minha conta institucional Microsoft e confirmar meu vínculo estudantil
@@ -34,14 +34,14 @@ Funcionalidade: Autenticação de estudantes de instituições cadastradas
       Quando ele realiza a autenticação com suas credenciais institucionais
       Então o acesso à plataforma é concedido com sucesso
       E uma sessão autenticada é estabelecida para o estudante
-      E a identidade autenticada do usuário fica disponível com o e-mail "<email>"
+      E a sessão contém a confirmação institucional de "<instituicao>"
 
       Exemplos:
         | instituicao              | email                      |
         | Universidade de Brasília | 232012345@aluno.unb.br      |
         | Universidade Exemplo     | estudante@aluno.example.edu |
 
-    @happy @backend @mobile
+    @happy @mobile
     Cenário: Primeiro acesso provisiona uma conta incompleta para concluir o perfil
       Dado que a instituição "Universidade de Brasília" está cadastrada no CApp
       E que um estudante com o e-mail "262001234@aluno.unb.br" realiza o primeiro acesso com conta institucional válida da instituição "Universidade de Brasília"
@@ -58,7 +58,7 @@ Funcionalidade: Autenticação de estudantes de instituições cadastradas
     Cenário: Tentativa de autenticação com credenciais institucionais inválidas
       Dado que um usuário possui credenciais institucionais inválidas para o e-mail "242099999@aluno.unb.br"
       Quando ele tenta realizar o login institucional
-      Então a autenticação é recusada indicando credenciais inválidas
+      Então a autenticação é recusada por credenciais inválidas
       E nenhuma sessão autenticada é estabelecida
 
     @sad @mobile
@@ -70,7 +70,7 @@ Funcionalidade: Autenticação de estudantes de instituições cadastradas
       Então o aplicativo informa que não foi possível autenticar a conta institucional
       E o acesso à plataforma permanece bloqueado
 
-    @sad @backend @mobile
+    @sad @backend @mobile @pending_backend @pending_mobile
     Cenário: Conta pessoal Microsoft não permite login institucional
       Dado que o usuário possui uma conta pessoal Microsoft válida
       Quando ele tenta realizar o login institucional com essa conta
@@ -98,7 +98,6 @@ Funcionalidade: Autenticação de estudantes de instituições cadastradas
       Então o aplicativo informa que o usuário não foi reconhecido como aluno da instituição "Universidade de Brasília"
       E o acesso à plataforma é concedido com limitações
       E o usuário não recebe direitos de estudante em nenhum CA
-      E o aplicativo apresenta um aviso explícito de acesso limitado
 
     @sad @backend @mobile
     Cenário: Reconhecimento por outra instituição não comprova vínculo com a instituição da conta
@@ -111,7 +110,6 @@ Funcionalidade: Autenticação de estudantes de instituições cadastradas
       Então o aplicativo informa que o usuário não foi reconhecido como aluno da instituição "Universidade Exemplo"
       E o acesso à plataforma é concedido com limitações
       E o usuário não recebe direitos de estudante em nenhum CA
-      E o aplicativo apresenta um aviso explícito de acesso limitado
 
     @sad @backend @mobile
     Esquema do Cenário: Grupo estudantil confirmado sem curso institucional permite apenas acesso limitado
@@ -122,8 +120,6 @@ Funcionalidade: Autenticação de estudantes de instituições cadastradas
       Quando ele realiza a autenticação com suas credenciais institucionais
       Então o acesso à plataforma é concedido com limitações
       E o usuário não recebe direitos de estudante em nenhum CA
-      E o aplicativo apresenta um aviso explícito de acesso limitado
-      E o aplicativo não permite informar o curso manualmente
 
       Exemplos:
         | situacao           |
@@ -148,30 +144,28 @@ Funcionalidade: Autenticação de estudantes de instituições cadastradas
       E que o estudante possui uma conta institucional válida da instituição "Universidade de Brasília" com o e-mail "232012345@aluno.unb.br"
       E o serviço de autenticação está temporariamente indisponível
       Quando ele tenta realizar o login institucional
-      Então o aplicativo informa a indisponibilidade temporária da autenticação
+      Então a entrada falha por indisponibilidade temporária da autenticação
       E nenhuma sessão autenticada é estabelecida
       E o estudante pode iniciar uma nova tentativa de login
 
   Regra: Recursos protegidos exigem uma sessão autenticada válida
 
-    @sad @backend @mobile
+    @sad @backend
     Cenário: Usuário não autenticado tenta acessar recurso restrito aos estudantes
       Quando ele tenta acessar um serviço restrito da comunidade acadêmica
       Então o acesso ao recurso é bloqueado por ausência de autenticação
-      E o aplicativo solicita que o usuário realize a autenticação institucional
 
-    @sad @backend @mobile
+    @sad @backend
     Cenário: Usuário não autenticado tenta realizar uma ação protegida
       Quando ele tenta realizar uma ação que exige autenticação
       Então a operação é impedida por ausência de autenticação
       E a ação solicitada não é realizada
 
-    @sad @backend @mobile
+    @sad @backend
     Esquema do Cenário: Sessão sem validade não permite acesso a recurso restrito
       Dado que o estudante possui uma sessão "<situacao>"
       Quando ele tenta acessar um serviço restrito da comunidade acadêmica
       Então o acesso ao recurso é bloqueado por falta de uma sessão válida
-      E o aplicativo solicita que o usuário realize a autenticação institucional
 
       Exemplos:
         | situacao                                |

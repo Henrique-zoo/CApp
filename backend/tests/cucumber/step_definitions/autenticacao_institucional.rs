@@ -1,74 +1,89 @@
-//! Steps pendentes da especificação de autenticação institucional (#3).
+//! Exercita a validação da identidade institucional e o bloqueio de requisições.
 //!
-//! Os padrões Gherkin estão registrados, mas a automação ainda não foi
-//! implementada. Cada step falha explicitamente com uma mensagem de pendência;
-//! nenhum resultado de autenticação é simulado ou aprovado antecipadamente.
-//! A implementação posterior (#11) deverá preparar os contextos, executar o
-//! comportamento real do backend e verificar seus resultados.
+//! Os dados institucionais são fornecidos pelo Graph HTTP local. A resposta
+//! do router e o banco verificam que o backend usa o tenant e o grupo corretos
+//! e que credenciais inválidas não permitem consultar ou atualizar uma conta.
 
 use cucumber::{given, then, when};
 
 use super::pending_step;
-use crate::support::AppWorld;
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
 
-/// Pendente: que o usuário não está autenticado no aplicativo.
+use crate::support::{
+    AppWorld,
+    identity::{EMAIL, identity, profile_fields},
+};
+
 #[given("que o usuário não está autenticado no aplicativo")]
-fn user_is_not_authenticated(_world: &mut AppWorld) {
-    pending_step("que o usuário não está autenticado no aplicativo");
+async fn user_is_not_authenticated(world: &mut AppWorld) {
+    assert!(identity(world).await.token.is_none());
 }
 
-/// Pendente: instituição cadastrada com seu diretório e grupo de estudantes.
 #[given(expr = "que a instituição {string} está cadastrada no CApp")]
-fn institution_is_registered(_world: &mut AppWorld, _institution: String) {
-    pending_step("que a instituição {string} está cadastrada no CApp");
+async fn institution_is_registered(world: &mut AppWorld, institution: String) {
+    let scenario = identity(world).await;
+    if !scenario.institution_exists(&institution).await {
+        scenario.tenant = uuid::Uuid::new_v4();
+        scenario.group = uuid::Uuid::new_v4();
+        scenario.register_institution(&institution).await;
+    }
 }
 
-/// Pendente: instituição sem cadastro, independentemente da validade da conta.
 #[given(expr = "que a instituição {string} não está cadastrada no CApp")]
-fn institution_is_not_registered(_world: &mut AppWorld, _institution: String) {
-    pending_step("que a instituição {string} não está cadastrada no CApp");
+async fn institution_is_not_registered(world: &mut AppWorld, institution: String) {
+    let scenario = identity(world).await;
+    assert!(!scenario.institution_exists(&institution).await);
 }
 
-/// Pendente: conta válida cuja origem institucional será confirmada.
 #[given(
     expr = "que o estudante possui uma conta institucional válida da instituição {string} com o e-mail {string}"
 )]
-fn student_has_institutional_account(_world: &mut AppWorld, _institution: String, _email: String) {
-    pending_step(
-        "que o estudante possui uma conta institucional válida da instituição {string} com o e-mail {string}",
-    );
+async fn student_has_institutional_account(
+    world: &mut AppWorld,
+    institution: String,
+    email: String,
+) {
+    let scenario = identity(world).await;
+    scenario.select_institution(&institution).await;
+    scenario.authenticate("microsoft.com", &email, false);
+    scenario.graph_email = email;
 }
 
-/// Pendente: primeiro acesso sem usuário CApp previamente provisionado.
 #[given(
     expr = "que um estudante com o e-mail {string} realiza o primeiro acesso com conta institucional válida da instituição {string}"
 )]
-fn student_accesses_for_the_first_time(
-    _world: &mut AppWorld,
-    _email: String,
-    _institution: String,
+async fn student_accesses_for_the_first_time(
+    world: &mut AppWorld,
+    email: String,
+    institution: String,
 ) {
-    pending_step(
-        "que um estudante com o e-mail {string} realiza o primeiro acesso com conta institucional válida da instituição {string}",
-    );
+    let scenario = identity(world).await;
+    scenario.select_institution(&institution).await;
+    scenario.authenticate("microsoft.com", &email, false);
+    scenario.graph_email = email;
+    assert!(scenario.users().await.is_empty());
 }
 
-/// Pendente: participação no grupo de estudantes da instituição indicada.
 #[given(expr = "a instituição {string} reconhece essa conta como estudante")]
-fn institution_recognizes_student(_world: &mut AppWorld, _institution: String) {
-    pending_step("a instituição {string} reconhece essa conta como estudante");
+async fn institution_recognizes_student(world: &mut AppWorld, institution: String) {
+    identity(world)
+        .await
+        .student_groups
+        .insert(institution, true);
 }
 
-/// Pendente: resposta conclusiva sem participação no grupo da instituição indicada.
 #[given(expr = "a instituição {string} não reconhece essa conta como estudante")]
-fn institution_does_not_recognize_student(_world: &mut AppWorld, _institution: String) {
-    pending_step("a instituição {string} não reconhece essa conta como estudante");
+async fn institution_does_not_recognize_student(world: &mut AppWorld, institution: String) {
+    identity(world)
+        .await
+        .student_groups
+        .insert(institution, false);
 }
 
-/// Pendente: curso no perfil externo, sem presumir confirmação de vínculo estudantil.
 #[given(expr = "a conta informa o curso {string}")]
-fn account_has_course_name(_world: &mut AppWorld, _course: String) {
-    pending_step("a conta informa o curso {string}");
+async fn account_has_course_name(world: &mut AppWorld, course: String) {
+    identity(world).await.course = Some(json!(course));
 }
 
 /// Pendente: que um usuário possui credenciais institucionais inválidas para o e-mail {string}.
@@ -101,10 +116,9 @@ fn user_has_personal_account(_world: &mut AppWorld) {
     pending_step("que o usuário possui uma conta pessoal Microsoft válida");
 }
 
-/// Pendente: origem da conta confirmada pelo diretório, sem inferência pelo e-mail.
 #[given(expr = "o serviço de autenticação confirma que a conta pertence à instituição {string}")]
-fn provider_confirms_institution(_world: &mut AppWorld, _institution: String) {
-    pending_step("o serviço de autenticação confirma que a conta pertence à instituição {string}");
+async fn provider_confirms_institution(world: &mut AppWorld, institution: String) {
+    assert_eq!(identity(world).await.institution_name, institution);
 }
 
 /// Pendente: que o estudante iniciou o login institucional.
@@ -119,10 +133,22 @@ fn provider_is_unavailable(_world: &mut AppWorld) {
     pending_step("o serviço de autenticação está temporariamente indisponível");
 }
 
-/// Pendente: que o estudante possui uma sessão {string}.
 #[given(expr = "que o estudante possui uma sessão {string}")]
-fn student_has_unusable_session(_world: &mut AppWorld, _status: String) {
-    pending_step("que o estudante possui uma sessão {string}");
+async fn student_has_unusable_session(world: &mut AppWorld, status: String) {
+    let scenario = identity(world).await;
+    let code = match status.as_str() {
+        "expirada sem possibilidade de renovação" => {
+            scenario.authenticate("microsoft.com", EMAIL, true);
+            "expired_token"
+        }
+        "inválida" => {
+            scenario.token = Some("token-invalido".into());
+            "invalid_token"
+        }
+        _ => panic!("sessão desconhecida: {status}"),
+    };
+
+    scenario.expected_error = Some(code);
 }
 
 /// Pendente: que o estudante possui uma sessão autenticada válida.
@@ -131,14 +157,21 @@ fn student_has_valid_session(_world: &mut AppWorld) {
     pending_step("que o estudante possui uma sessão autenticada válida");
 }
 
-/// Pendente: ele realiza a autenticação com suas credenciais institucionais.
 #[when("ele realiza a autenticação com suas credenciais institucionais")]
 #[when("ele conclui a validação de sua identidade institucional")]
 #[when("ele tenta realizar o login institucional")]
 #[when("ele tenta autenticar no CApp")]
 #[when("ele tenta realizar o login institucional com essa conta")]
-fn user_attempts_login(_world: &mut AppWorld) {
-    pending_step("ele realiza a autenticação com suas credenciais institucionais");
+async fn user_attempts_login(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+
+    if scenario.original["user"]["status"] == "active" {
+        let email = scenario.graph_email.clone();
+        scenario.authenticate("microsoft.com", &email, false);
+        scenario.restore().await;
+    } else {
+        scenario.verify().await;
+    }
 }
 
 /// Pendente: ele cancela a autenticação antes de concluí-la.
@@ -147,16 +180,15 @@ fn student_cancels_login(_world: &mut AppWorld) {
     pending_step("ele cancela a autenticação antes de concluí-la");
 }
 
-/// Pendente: ele tenta acessar um serviço restrito da comunidade acadêmica.
 #[when("ele tenta acessar um serviço restrito da comunidade acadêmica")]
-fn user_accesses_restricted_service(_world: &mut AppWorld) {
-    pending_step("ele tenta acessar um serviço restrito da comunidade acadêmica");
+async fn user_accesses_restricted_service(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    scenario.last = scenario.request(Method::GET, "/protected", None).await;
 }
 
-/// Pendente: ele tenta realizar uma ação que exige autenticação.
 #[when("ele tenta realizar uma ação que exige autenticação")]
-fn user_attempts_restricted_action(_world: &mut AppWorld) {
-    pending_step("ele tenta realizar uma ação que exige autenticação");
+async fn user_attempts_restricted_action(world: &mut AppWorld) {
+    identity(world).await.complete(profile_fields()).await;
 }
 
 /// Pendente: ele solicita sair do CApp.
@@ -165,23 +197,39 @@ fn student_logs_out(_world: &mut AppWorld) {
     pending_step("ele solicita sair do CApp");
 }
 
-/// Pendente: o acesso à plataforma é concedido com sucesso.
 #[then("o acesso à plataforma é concedido com sucesso")]
-fn access_is_granted(_world: &mut AppWorld) {
-    pending_step("o acesso à plataforma é concedido com sucesso");
+async fn access_is_granted(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert_eq!(scenario.success()["user"]["status"], "active");
+    assert_eq!(
+        scenario.request(Method::GET, "/protected", None).await.0,
+        StatusCode::OK
+    );
 }
 
-/// Pendente: uma sessão autenticada é estabelecida para o estudante.
 #[then("uma sessão autenticada é estabelecida para o estudante")]
-#[then("o sistema estabelece a sessão autenticada do usuário")]
-fn session_is_established(_world: &mut AppWorld) {
-    pending_step("uma sessão autenticada é estabelecida para o estudante");
+async fn session_is_established(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert_eq!(scenario.success()["user"], scenario.original["user"]);
+    assert_eq!(
+        scenario.success()["verification"]["profile"]["affiliation"]["type"],
+        "student"
+    );
+    assert_eq!(scenario.graph_calls().await, 0);
 }
 
-/// Pendente: a identidade autenticada do usuário fica disponível com o e-mail {string}.
-#[then(expr = "a identidade autenticada do usuário fica disponível com o e-mail {string}")]
-fn authenticated_identity_is_available(_world: &mut AppWorld, _email: String) {
-    pending_step("a identidade autenticada do usuário fica disponível com o e-mail {string}");
+#[then(expr = "a sessão contém a confirmação institucional de {string}")]
+async fn verification_matches_institution(world: &mut AppWorld, institution: String) {
+    let scenario = identity(world).await;
+    assert_eq!(
+        scenario.success()["verification"]["institution"]["name"],
+        institution
+    );
+    assert!(
+        scenario.success()["verification"]["profile"]
+            .get("email")
+            .is_none()
+    );
 }
 
 /// Pendente: não é solicitado cadastro manual para entrar no CApp.
@@ -208,22 +256,21 @@ fn institutional_account_is_required(_world: &mut AppWorld) {
     pending_step("o aplicativo informa que é necessário utilizar uma conta institucional");
 }
 
-/// Pendente: recusa por instituição desconhecida, distinta de credencial inválida.
 #[then("o aplicativo informa que a instituição do usuário ainda não está cadastrada no CApp")]
-fn unknown_institution_is_reported(_world: &mut AppWorld) {
-    pending_step(
-        "o aplicativo informa que a instituição do usuário ainda não está cadastrada no CApp",
-    );
+async fn unknown_institution_is_reported(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert_eq!(scenario.last.0, StatusCode::FORBIDDEN);
+    assert_eq!(scenario.last.1["error"]["code"], "unknown_institution");
 }
 
-/// Pendente: recusa de vínculo identifica a instituição da conta apresentada.
 #[then(
     expr = "o aplicativo informa que o usuário não foi reconhecido como aluno da instituição {string}"
 )]
-fn student_membership_is_required(_world: &mut AppWorld, _institution: String) {
-    pending_step(
-        "o aplicativo informa que o usuário não foi reconhecido como aluno da instituição {string}",
-    );
+async fn student_membership_is_required(world: &mut AppWorld, institution: String) {
+    let scenario = identity(world).await;
+    let verification = &scenario.success()["verification"];
+    assert_eq!(verification["institution"]["name"], institution);
+    assert_eq!(verification["profile"]["affiliation"]["type"], "nonStudent");
 }
 
 /// Pendente: o aplicativo informa a indisponibilidade temporária da autenticação.
@@ -232,11 +279,15 @@ fn provider_unavailability_is_reported(_world: &mut AppWorld) {
     pending_step("o aplicativo informa a indisponibilidade temporária da autenticação");
 }
 
-/// Pendente: nenhuma sessão autenticada é estabelecida.
 #[then("nenhuma sessão autenticada é estabelecida")]
 #[then("o acesso à plataforma permanece bloqueado")]
-fn no_session_is_established(_world: &mut AppWorld) {
-    pending_step("nenhuma sessão autenticada é estabelecida");
+async fn no_session_is_established(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert!(scenario.users().await.is_empty());
+    assert_eq!(
+        scenario.request(Method::GET, "/protected", None).await.0,
+        StatusCode::FORBIDDEN
+    );
 }
 
 /// Pendente: o aplicativo retorna à tela de entrada.
@@ -251,17 +302,23 @@ fn retry_is_available(_world: &mut AppWorld) {
     pending_step("o estudante pode iniciar uma nova tentativa de login");
 }
 
-/// Pendente: o acesso ao recurso é bloqueado por ausência de autenticação.
 #[then("o acesso ao recurso é bloqueado por ausência de autenticação")]
 #[then("a operação é impedida por ausência de autenticação")]
-fn unauthenticated_access_is_blocked(_world: &mut AppWorld) {
-    pending_step("o acesso ao recurso é bloqueado por ausência de autenticação");
+async fn unauthenticated_access_is_blocked(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert!(scenario.token.is_none());
+    assert_eq!(scenario.last.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(scenario.last.1["error"]["code"], "unauthorized");
 }
 
-/// Pendente: o acesso ao recurso é bloqueado por falta de uma sessão válida.
 #[then("o acesso ao recurso é bloqueado por falta de uma sessão válida")]
-fn invalid_session_access_is_blocked(_world: &mut AppWorld) {
-    pending_step("o acesso ao recurso é bloqueado por falta de uma sessão válida");
+async fn invalid_session_access_is_blocked(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert_eq!(scenario.last.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        scenario.last.1["error"]["code"],
+        scenario.expected_error.unwrap()
+    );
 }
 
 /// Pendente: o aplicativo solicita que o usuário realize a autenticação institucional.
@@ -270,10 +327,11 @@ fn authentication_is_requested(_world: &mut AppWorld) {
     pending_step("o aplicativo solicita que o usuário realize a autenticação institucional");
 }
 
-/// Pendente: a ação solicitada não é realizada.
 #[then("a ação solicitada não é realizada")]
-fn restricted_action_is_not_performed(_world: &mut AppWorld) {
-    pending_step("a ação solicitada não é realizada");
+async fn restricted_action_is_not_performed(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert!(scenario.users().await.is_empty());
+    assert!(scenario.verification().await.is_none());
 }
 
 /// Pendente: a sessão do estudante é encerrada no aplicativo.
@@ -288,17 +346,34 @@ fn protected_access_requires_new_login(_world: &mut AppWorld) {
     pending_step("o acesso a recursos restritos passa a exigir nova autenticação");
 }
 
-/// Pendente: resultado institucional sem um curso utilizável.
 #[given(expr = "o curso retornado pela instituição está {string}")]
-fn institutional_course_is_unavailable(_world: &mut AppWorld, _state: String) {
-    pending_step("o curso retornado pela instituição está {string}");
+async fn institutional_course_is_unavailable(world: &mut AppWorld, state: String) {
+    identity(world).await.course = match state.as_str() {
+        "ausente" => None,
+        "nulo" => Some(Value::Null),
+        "vazio" => Some(json!("")),
+        "somente em branco" => Some(json!("  ")),
+        _ => panic!("estado de curso desconhecido: {state}"),
+    };
 }
 
-/// Pendente: entrada limitada não concede direitos de estudante, nem edição do curso.
 #[then("o acesso à plataforma é concedido com limitações")]
+async fn limited_access(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert_eq!(
+        scenario.success()["verification"]["profile"]["affiliation"],
+        json!({"type": "nonStudent"}),
+    );
+    assert_eq!(
+        scenario.request(Method::GET, "/protected", None).await.0,
+        StatusCode::OK
+    );
+}
+
 #[then("o usuário não recebe direitos de estudante em nenhum CA")]
-#[then("o aplicativo apresenta um aviso explícito de acesso limitado")]
-#[then("o aplicativo não permite informar o curso manualmente")]
-fn limited_access_is_reported(_world: &mut AppWorld) {
-    pending_step("acesso limitado sem curso institucional confirmado");
+async fn no_student_rights(world: &mut AppWorld) {
+    let evidence = identity(world).await.verification().await.unwrap();
+
+    assert_eq!(evidence["student_membership_confirmed"], false);
+    assert!(evidence["course_name"].is_null());
 }

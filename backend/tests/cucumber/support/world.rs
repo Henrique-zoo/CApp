@@ -33,6 +33,8 @@ use super::{
 /// mutações. Os helpers HTTP não os atualizam automaticamente.
 #[derive(cucumber::World, Default)]
 pub(crate) struct AppWorld {
+    /// Credenciais locais, Graph e respostas dos cenários de identidade.
+    pub(crate) identity: Option<super::identity::IdentityScenario>,
     /// Dados exclusivos dos cenários de publicação de materiais.
     pub(crate) materials: Option<super::materials::MaterialsScenario>,
     /// Router autenticado, dados e última resposta da consulta de materiais.
@@ -141,6 +143,7 @@ impl AppWorld {
     /// Se a remoção da base isolada falhar. O recurso já terá sido retirado do World;
     /// a busca de bases remanescentes poderá tentar a remoção no final da suíte.
     pub(super) async fn detach_database(&mut self, suite: &SuiteDatabase) {
+        self.identity.take();
         self.app.take();
 
         let Some(database) = self.database.take() else {

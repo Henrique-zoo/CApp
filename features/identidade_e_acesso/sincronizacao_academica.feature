@@ -2,7 +2,7 @@
 # Referência: Relatório de Features do Projeto, seção 1.4.
 # O MVP prevê atualização no acesso do estudante e sincronização periódica básica.
 # Estratégias avançadas de retentativa e reconciliação ficam para evolução posterior.
-@pending_backend
+@identity @isolated_database
 Funcionalidade: Sincronização acadêmica periódica
   Como estudante
   Quero que meus dados acadêmicos estejam sempre atualizados
@@ -16,11 +16,11 @@ Funcionalidade: Sincronização acadêmica periódica
     @happy @backend
     Cenário: Atualizar os dados acadêmicos no acesso do estudante
       Dado que a fonte institucional contém dados acadêmicos mais recentes que os associados ao estudante
-      Quando o estudante acessa o CApp
+      Quando o estudante acessa o CApp com a confirmação institucional vencida
       Então os dados acadêmicos associados ao estudante refletem as informações atuais confirmadas pela fonte institucional
       E as informações próprias do perfil no CApp permanecem preservadas
 
-    @happy @backend
+    @happy @backend @pending_backend
     Cenário: Atualizar os dados acadêmicos pela rotina periódica
       Dado que a fonte institucional contém dados acadêmicos mais recentes que os associados ao estudante
       Quando ocorre a rotina periódica de sincronização acadêmica

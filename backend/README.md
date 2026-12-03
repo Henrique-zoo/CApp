@@ -1302,6 +1302,17 @@ docker info
 cargo test --test bdd --locked
 ```
 
+Para executar os cenários de identidade e acesso isoladamente:
+
+```bash
+FIREBASE_PROJECT_ID=capp-test cargo test --test bdd --locked -- --tags @identity
+```
+
+Esses cenários assinam tokens de teste e servem JWKS e respostas do Graph
+por HTTP local. A API, o PostgreSQL e a consulta de elegibilidade são reais.
+O provisionamento, as renovações e as recusas são verificados sem acesso
+a contas Microsoft ou Firebase reais.
+
 Para executar todos os cenários técnicos ou somente o de `/ready`:
 
 ```bash

@@ -615,9 +615,24 @@ e da regra são herdadas pelos cenários gerados. `@pending_backend` não impede
 a execução no aplicativo. Uma suíte em que todos os cenários estão pendentes
 continua registrando testes ignorados em vez de falhar por ausência de testes.
 
-A CI gera os cenários antes de `flutter analyze` e verifica os filtros com
-os testes de `test/`; executar os cenários de integração exige um dispositivo
-ou emulador Flutter disponível.
+A CI gera os cenários antes de `flutter analyze` e `flutter test`. A suíte
+completa em `integration_test/app_test.dart` pode ser executada em um dispositivo
+ou emulador Flutter.
+
+### Cenários de identidade
+
+O `flutter test` da CI inclui os cenários `@identity` que têm automação mobile.
+Eles montam o `CApp`, usam o controlador real de sessão e exercitam entrada,
+cadastro, navegação e saída com autenticação, API e cache controlados pelo teste.
+A confirmação institucional e a persistência no backend são verificadas pela
+[suíte Cucumber do backend](../backend/README.md#bdd).
+
+Para executar somente esse recorte, no diretório `mobile`:
+
+```bash
+dart run tool/generate_gherkin.dart
+flutter test --no-pub test/identity_bdd_test.dart
+```
 
 ### Cenários de materiais
 
