@@ -124,9 +124,8 @@ final class BackendInstitutionalIdentityGateway
 
   /// Envia [profile] ao endpoint de conclusão e valida a fotografia devolvida.
   ///
-  /// A autenticação por senha já deve ter sido realizada no mesmo UID. O gateway
-  /// envia somente os dados acadêmicos e o nome opcional; o e-mail escolhido é
-  /// obtido pelo backend no token Firebase, e a senha permanece no SDK.
+  /// Usa o token Firebase da sessão atual. O gateway envia os dados acadêmicos
+  /// e o nome opcional. O Firebase gerencia o vínculo da credencial de entrada.
   ///
   /// Retorna [InternalUser] reconstituído por [_mapUser]. Falhas reconhecidas são
   /// traduzidas por [_request], com diagnóstico e pilha preservados. Não ativa a

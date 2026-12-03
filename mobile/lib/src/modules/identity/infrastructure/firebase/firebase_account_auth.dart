@@ -288,27 +288,17 @@ final class FirebaseAccountAuth
       );
     }
 
-    final credential = EmailAuthProvider.credential(
-      email: email.trim(),
-      password: password,
-    );
-
-    await _firebase(() async {
-      if (!hasPassword) await user.linkWithCredential(credential);
-
-      // Confirmar pelo provedor password também fornece o método no próximo JWT.
-      final result = await auth.signInWithEmailAndPassword(
+    if (!hasPassword) {
+      final credential = EmailAuthProvider.credential(
         email: email.trim(),
         password: password,
       );
+      final result = await _firebase(() => user.linkWithCredential(credential));
 
-      if (result.user?.uid != user.uid) {
-        await auth.signOut();
+      if (result.user?.uid != user.uid || auth.currentUser?.uid != user.uid) {
         throw const SessionIdentityChangedException();
       }
-
-      await result.user!.getIdToken(true);
-    });
+    }
 
     await _rememberAndActivate(auth);
   });

@@ -16,6 +16,7 @@ class MainPage extends StatefulWidget {
     super.key,
     required this.state,
     required this.onSignOut,
+    this.internalEmail,
     this.electionHome,
     this.eventsHome,
     this.materialsHome,
@@ -26,6 +27,9 @@ class MainPage extends StatefulWidget {
 
   /// Fotografia do ramo pronto; a identidade da subárvore pertence ao gate.
   final SessionSignedIn state;
+
+  /// E-mail obtido da credencial interna da sessão atual.
+  final String? internalEmail;
 
   /// Eleição apresentada na aba Início da sessão atual.
   final Widget? electionHome;
@@ -116,6 +120,7 @@ class _MainPageState extends State<MainPage> {
               _Destination.mentorship => widget.mentorshipHome!,
               _Destination.account => AccountPage(
                 state: widget.state,
+                internalEmail: widget.internalEmail,
                 onSignOut: widget.onSignOut,
               ),
             },

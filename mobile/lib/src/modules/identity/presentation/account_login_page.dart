@@ -9,11 +9,9 @@
 /// seletor limpa os campos e a seleção; não altera as contas lembradas.
 ///
 /// Selecionar uma conta solicita ao controlador uma sessão SDK utilizável. Se
-/// a política de saída ou a ausência dessa sessão exigir senha, o formulário
-/// permanece vinculado ao UID escolhido. Uma sessão utilizável prossegue sem
-/// abrir esse formulário. Microsoft é identificada pelo logo e pela indicação
-/// de que o primeiro acesso cria uma conta; a sincronização que precisar de
-/// interação continua sendo apresentada pela tela institucional.
+/// for preciso reautenticar uma conta com senha, o formulário permanece ligado
+/// ao UID escolhido. Para uma conta criada apenas com Microsoft, o seletor indica
+/// como refazer a entrada. A opção Microsoft também indica como criar uma conta.
 ///
 /// O estado local escolhe apenas qual interface apresentar. Autenticação,
 /// validade institucional e persistência pertencem aos contratos da aplicação;
@@ -101,8 +99,13 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
     } on AccountPasswordRequiredException {
       if (mounted) {
         setState(() {
-          _showPasswordForm = true;
-          _message = 'Informe a senha interna desta conta.';
+          final selected = _selected;
+          final canUsePassword = selected == null || selected.email != null;
+
+          _showPasswordForm = canUsePassword;
+          _message = canUsePassword
+              ? 'Informe a senha interna desta conta.'
+              : 'Entre com Microsoft para acessar esta conta.';
         });
       }
     } on Exception catch (error) {

@@ -43,7 +43,8 @@ final class InternalUser {
   /// [isValidInstitutionEntrySemester], independentemente do estado.
   ///
   /// Para [InternalUserStatus.active], exige [nickname] não vazio após `trim`,
-  /// [email] não vazio, [currentSemester] e [institutionEntrySemester]. [name] é
+  /// [currentSemester] e [institutionEntrySemester]. [email] é opcional e deve
+  /// ser não vazio quando informado no perfil ativo. [name] é
   /// um complemento opcional quando o Graph não forneceu nome. O UUID já deve ter
   /// sido validado na fronteira; o texto dos demais campos é preservado, sem
   /// normalização, consulta ao Firebase ou verificação sintática do e-mail.
@@ -76,8 +77,7 @@ final class InternalUser {
         (status == InternalUserStatus.active &&
             (nickname == null ||
                 nickname.trim().isEmpty ||
-                email == null ||
-                email.isEmpty ||
+                (email?.isEmpty ?? false) ||
                 currentSemester == null ||
                 institutionEntrySemester == null))) {
       throw const FormatException('Perfil interno inconsistente');
@@ -161,8 +161,8 @@ final class AccountSession {
 /// Dados necessários para concluir o perfil, sem UID ou estado enviados pelo cliente.
 ///
 /// É o formulário da aplicação, não um DTO HTTP ou uma entidade persistida. O
-/// gateway escolhe a representação de transporte. A senha é tratada pelo Firebase
-/// antes da chamada ao backend, que obtém o e-mail escolhido do token validado.
+/// gateway escolhe a representação de transporte. O Firebase gerencia a
+/// credencial opcional de entrada separadamente.
 final class ProfileCompletion {
   /// Captura os dados informados sem validar, normalizar ou efetuar I/O.
   ///

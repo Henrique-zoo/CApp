@@ -25,10 +25,18 @@ import 'account_sign_out_dialog.dart';
 
 /// Exibe os dados da conta e encaminha uma saída explicitamente confirmada.
 class AccountPage extends StatefulWidget {
-  const AccountPage({super.key, required this.state, required this.onSignOut});
+  const AccountPage({
+    super.key,
+    required this.state,
+    required this.onSignOut,
+    this.internalEmail,
+  });
 
   /// Fotografia pronta da sessão, com perfil e evidência institucional vigentes.
   final SessionSignedIn state;
+
+  /// E-mail da credencial vinculada no Firebase, quando a conta oferece esse acesso.
+  final String? internalEmail;
 
   /// O proprietário executa a intenção e acompanha as falhas da operação.
   final Future<void> Function(AccountSignOutMode mode) onSignOut;
@@ -46,7 +54,10 @@ class _AccountPageState extends State<AccountPage> {
     setState(() => _confirming = true);
 
     try {
-      final mode = await confirmAccountSignOut(context);
+      final mode = await confirmAccountSignOut(
+        context,
+        canRequirePassword: widget.internalEmail != null,
+      );
 
       if (mode != null && mounted && !widget.state.isBusy) {
         await widget.onSignOut(mode);
@@ -109,7 +120,7 @@ class _AccountPageState extends State<AccountPage> {
                 ),
                 const SizedBox(height: 24),
                 _detail('Apelido', user?.nickname),
-                _detail('E-mail de entrada', user?.email),
+                _detail('E-mail de entrada', widget.internalEmail),
                 _detail(
                   'Nome',
                   profile.name ?? user?.name,

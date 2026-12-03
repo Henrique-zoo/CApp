@@ -410,20 +410,15 @@ void main() {
       expect(h.controller.state.access, SessionAccess.profileRequired);
       expect(h.gateway.user.status, InternalUserStatus.incomplete);
 
-      final fields = find.byType(TextFormField);
-
-      expect(
-        tester.widget<TextFormField>(fields.at(1)).controller!.text,
-        isEmpty,
-      );
-      expect(
-        tester.widget<TextFormField>(fields.at(2)).controller!.text,
-        isEmpty,
-      );
+      expect(find.byType(TextFormField), findsNothing);
+      expect(h.accounts.linkEmail, isNotNull);
 
       h.gateway.completeFailure = null;
 
-      await submitCredentials(tester);
+      final finish = find.widgetWithText(FilledButton, 'Concluir cadastro');
+      await tester.ensureVisible(finish);
+      await tester.tap(finish);
+      await tester.pumpAndSettle();
 
       expect(h.controller.state.access, SessionAccess.ready);
       expect(h.gateway.completedProfile?.nickname, 'Meu apelido');
@@ -431,6 +426,28 @@ void main() {
       expect(h.gateway.completedProfile?.institutionEntrySemester, '2023.2');
     },
   );
+
+  profileTest('falha no vínculo opcional permite pular e ativar o perfil', (
+    tester,
+    h,
+  ) async {
+    h.accounts.linkFailure = Exception('credencial recusada');
+
+    await continueToCredentials(tester);
+    await submitCredentials(tester);
+
+    expect(h.controller.state.access, SessionAccess.profileRequired);
+    expect(h.gateway.completedProfile, isNull);
+
+    final skip = find.widgetWithText(TextButton, 'Pular e concluir');
+    await tester.ensureVisible(skip);
+    await tester.tap(skip);
+    await tester.pumpAndSettle();
+
+    expect(h.controller.state.access, SessionAccess.ready);
+    expect(h.accounts.hasPassword, isFalse);
+    expect(h.gateway.user.email, isNull);
+  });
 
   profileTest(
     'conclusão em curso bloqueia envio repetido e navegação de volta',
