@@ -188,6 +188,7 @@ class CApp extends StatelessWidget {
             message: warning == null ? null : sessionFailureMessage(state),
             child: MainPage(
               state: state,
+              internalEmail: sessionController.internalEmail,
               electionHome: electionHome,
               eventsHome: eventsHomeBuilder?.call(context, state) ?? eventsHome,
               materialsHome: student && accountId != null

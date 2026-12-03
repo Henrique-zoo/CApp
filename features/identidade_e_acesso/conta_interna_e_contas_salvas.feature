@@ -29,7 +29,7 @@ Funcionalidade: Conta interna e seleção de contas salvas
       E as credenciais digitadas são descartadas
       E nenhuma conta salva é esquecida
 
-  Regra: O perfil e a credencial interna pertencem à mesma conta autenticada institucionalmente
+  Regra: A credencial interna é opcional e pertence à mesma conta autenticada institucionalmente
 
     @happy @mobile
     Cenário: Concluir o perfil com um e-mail escolhido pelo usuário
@@ -51,7 +51,7 @@ Funcionalidade: Conta interna e seleção de contas salvas
       E o aplicativo envia os dados obrigatórios e recebe o perfil ativo
       E o usuário pode entrar na área principal
 
-    @happy @mobile @pending_mobile
+    @happy @mobile
     Cenário: Concluir o perfil pela Microsoft sem vincular e-mail e senha
       Dado que a conta foi provisionada como Incomplete após a confirmação institucional
       Quando o usuário abre o formulário de conclusão do cadastro

@@ -2,9 +2,9 @@
 ///
 /// A restauração consulta usuário e prazo institucional no backend. Somente a
 /// sincronização institucional passa pela porta InstitutionalIdentityGateway.
-/// A conclusão envia os dados acadêmicos depois de configurar a credencial de
-/// senha. Separar essas operações da verificação permite reutilizar a evidência
-/// sem renovar o prazo ou depender de autorização Microsoft em cada entrada.
+/// A conclusão envia os dados acadêmicos durante a sessão autenticada.
+/// Essas operações reutilizam a evidência vigente, e a sincronização pode
+/// renová-la quando necessário.
 ///
 /// A infraestrutura converte DTOs e falhas para o vocabulário do módulo. O
 /// controlador confere o UID antes/depois de aguardar a porta e é proprietário
@@ -27,11 +27,11 @@ abstract interface class AccountGateway {
   /// para contornar uma recusa. Não recebe senha, decide navegação ou grava cache.
   Future<AccountSession> restoreSession();
 
-  /// Conclui ou atualiza o perfil da mesma conta que autenticou por senha.
+  /// Conclui ou atualiza o perfil da conta autenticada.
   ///
-  /// [profile] contém os dados do formulário; a credencial e o e-mail escolhido
-  /// já foram tratados no Firebase. O backend valida a evidência e o conteúdo,
-  /// recusando conta inativa e nome declarado que substitua um nome do Graph.
+  /// [profile] contém os dados acadêmicos. O backend valida a evidência vigente
+  /// e o formulário, recusando conta inativa e nome declarado que substitua um
+  /// nome confirmado pelo Graph. O Firebase gerencia a credencial opcional.
   ///
   /// Retorna a fotografia [InternalUser] após a escrita aceita. Falhas esperadas
   /// devem propagar como `IdentityException`, sem simular ativação ou esconder o

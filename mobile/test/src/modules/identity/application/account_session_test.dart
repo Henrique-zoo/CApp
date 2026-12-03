@@ -298,8 +298,7 @@ void main() {
       expect(h.ms.currentUserTokenCalls, 0);
 
       await h.controller.completeProfile(
-        email: 'escolhido@example.test',
-        password: 'transient',
+        credentials: (email: 'escolhido@example.test', password: 'transient'),
         profile: testProfileCompletion,
       );
 
@@ -324,8 +323,7 @@ void main() {
 
     await expectLater(
       h.controller.completeProfile(
-        email: 'pessoal@example.test',
-        password: 'transient',
+        credentials: (email: 'pessoal@example.test', password: 'transient'),
         profile: testProfileCompletion,
       ),
       throwsException,
@@ -420,8 +418,7 @@ void main() {
     h.gateway.onComplete = () => result.future;
 
     final operation = h.controller.completeProfile(
-      email: 'pessoal@example.test',
-      password: 'transient',
+      credentials: (email: 'pessoal@example.test', password: 'transient'),
       profile: testProfileCompletion,
     );
 

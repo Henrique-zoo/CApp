@@ -15,8 +15,8 @@
 /// um objeto JSON e é desserializado em [InstitutionalAuthResponse].
 /// Corpos de respostas rejeitadas continuam disponíveis ao gateway.
 /// A restauração usa GET /auth/session e conserva a possibilidade de evidência
-/// nula. A conclusão usa PUT /users/me/profile depois da autenticação por senha;
-/// o e-mail escolhido vem do JWT no backend, não do corpo desse formulário.
+/// nula. A conclusão usa PUT /users/me/profile com o token da sessão atual.
+/// Seu corpo contém os dados acadêmicos e o eventual nome declarado.
 /// Todas as operações marcam a necessidade de Firebase Auth e App Check para
 /// os interceptors configurados no transporte.
 ///

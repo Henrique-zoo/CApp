@@ -233,6 +233,32 @@ void main() {
   );
 
   entryTest(
+    'conta salva sem senha pede Microsoft quando a sessão não pode ser reutilizada',
+    (tester, h) async {
+      await tester.tap(find.text('Minha conta'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Entre com Microsoft para acessar esta conta.'),
+        findsOneWidget,
+      );
+      expect(find.text('Entrar com Microsoft'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(h.ms.signInCalls, 0);
+    },
+    configure: (h) {
+      h.accounts.accounts = [
+        const SavedAccount(
+          firebaseUid: 'a',
+          requiresPassword: false,
+          name: 'Minha conta',
+        ),
+      ];
+      h.accounts.requirePassword = true;
+    },
+  );
+
+  entryTest(
     'logout com esquecer aguarda índice, evidência e perfil antes da entrada',
     (tester, h) async {
       final cleanup = Completer<void>();

@@ -331,19 +331,17 @@ e sessão estão nos Dartdocs, principalmente:
 
 O primeiro acesso Microsoft provisiona uma conta `Incomplete`. Para concluir o
 cadastro, o usuário informa apelido, período atual do curso e semestre de ingresso
-na instituição, além de configurar e-mail e senha. O e-mail institucional é uma
-sugestão; outro endereço pode ser escolhido. A credencial é vinculada ao mesmo
-UID Firebase, e o backend ativa a conta após validar o perfil e a autenticação
-com senha. A verificação institucional devolve usuário e evidência juntos,
-dispensando outra consulta de restauração após a verificação.
+na instituição. Na segunda etapa, pode vincular e-mail e senha ao mesmo UID
+Firebase ou selecionar **Pular e concluir**. O e-mail institucional é uma sugestão
+editável. O backend ativa o perfil usando a confirmação institucional vigente.
 
 Nome e curso confirmados pelo Microsoft Graph são preservados. Um nome ausente
 pode receber um complemento declarado, sem alterar a evidência institucional.
 O e-mail do Graph apenas sugere o endereço editável da segunda etapa do cadastro:
 a sugestão vive em memória, não integra o perfil nem a verificação, e é descartada
 na conclusão, saída ou troca de conta. A restauração não recupera essa sugestão.
-Somente o e-mail escolhido para a credencial interna é persistido; a aba Conta
-apresenta esse endereço e as sincronizações institucionais o preservam.
+A aba Conta apresenta o e-mail da credencial interna obtido do Firebase quando
+essa forma de entrada estiver configurada.
 O curso vem exclusivamente da instituição e não aceita preenchimento manual.
 Quando o grupo estudantil ou o curso não é confirmado, a conta continua com acesso
 limitado, sem direitos de estudante em nenhum CA. Um aviso explícito permanece

@@ -377,6 +377,7 @@ class FakeAccountAuthentication implements AccountAuthentication {
 
   String? linkEmail;
   String? linkUid;
+  Exception? linkFailure;
   AccountSignOutMode? mode;
 
   @override
@@ -384,6 +385,8 @@ class FakeAccountAuthentication implements AccountAuthentication {
     required String email,
     required String password,
   }) async {
+    if (linkFailure case final failure?) throw failure;
+
     linkUid = auth.currentUserId;
     linkEmail = email;
     hasPassword = true;
@@ -500,7 +503,7 @@ class FakeAccountGateway implements AccountGateway {
             id: user.id,
             status: InternalUserStatus.active,
             nickname: profile.nickname,
-            email: 'pessoal@example.test',
+            email: user.email,
             currentSemester: profile.currentSemester,
             institutionEntrySemester: profile.institutionEntrySemester,
             name: profile.name,
