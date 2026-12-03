@@ -383,8 +383,6 @@ async fn renewal_extends_evidence_by_120_days(world: &mut AppWorld) {
     assert_ne!(Some(evidence), scenario.prior_verification);
 }
 
-/// Pendente: nenhuma interface Microsoft é aberta.
-
 /// Pendente: o usuário autentica novamente pela opção Microsoft.
 #[when(regex = r#"^o usuário autentica novamente pela opção Microsoft$"#)]
 fn when_o_usuario_autentica_novamente_pela_opcao_microsoft(_world: &mut AppWorld) {
