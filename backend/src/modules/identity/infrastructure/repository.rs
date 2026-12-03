@@ -252,7 +252,7 @@ impl UserRepository for PgDatabase {
         sqlx::query(
             r#"
             UPDATE app_user SET
-                nickname = $2, email = $3, current_semester = $4,
+                nickname = $2, email = COALESCE($3, email), current_semester = $4,
                 institution_entry_semester = $5, status = 'active',
                 profile_completed_at = COALESCE(profile_completed_at, $6),
                 updated_at = GREATEST(updated_at, $7),

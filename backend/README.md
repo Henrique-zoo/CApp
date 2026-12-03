@@ -202,7 +202,9 @@ recupera a conta sem consultar o Graph ou renovar o prazo. O cliente consulta
 Conta ausente retorna `404 account_not_provisioned`; conta existente sem evidência
 vigente retorna `200` com `verification: null`. Ambos exigem verificação, enquanto
 recusas e falhas de comunicação mantêm seus diagnósticos próprios.
-O e-mail interno é escolhido pelo usuário; senhas e sessões permanecem no Firebase.
+A conta pode ser ativada na sessão Microsoft com os dados obrigatórios do perfil.
+E-mail e senha são um método opcional de entrada administrado pelo Firebase.
+O campo `email` da resposta pode ser nulo também em uma conta ativa.
 Um nome declarado pode completar uma ausência do Graph no perfil interno, sem
 substituir a evidência institucional. O e-mail do Graph é somente uma sugestão
 transitória no cadastro (`suggestedEmail`), sem persistência no backend. Restauração

@@ -244,7 +244,7 @@ async fn user_provisioning(pool: &PgPool, repo: &PgDatabase) {
             institution_entry_semester: "2024.1".into(),
             name: Some("Nome declarado".into()),
         },
-        "pessoal@example.test",
+        Some("pessoal@example.test"),
         Utc::now(),
     )
     .unwrap();
@@ -259,7 +259,7 @@ async fn user_provisioning(pool: &PgPool, repo: &PgDatabase) {
                 institution_entry_semester: "2024.1".into(),
                 name: Some("Nome declarado".into()),
             },
-            "pessoal@example.test",
+            Some("pessoal@example.test"),
             Utc::now() + Duration::seconds(1),
         )
         .unwrap();

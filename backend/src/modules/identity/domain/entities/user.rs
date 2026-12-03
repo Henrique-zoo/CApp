@@ -138,12 +138,12 @@ impl User {
     ///
     /// - `data`: valores do formulário. Apelido e nome declarado são aparados;
     ///   o ingresso deve ter exatamente o formato `AAAA.1` ou `AAAA.2`.
-    /// - `email`: endereço não vazio da credencial interna, já conferido no JWT
-    ///   Firebase pela aplicação. Não é aparado nem validado como endereço aqui.
+    /// - `email`: endereço da credencial interna confirmado pelo JWT Firebase,
+    ///   quando a sessão por senha o disponibiliza. `None` conserva o valor atual.
     /// - `now`: instante atribuído à alteração; não é obtido de um relógio global.
     ///
-    /// A aplicação deve confirmar a autenticação por senha, a evidência
-    /// institucional e que um nome declarado pode completar uma ausência do Graph.
+    /// A aplicação confirma a sessão, a evidência institucional e a origem do
+    /// nome declarado antes de solicitar a conclusão.
     /// Este método verifica a estrutura do perfil, não essas condições externas.
     ///
     /// # Retorno e alteração de estado
@@ -177,7 +177,7 @@ impl User {
     /// user.complete_profile(ProfileCompletion {
     ///     nickname: " Pessoa ".into(), current_semester: 4,
     ///     institution_entry_semester: "2024.1".into(), name: None,
-    /// }, "pessoa@example.test", now)?;
+    /// }, None, now)?;
     /// assert_eq!(user.nickname(), Some("Pessoa"));
     /// assert_eq!(user.status(), UserStatus::Active);
     /// # Ok(())
@@ -186,14 +186,14 @@ impl User {
     pub fn complete_profile(
         &mut self,
         data: ProfileCompletion,
-        email: &str,
+        email: Option<&str>,
         now: DateTime<Utc>,
     ) -> Result<(), InvalidProfile> {
         let term = data.institution_entry_semester.as_bytes();
         if self.status == UserStatus::Inactive
             || data.nickname.trim().is_empty()
             || data.current_semester < 1
-            || email.is_empty()
+            || email.is_some_and(str::is_empty)
             || term.len() != 6
             || !term[..4].iter().all(u8::is_ascii_digit)
             || term[4] != b'.'
@@ -204,7 +204,9 @@ impl User {
 
         self.nickname = Some(data.nickname.trim().into());
         self.name = optional_text(data.name);
-        self.email = Some(email.into());
+        if let Some(email) = email {
+            self.email = Some(email.into());
+        }
         self.current_semester = Some(data.current_semester);
         self.institution_entry_semester = Some(data.institution_entry_semester);
         self.status = UserStatus::Active;
@@ -305,7 +307,7 @@ mod tests {
 
         assert_eq!(user.status(), UserStatus::Incomplete);
 
-        user.complete_profile(data(), "pessoal@example.test", now)
+        user.complete_profile(data(), Some("pessoal@example.test"), now)
             .unwrap();
 
         assert_eq!(user.id(), id);
@@ -313,8 +315,12 @@ mod tests {
         assert_eq!(user.nickname(), Some("Apelido"));
         assert_eq!(user.status(), UserStatus::Active);
 
-        user.complete_profile(data(), "novo@example.test", now + chrono::Duration::days(1))
-            .unwrap();
+        user.complete_profile(
+            data(),
+            Some("novo@example.test"),
+            now + chrono::Duration::days(1),
+        )
+        .unwrap();
 
         assert_eq!(user.profile_completed_at(), Some(now));
         assert_eq!(user.email(), Some("novo@example.test"));
@@ -340,7 +346,7 @@ mod tests {
                         institution_entry_semester: entry.into(),
                         ..Default::default()
                     },
-                    "email@example.test",
+                    Some("email@example.test"),
                     Utc::now()
                 )
                 .is_err()
@@ -354,7 +360,7 @@ mod tests {
         user.status = UserStatus::Inactive;
 
         assert!(
-            user.complete_profile(data(), "email@example.test", Utc::now())
+            user.complete_profile(data(), Some("email@example.test"), Utc::now())
                 .is_err()
         );
         assert_eq!(user.status(), UserStatus::Inactive);
