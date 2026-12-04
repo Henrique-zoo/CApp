@@ -30,6 +30,10 @@ impl TallyVerifier for ServerSigner {
     type Context = VerifiedTally;
     type Share = VerifiedShare;
 
+    /// Prepara o contexto verificado da apuração a partir do quadro encerrado.
+    ///
+    /// Usa a chave pública do servidor para a evidência que ancora a conferência
+    /// das contribuições e do resultado.
     fn verify_tally(&self, board: &BoardSnapshot) -> Result<Self::Context, BoardError> {
         Ok(VerifiedTally::from_board(
             board,
@@ -100,6 +104,7 @@ pub struct PgTallyTransaction {
 impl TallyRepository for PgDatabase {
     type Transaction = PgTallyTransaction;
 
+    /// Lê estado, contribuições e resultado público dentro de uma visão consistente da eleição.
     async fn read_tally(&self, election: ElectionId) -> Result<TallyEvidence, BoardError> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")

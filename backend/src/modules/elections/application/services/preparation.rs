@@ -1,4 +1,9 @@
-//! Coordena a entrega de chaves e o congelamento do manifesto confidencial.
+//! Coordena as credenciais das autoridades e a publicação do manifesto.
+//!
+//! A designação associa uma conta à eleição e determina o papel que o servidor
+//! espera na prova assinada. As credenciais são reunidas durante a preparação.
+//! A comissão publica quando todas estão disponíveis. Os bloqueios da porta de
+//! persistência protegem esse estado de registros e publicações concorrentes.
 
 use super::super::{
     board::BoardError,
@@ -10,7 +15,11 @@ use crate::modules::elections::domain::{
     identifiers::{AccountId, ElectionId},
 };
 
-/// Consulta a atribuição pertencente à sessão atual.
+/// Recupera a designação de `account` na `election` para orientar o aplicativo.
+///
+/// A resposta indica a etapa de preparação e os dados já registrados dessa
+/// autoridade. Propaga eleição desconhecida, falta de designação e falhas
+/// de leitura.
 pub async fn assignment(
     repository: &impl PreparationRepository,
     election: ElectionId,
@@ -19,7 +28,16 @@ pub async fn assignment(
     repository.assignment(election, account).await
 }
 
-/// Recebe a credencial assinada de uma conta explicitamente designada.
+/// Confere e registra a prova assinada de uma autoridade antes da abertura.
+///
+/// `election` e `account` vêm da rota e da sessão. Sob bloqueio, o serviço
+/// confronta a prova com o ID e o papel designados e pede ao `signer` a
+/// verificação da credencial. Reenvio idêntico devolve a designação existente.
+///
+/// # Erros
+///
+/// Rejeita janela encerrada, ausência ou divergência de designação, prova
+/// inválida e tentativa de substituir uma credencial já aceita.
 pub async fn register_authority(
     repository: &impl PreparationRepository,
     signer: &impl PreparationSigner,
@@ -58,7 +76,16 @@ pub async fn register_authority(
     repository.assignment(election, account).await
 }
 
-/// A comissão designada publica o manifesto quando todas as provas estão prontas.
+/// Publica o manifesto para a comissão designada após receber todas as credenciais.
+///
+/// A transação confere novamente a designação, o prazo e a completude da
+/// preparação. O `signer` monta a publicação a partir do estado bloqueado.
+/// Repetições após a publicação devolvem a designação com o manifesto existente.
+///
+/// # Erros
+///
+/// Rejeita conta fora da comissão, preparação incompleta, prazo vencido e falhas
+/// ao montar ou persistir a publicação.
 pub async fn publish_manifest(
     repository: &impl PreparationRepository,
     signer: &impl PreparationSigner,

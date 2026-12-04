@@ -17,6 +17,7 @@ use crate::api::state::AppState;
 /// Cria e configura o router Axum com todos os endpoints do módulo de notícias.
 ///
 /// Rotas registradas:
+/// - `POST /news`: cria um rascunho, envia uma proposta ou publica diretamente.
 /// - `GET /news`: lista notícias publicadas do Centro Acadêmico ativo (`?ca_id={ca_id}`).
 /// - `PATCH /news/{id}/publish`: homologa e publica o artigo.
 /// - `PATCH /news/{id}/archive`: arquiva o artigo.

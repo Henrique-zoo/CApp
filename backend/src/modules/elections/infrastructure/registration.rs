@@ -42,6 +42,11 @@ impl VoterRegistrationRepository for PgDatabase {
         registration_status(&mut conn, election_id, account_id).await
     }
 
+    /// Abre a janela de decisão sob o bloqueio usado por votos e encerramento.
+    ///
+    /// Lê estado e horário do banco na transação. Consulta a validade da
+    /// elegibilidade quando falta criar um cadastro exigido. A transação devolvida
+    /// mantém o bloqueio até o commit ou descarte.
     async fn lock_registration(
         &self,
         election_id: ElectionId,
@@ -113,6 +118,7 @@ struct RegistrationRow {
     public_key: Option<Vec<u8>>,
 }
 
+/// Projeta a política e a chave cadastrada da conta sem decidir se uma nova gravação é permitida.
 async fn registration_status(
     conn: &mut PgConnection,
     election_id: ElectionId,
@@ -141,8 +147,11 @@ async fn registration_status(
     })
 }
 
-/// Obtém o prazo da comprovação do aluno em um curso representado pelo CA
-/// da eleição. As linhas usadas pelo cálculo ficam estáveis até o commit.
+/// Consulta até quando a evidência sustenta a elegibilidade da conta.
+///
+/// No fluxo de registro ou voto, associa a conta e o objeto Microsoft à
+/// evidência e exige curso reconhecido pelo CA. Bloqueia as linhas usadas
+/// para decidir, evitando que o vínculo seja alterado antes da conclusão.
 pub(super) async fn eligibility_deadline(
     tx: &mut Transaction<'_, Postgres>,
     election_id: ElectionId,
@@ -169,7 +178,10 @@ pub(super) async fn eligibility_deadline(
     .await
 }
 
-/// Usa o instante real do banco após adquirir os bloqueios da operação.
+/// Lê o relógio real do PostgreSQL após os bloqueios.
+///
+/// Ao contrário do início da transação, este instante inclui o tempo de
+/// espera pelo bloqueio. É usado para conferir a janela no momento da decisão.
 pub(super) async fn database_now(
     tx: &mut Transaction<'_, Postgres>,
 ) -> Result<DateTime<Utc>, sqlx::Error> {

@@ -35,10 +35,10 @@
 //!
 //! A primeira verificação provisiona uma conta Incomplete por UID. A restauração de
 //! sessão usa somente Firebase e a evidência persistida, sem Graph. A conclusão do
-//! perfil exige autenticação password, apelido, período atual e ingresso na instituição;
-//! o e-mail escolhido vem do JWT e a conta passa a Active. O endereço do Graph
-//! serve apenas como sugestão transitória durante o cadastro; não é persistido,
-//! não integra a evidência e não substitui o endereço escolhido em sincronizações.
+//! perfil exige conta autenticada, evidência vigente, apelido, período atual e
+//! ingresso na instituição. A conta passa a Active com os dados do perfil.
+//! O endereço do Graph é uma sugestão transitória do cadastro. A sincronização
+//! atualiza a evidência institucional e preserva a credencial de entrada no Firebase.
 //! O módulo não administra senhas/sessões Firebase nem associa cursos ao catálogo.
 //! O vínculo estudantil exige grupo e curso não vazio confirmados pelo Graph.
 //! A ausência de qualquer um mantém a entrada limitada, sem direitos estudantis

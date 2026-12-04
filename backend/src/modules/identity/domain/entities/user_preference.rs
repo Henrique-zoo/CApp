@@ -1,7 +1,7 @@
-//! Entidade de domínio representando a preferência do usuário (`user_preference`).
+//! Preferência usada pela simulação de seleção de contexto de navegação.
 //!
-//! A preferência armazena opções de personalização e conveniência de interface do usuário,
-//! especialmente o Centro Acadêmico favorito utilizado como contexto inicial ao abrir o CApp.
+//! Os cenários didáticos usam esse modelo em memória. No cadastro real, a
+//! escolha do Centro Acadêmico favorito é armazenada na conta do usuário.
 //!
 //! # Regra Estrita de Domínio (Issue #44 / I01)
 //! O campo `favorite_ca_id` (UUID referenciando `academic_center`) representa **unicamente**

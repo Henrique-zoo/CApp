@@ -1,13 +1,14 @@
-//! Estrutura do módulo de notícias do mural administrado.
+//! Ciclo editorial de notícias associadas ao mural de cada CA.
 //!
-//! O escopo abrange proposição, homologação, publicação, arquivamento e compartilhamento
-//! de notícias entre Centros Acadêmicos.
+//! Uma conta pode propor notícia para um CA ativo da sua instituição. A
+//! publicação direta exige a capacidade correspondente. As propostas aguardam
+//! homologação e não aparecem no mural. Uma edição de notícia publicada
+//! retira o conteúdo da listagem até nova homologação.
 //!
-//! As camadas estão estruturadas conforme a arquitetura limpa:
-//! - [`domain`]: entidades centrais ([`domain::NewsArticle`], [`domain::NewsStatus`]), invariantes e eventos.
-//! - [`application`]: casos de uso, comandos, consultas e portas de persistência e autorização.
-//! - [`infrastructure`]: adaptadores em memória e PostgreSQL para dados e controle de acesso.
-//! - [`api`]: rotas HTTP, controladores (handlers) e DTOs de transferência.
+//! [`domain`] modela a notícia, os estados e as transições. [`application`]
+//! coordena as operações e valida autorização. [`infrastructure`] persiste o
+//! conteúdo e resolve as permissões no contexto do CA. [`api`] adapta as
+//! requisições e distribui as representações do mural.
 
 pub mod api;
 pub mod application;

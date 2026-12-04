@@ -296,7 +296,7 @@ impl AppConfig {
     ///
     /// # Erros
     ///
-    /// Retorna [`ConfigError`] se `DATABASE_URL` estiver ausente, malformada ou se
+    /// Retorna um erro de configuração se `DATABASE_URL` estiver ausente, malformada ou se
     /// outra variável obrigatória contiver valores inválidos.
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|k| std::env::var(k))
@@ -313,7 +313,7 @@ impl AppConfig {
     ///
     /// # Erros
     ///
-    /// Retorna [`ConfigError`] caso a validação falhe. Mensagens de erro nunca expõem
+    /// Retorna um erro de configuração caso a validação falhe. Mensagens de erro nunca expõem
     /// o valor de segredos fornecidos.
     pub fn from_lookup<F>(mut lookup: F) -> Result<Self, ConfigError>
     where

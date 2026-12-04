@@ -1,4 +1,9 @@
-//! Valida alterações de período e cancelamento, mantendo o controle por comissão.
+//! Valida adiamento de prazos e cancelamento pela comissão eleitoral.
+//!
+//! Os handlers entregam identificadores da rota e da conta. A porta carrega o
+//! estado protegido por bloqueio e o relógio da base. A aplicação confere a
+//! mudança pedida sobre o estado atual e só então pede a gravação, evitando
+//! decidir com dados anteriores a uma votação ou revisão concorrente.
 
 use super::super::{
     administration::{BoardCancellation, UpdatedPeriod},
@@ -10,6 +15,7 @@ use crate::modules::elections::domain::{
     identifiers::{AccountId, ElectionId},
 };
 
+/// Remove espaços externos do motivo e recusa justificativa vazia ou acima de 2.000 caracteres.
 fn reason_text(value: &str) -> Result<&str, BoardError> {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed.chars().count() > 2000 {
@@ -20,7 +26,16 @@ fn reason_text(value: &str) -> Result<&str, BoardError> {
     Ok(trimmed)
 }
 
-/// Adia a abertura da eleição ou prorroga o prazo sem modificar o manifesto.
+/// Adia a abertura futura ou prorroga o encerramento de uma eleição.
+///
+/// A porta valida `actor` como comissão e adquire o bloqueio da eleição.
+/// `period` usa precisão de segundos e `reason` registra a justificativa.
+/// Devolve o período persistido. O manifesto preserva sua versão publicada.
+///
+/// # Erros
+///
+/// Rejeita antecipar o fim, alterar a abertura após o início, operar depois
+/// do encerramento ou cancelamento, e passar dados ou justificativa inválidos.
 pub async fn reschedule(
     repository: &impl ElectionAdministrationRepository,
     election: ElectionId,
@@ -61,7 +76,16 @@ pub async fn reschedule(
     })
 }
 
-/// Cancela uma eleição sem publicar apuração parcial.
+/// Cancela uma eleição em andamento ou em preparação pela comissão.
+///
+/// Usa o instante do banco e o UUID autenticado como autor. Se a eleição já
+/// estava cancelada, devolve o registro existente após conferir acesso e
+/// motivo. A gravação preserva os votos aceitos.
+///
+/// # Erros
+///
+/// Rejeita prazo encerrado e motivo inválido. Propaga falha de autorização
+/// ou de persistência informada pela porta.
 pub async fn cancel(
     repository: &impl ElectionAdministrationRepository,
     election: ElectionId,

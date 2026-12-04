@@ -8,7 +8,7 @@
 //!    serviços do CA são apresentados em tela ao estudante durante sua sessão.
 //! 2. **Não Sobrescrita da Preferência Gravada**: A alternância do contexto ativo de navegação
 //!    (ex.: de CAER para CACC) é uma operação efêmera de sessão e **NÃO** sobrescreve nem altera
-//!    a preferência persistida de CA favorito (`user_preference.favorite_ca_id`).
+//!    o CA favorito registrado na conta.
 //! 3. **Isolamento Estrito de Privilégios**: Estar navegando com contexto ativo em um Centro Acadêmico
 //!    **NÃO** concede privilégios administrativos, cargos de gestão, direito a voto nem vínculo
 //!    acadêmico naquele CA. Privilégios decorrem exclusivamente de atribuições de gestão formais

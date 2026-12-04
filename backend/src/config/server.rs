@@ -89,7 +89,7 @@ impl ServerConfig {
     ///
     /// Lê `BACKEND_BIND_ADDRESS` (ou usa [`DEFAULT_BIND_ADDRESS`]) e `SHUTDOWN_TIMEOUT_SECS`
     /// (ou usa [`DEFAULT_SHUTDOWN_TIMEOUT`]). Valores numéricos devem ser inteiros positivos
-    /// entre [`MIN_SHUTDOWN_TIMEOUT_SECS`] e [`MAX_SHUTDOWN_TIMEOUT_SECS`] segundos.
+    /// entre 1 e 300 segundos, inclusive.
     ///
     /// # Retorno
     ///
@@ -97,7 +97,7 @@ impl ServerConfig {
     ///
     /// # Erros
     ///
-    /// Retorna [`ConfigError::InvalidValue`] se `SHUTDOWN_TIMEOUT_SECS` contiver um valor não numérico,
+    /// Retorna `ConfigError::InvalidValue` se `SHUTDOWN_TIMEOUT_SECS` contiver um valor não numérico,
     /// zero ou superior a 300 segundos.
     ///
     /// # Exemplos
@@ -127,7 +127,7 @@ impl ServerConfig {
     ///
     /// # Erros
     ///
-    /// Retorna [`ConfigError::InvalidValue`] se `SHUTDOWN_TIMEOUT_SECS` contiver um valor não numérico,
+    /// Retorna `ConfigError::InvalidValue` se `SHUTDOWN_TIMEOUT_SECS` contiver um valor não numérico,
     /// zero ou superior a 300 segundos.
     ///
     /// # Exemplos

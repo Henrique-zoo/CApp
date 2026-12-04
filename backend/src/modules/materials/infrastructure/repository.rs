@@ -1,4 +1,13 @@
-//! Persistência SQLx e resolução do acesso aos Centros Acadêmicos.
+//! Persistência e autorização transacional dos materiais de um CA.
+//!
+//! A conta Firebase chega com UUID interno e objeto Microsoft, usados para
+//! relacionar a evidência estudantil vigente à instituição e ao CA. A capacidade
+//! de publicar vem da atribuição específica de publicador de materiais.
+//!
+//! O PostgreSQL confirma metadados, idempotência e classificação. O serviço
+//! grava os PDFs no storage antes de confirmar os metadados. Na publicação
+//! ou reclassificação, a consulta trava as linhas relevantes e reavalia a
+//! validade do vínculo pelo relógio do banco antes de escrever.
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -19,12 +28,14 @@ use crate::{
     },
 };
 
+/// Junções comuns para encontrar o CA da instituição confirmada para a conta.
 const ELIGIBLE_CENTERS: &str = "
     FROM academic_center c
     JOIN institution i ON i.id = c.institution_id
     JOIN institutional_verification v ON v.institution_id = i.id AND v.user_id = $1
     JOIN app_user u ON u.id = v.user_id";
 
+/// Critérios de estado, tempo e compatibilidade da evidência com a configuração atual.
 const ELIGIBLE_ACCOUNT: &str = "
     WHERE c.status = 'active' AND i.status = 'active' AND u.status <> 'inactive'
       AND v.student_membership_confirmed AND v.microsoft_object_id = $2
@@ -32,6 +43,7 @@ const ELIGIBLE_ACCOUNT: &str = "
       AND v.microsoft_student_group_id = i.microsoft_student_group_id
       AND v.checked_at <= clock_timestamp() AND v.expires_at > clock_timestamp()";
 
+/// Linha persistida com metadados, variante do conteúdo e disciplina original para idempotência.
 #[derive(sqlx::FromRow)]
 struct MaterialRow {
     id: Uuid,
@@ -53,6 +65,10 @@ struct MaterialRow {
 impl TryFrom<MaterialRow> for PublishedMaterial {
     type Error = MaterialError;
 
+    /// Reconstitui a publicação a partir da linha, conferindo a variante do conteúdo.
+    ///
+    /// Campos incompatíveis com o tipo gravado, digest fora do tamanho esperado ou
+    /// dados inválidos para a entidade são tratados como falha de persistência.
     fn try_from(row: MaterialRow) -> Result<Self, Self::Error> {
         let invalid = || MaterialError::Persistence;
         let (content, file) = match row.kind.as_str() {
@@ -92,6 +108,10 @@ impl TryFrom<MaterialRow> for PublishedMaterial {
 }
 
 impl PgDatabase {
+    /// Calcula os CAs acessíveis e a indicação de publicação para a conta e o filtro.
+    ///
+    /// Ordena pelo nome e usa o UUID para desempate. Uma lista vazia indica que
+    /// nenhum CA corresponde à evidência vigente e aos filtros.
     async fn eligible_material_centers(
         &self,
         account: MaterialAccount,
@@ -167,6 +187,12 @@ impl MaterialRepository for PgDatabase {
         exists.then_some(()).ok_or(MaterialError::InvalidDiscipline)
     }
 
+    /// Grava a publicação no escopo CA, conta e chave de idempotência.
+    ///
+    /// Após revalidar publicador e disciplina sob bloqueio, uma colisão da chave
+    /// recupera o registro anterior. O pedido repetido é comparado à disciplina
+    /// original, ainda que a publicação tenha sido reclassificada. Se o conteúdo
+    /// divergir, devolve conflito. A transação confirma somente um registro.
     async fn publish(
         &self,
         account: MaterialAccount,
@@ -226,6 +252,11 @@ impl MaterialRepository for PgDatabase {
         Ok(publication)
     }
 
+    /// Atualiza a classificação preservando a disciplina da publicação original.
+    ///
+    /// O acesso e a disciplina nova são verificados na mesma transação da escrita.
+    /// Preservar a disciplina original permite reconhecer tentativas idempotentes
+    /// feitas com o pedido inicial.
     async fn change_discipline(
         &self,
         account: MaterialAccount,
@@ -303,6 +334,10 @@ impl MaterialRepository for PgDatabase {
     }
 }
 
+/// Trava as linhas da autorização com FOR SHARE e retorna a expiração da evidência.
+///
+/// A conta, o CA, a instituição, a evidência e a designação do publicador
+/// permanecem estáveis durante a operação. Ausência de acesso retorna Forbidden.
 async fn lock_publisher(
     connection: &mut PgConnection,
     account: MaterialAccount,
@@ -323,6 +358,7 @@ async fn lock_publisher(
         .ok_or(MaterialError::Forbidden)
 }
 
+/// Confere e protege o vínculo da disciplina de destino contra exclusão enquanto a escrita usa sua chave.
 async fn lock_discipline(
     connection: &mut PgConnection,
     ca_id: Uuid,
@@ -340,6 +376,10 @@ async fn lock_discipline(
     Ok(())
 }
 
+/// Consulta o relógio real do PostgreSQL depois de adquirir os bloqueios.
+///
+/// Se a evidência venceu durante a espera, rejeita a gravação. O instante
+/// válido serve de marca temporal para a operação.
 async fn publication_time(
     connection: &mut PgConnection,
     expiry: DateTime<Utc>,
@@ -354,6 +394,7 @@ async fn publication_time(
     Ok(now)
 }
 
+/// Registra o diagnóstico SQL e distingue indisponibilidade de conexão de falha de persistência.
 fn db_error(error: sqlx::Error) -> MaterialError {
     tracing::error!(%error, "Falha PostgreSQL no módulo de materiais");
     match error {
