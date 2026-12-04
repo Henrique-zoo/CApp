@@ -5,45 +5,38 @@
 //! permissão [`DIRECT_EVENT_MANAGEMENT_PERMISSION`](crate::modules::events::domain::DIRECT_EVENT_MANAGEMENT_PERMISSION)
 //! no respectivo Centro Acadêmico possam publicar diretamente (sem homologação) e editar eventos.
 
-use super::dto::CreateEventRequest;
-use super::dto::EventDetailResponse;
-use super::dto::EventErrorResponse;
-use super::dto::EventRegistrationResponse;
-use super::dto::EventResponse;
-use super::dto::ListEventsQueryParams;
-use super::dto::PublishEventRequest;
-use super::dto::UpdateEventRequest;
-use crate::api::state::AppState;
-use crate::modules::events::application::CancelEventRegistrationCommand;
-use crate::modules::events::application::CancelEventRegistrationUseCase;
-use crate::modules::events::application::CreateEventCommand;
-use crate::modules::events::application::EventApplicationError;
-use crate::modules::events::application::EventRepository;
-use crate::modules::events::application::EventService;
-use crate::modules::events::application::GetEventByIdQuery;
-use crate::modules::events::application::GetPublishedEventDetailQuery;
-use crate::modules::events::application::GetPublishedEventDetailUseCase;
-use crate::modules::events::application::ListCaEventsQuery;
-use crate::modules::events::application::ListPublishedEventsByCaQuery;
-use crate::modules::events::application::ListPublishedEventsByCaUseCase;
-use crate::modules::events::application::PublishEventCommand;
-use crate::modules::events::application::RegisterInEventCommand;
-use crate::modules::events::application::RegisterParticipantInEventUseCase;
-use crate::modules::events::application::UpdateEventCommand;
-use crate::modules::events::domain::EventDomainError;
-use crate::modules::events::infrastructure::PostgresEventAuthorizationService;
-use crate::modules::events::infrastructure::PostgresEventRepository;
-use crate::modules::identity::api::AuthenticatedUser;
-use axum::Json;
-use axum::extract::Path;
-use axum::extract::Query;
-use axum::extract::State;
-use axum::http::HeaderMap;
-use axum::http::StatusCode;
-use axum::response::IntoResponse;
-use axum::response::Response;
 use std::sync::Arc;
+
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+};
 use uuid::Uuid;
+
+use super::dto::{
+    CreateEventRequest, EventDetailResponse, EventErrorResponse, EventRegistrationResponse,
+    EventResponse, ListEventsQueryParams, PublishEventRequest, UpdateEventRequest,
+};
+use crate::{
+    api::state::AppState,
+    modules::{
+        events::{
+            application::{
+                CancelEventRegistrationCommand, CancelEventRegistrationUseCase, CreateEventCommand,
+                EventApplicationError, EventRepository, EventService, GetEventByIdQuery,
+                GetPublishedEventDetailQuery, GetPublishedEventDetailUseCase, ListCaEventsQuery,
+                ListPublishedEventsByCaQuery, ListPublishedEventsByCaUseCase, PublishEventCommand,
+                RegisterInEventCommand, RegisterParticipantInEventUseCase, UpdateEventCommand,
+            },
+            domain::EventDomainError,
+            infrastructure::{PostgresEventAuthorizationService, PostgresEventRepository},
+        },
+        identity::api::AuthenticatedUser,
+    },
+};
+
 /// Extrai o identificador do Centro Acadêmico ativo a partir dos parâmetros de query
 /// (`ca_id` / `academic_center_id`) ou dos cabeçalhos HTTP (`X-Academic-Center-Id`, `X-Active-Ca-Id`).
 fn extract_active_ca_id(params: &ListEventsQueryParams, headers: &HeaderMap) -> Option<Uuid> {
@@ -501,12 +494,8 @@ async fn execute_cancel_event_registration<R: EventRepository>(
 }
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::modules::events::domain::EventRegistrationInfo;
-    use crate::modules::events::{
-        application::InMemoryEventRepository,
-        domain::{Event, EventPublicationStatus, RegistrationStatus},
-    };
+    use std::sync::Arc;
+
     use axum::{
         Router,
         body::{Body, to_bytes},
@@ -514,8 +503,13 @@ mod tests {
         routing::{get, post},
     };
     use chrono::{Duration, Utc};
-    use std::sync::Arc;
     use tower::ServiceExt;
+
+    use super::*;
+    use crate::modules::events::{
+        application::InMemoryEventRepository,
+        domain::{Event, EventPublicationStatus, EventRegistrationInfo, RegistrationStatus},
+    };
     fn test_read_router(repo: Arc<InMemoryEventRepository>) -> Router {
         Router::new()
             .route(

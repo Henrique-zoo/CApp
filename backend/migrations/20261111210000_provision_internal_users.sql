@@ -9,6 +9,7 @@ CREATE TABLE app_user (
     email TEXT,
     current_semester INTEGER CHECK (current_semester >= 1),
     institution_entry_semester TEXT CHECK (institution_entry_semester ~ '^[0-9]{4}\.[12]$'),
+    favorite_academic_center_id UUID REFERENCES academic_center(id) ON DELETE SET NULL,
     status user_status NOT NULL DEFAULT 'incomplete',
     profile_completed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -18,6 +19,10 @@ CREATE TABLE app_user (
         AND email IS NOT NULL AND email <> '' AND current_semester IS NOT NULL
         AND institution_entry_semester IS NOT NULL AND profile_completed_at IS NOT NULL))
 );
+
+CREATE INDEX idx_app_user_favorite_academic_center_id
+    ON app_user (favorite_academic_center_id)
+    WHERE favorite_academic_center_id IS NOT NULL;
 
 INSERT INTO app_user (id, firebase_uid)
 SELECT gen_random_uuid(), firebase_uid FROM institutional_verification;

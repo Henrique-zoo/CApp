@@ -5,10 +5,19 @@ import 'material_publication_form.dart';
 
 /// Consulta e publicação na área autenticada.
 class MaterialsPage extends StatefulWidget {
-  const MaterialsPage({super.key, required this.gateway, required this.device});
+  const MaterialsPage({
+    super.key,
+    required this.gateway,
+    required this.device,
+    this.academicCenterId,
+  });
 
   final MaterialsGateway gateway;
   final MaterialDevice device;
+
+  /// Contexto fornecido pela navegação global. O catálogo local serve às telas
+  /// que são abertas isoladamente, como a apresentação do módulo nos testes.
+  final String? academicCenterId;
 
   @override
   State<MaterialsPage> createState() => _MaterialsPageState();
@@ -21,6 +30,10 @@ class _MaterialsPageState extends State<MaterialsPage> {
 
   Future<List<MaterialCenter>> _loadCenters() async {
     final centers = await widget.gateway.centers();
+    final activeId = widget.academicCenterId;
+    if (activeId != null) {
+      return centers.where((center) => center.id == activeId).toList();
+    }
     if (!mounted) return centers;
     final saved = PageStorage.maybeOf(
       context,
@@ -74,6 +87,14 @@ class _MaterialsPageState extends State<MaterialsPage> {
         (item) => item.id == _caId,
         orElse: () => centers.first,
       );
+      if (widget.academicCenterId != null) {
+        return _CenterMaterials(
+          key: ValueKey(center),
+          center: center,
+          gateway: widget.gateway,
+          device: widget.device,
+        );
+      }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

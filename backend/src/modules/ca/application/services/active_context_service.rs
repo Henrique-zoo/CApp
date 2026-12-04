@@ -21,7 +21,7 @@ use crate::modules::{
                 validate_active_context_switch,
             },
         },
-        infrastructure::active_context_repository::{
+        infrastructure::repository::{
             ActiveContextSessionStore, ContextCenterRepository, InMemoryActiveContextSessionStore,
             InMemoryContextCenterRepository,
         },

@@ -43,7 +43,7 @@ final class InternalUser {
   /// [isValidInstitutionEntrySemester], independentemente do estado.
   ///
   /// Para [InternalUserStatus.active], exige [nickname] não vazio após `trim`,
-  /// [email] não vazio, [currentSemester] e [institutionEntrySemester]. [name] é
+  /// [currentSemester] e [institutionEntrySemester]. [email] é opcional. [name] é
   /// um complemento opcional quando o Graph não forneceu nome. O UUID já deve ter
   /// sido validado na fronteira; o texto dos demais campos é preservado, sem
   /// normalização, consulta ao Firebase ou verificação sintática do e-mail.
@@ -69,6 +69,7 @@ final class InternalUser {
     int? currentSemester,
     String? institutionEntrySemester,
     String? name,
+    UuidValue? favoriteAcademicCenterId,
   }) {
     if ((currentSemester != null && currentSemester < 1) ||
         (institutionEntrySemester != null &&
@@ -76,8 +77,6 @@ final class InternalUser {
         (status == InternalUserStatus.active &&
             (nickname == null ||
                 nickname.trim().isEmpty ||
-                email == null ||
-                email.isEmpty ||
                 currentSemester == null ||
                 institutionEntrySemester == null))) {
       throw const FormatException('Perfil interno inconsistente');
@@ -91,6 +90,7 @@ final class InternalUser {
       currentSemester: currentSemester,
       institutionEntrySemester: institutionEntrySemester,
       name: name,
+      favoriteAcademicCenterId: favoriteAcademicCenterId,
     );
   }
 
@@ -103,6 +103,7 @@ final class InternalUser {
     this.currentSemester,
     this.institutionEntrySemester,
     this.name,
+    this.favoriteAcademicCenterId,
   });
 
   /// Identificador interno estável, distinto do UID Firebase e do objeto Microsoft.
@@ -114,8 +115,8 @@ final class InternalUser {
   /// Apelido público escolhido; ausente até a conclusão do perfil.
   final String? nickname;
 
-  /// Endereço escolhido para a credencial interna e confirmado pelo backend.
-  /// A sugestão do Graph não é armazenada neste campo antes dessa escolha.
+  /// Endereço anteriormente registrado no perfil, quando disponível.
+  /// A credencial atual é gerenciada pelo Firebase.
   final String? email;
 
   /// Nome declarado para uma ausência do Graph; não é uma comprovação.
@@ -126,6 +127,9 @@ final class InternalUser {
 
   /// Semestre de ingresso na instituição, no formato AAAA.1 ou AAAA.2.
   final String? institutionEntrySemester;
+
+  /// CA favorito registrado na conta. Pode estar ausente em perfis antigos.
+  final UuidValue? favoriteAcademicCenterId;
 }
 
 /// Resposta autenticada que dispensa Microsoft enquanto a evidência estiver válida.
@@ -161,8 +165,8 @@ final class AccountSession {
 /// Dados necessários para concluir o perfil, sem UID ou estado enviados pelo cliente.
 ///
 /// É o formulário da aplicação, não um DTO HTTP ou uma entidade persistida. O
-/// gateway escolhe a representação de transporte. A senha é tratada pelo Firebase
-/// antes da chamada ao backend, que obtém o e-mail escolhido do token validado.
+/// gateway escolhe a representação de transporte. O Firebase gerencia a
+/// credencial opcional de entrada separadamente.
 final class ProfileCompletion {
   /// Captura os dados informados sem validar, normalizar ou efetuar I/O.
   ///
@@ -174,6 +178,7 @@ final class ProfileCompletion {
     required this.nickname,
     required this.currentSemester,
     required this.institutionEntrySemester,
+    this.favoriteAcademicCenterId,
     this.name,
   });
 
@@ -185,6 +190,9 @@ final class ProfileCompletion {
 
   /// Primeiro ingresso na instituição em AAAA.1/AAAA.2, inclusive se houve pausas.
   final String institutionEntrySemester;
+
+  /// Nova escolha de CA favorito, quando informada.
+  final UuidValue? favoriteAcademicCenterId;
 
   /// Nome enviado somente quando ausente no Graph; não altera a evidência.
   final String? name;

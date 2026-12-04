@@ -123,17 +123,11 @@ struct Claims {
     /// Informações específicas do Firebase, incluindo as identidades
     /// associadas aos provedores de autenticação.
     firebase: FirebaseClaims,
-
-    #[serde(default)]
-    email: Option<String>,
 }
 
 /// Identidades vinculadas, informadas em claim reservada do Firebase.
 #[derive(Deserialize)]
 struct FirebaseClaims {
-    #[serde(default)]
-    sign_in_provider: Option<String>,
-
     /// Identificadores externos associados ao usuário, agrupados por provedor.
     ///
     /// Cada chave identifica um provedor de autenticação (por exemplo,
@@ -321,8 +315,6 @@ impl IdentityTokenVerifier for FirebaseTokenVerifier {
         Ok(VerifiedIdentity {
             firebase_uid: claims.sub,
             microsoft_object_id,
-            email: claims.email,
-            sign_in_provider: claims.firebase.sign_in_provider,
         })
     }
 }

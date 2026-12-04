@@ -356,13 +356,17 @@ final class IdentityHarness {
 /// Aguarda as microtarefas em testes comuns; widgets utilizam tester.pump.
 Future<void> flushSessionEvents() => Future<void>.delayed(Duration.zero);
 
-InternalUser testInternalUser({bool complete = true}) => InternalUser(
+InternalUser testInternalUser({
+  bool complete = true,
+  UuidValue? favoriteAcademicCenterId,
+}) => InternalUser(
   id: const UuidValue.raw('00000000-0000-0000-0000-000000000010'),
   status: complete ? InternalUserStatus.active : InternalUserStatus.incomplete,
   nickname: complete ? 'Apelido' : null,
   email: complete ? 'pessoal@example.test' : null,
   currentSemester: complete ? 4 : null,
   institutionEntrySemester: complete ? '2023.2' : null,
+  favoriteAcademicCenterId: favoriteAcademicCenterId,
 );
 
 class FakeAccountAuthentication implements AccountAuthentication {
@@ -373,9 +377,11 @@ class FakeAccountAuthentication implements AccountAuthentication {
   bool hasPassword = true;
 
   @override
-  String get currentEmail => 'pessoal@example.test';
+  String get currentEmail => linkEmail ?? 'pessoal@example.test';
 
   String? linkEmail;
+  String? linkUid;
+  Exception? linkFailure;
   AccountSignOutMode? mode;
 
   @override
@@ -383,6 +389,9 @@ class FakeAccountAuthentication implements AccountAuthentication {
     required String email,
     required String password,
   }) async {
+    if (linkFailure case final failure?) throw failure;
+
+    linkUid = auth.currentUserId;
     linkEmail = email;
     hasPassword = true;
   }
@@ -403,7 +412,11 @@ class FakeAccountAuthentication implements AccountAuthentication {
   Future<void> selectAccount(String uid, {String? password}) async {
     selectedUid = uid;
 
-    if (requirePassword && password == null) {
+    final savedRequiresPassword = accounts.any(
+      (account) => account.firebaseUid == uid && account.requiresPassword,
+    );
+
+    if ((requirePassword || savedRequiresPassword) && password == null) {
       throw const AccountPasswordRequiredException();
     }
 
@@ -430,6 +443,19 @@ class FakeAccountAuthentication implements AccountAuthentication {
 
     if (mode == AccountSignOutMode.forgetAccount) {
       accounts = accounts.where((a) => a.firebaseUid != uid).toList();
+    } else if (mode == AccountSignOutMode.requirePassword) {
+      accounts = [
+        for (final account in accounts)
+          if (account.firebaseUid == uid)
+            SavedAccount(
+              firebaseUid: account.firebaseUid,
+              requiresPassword: true,
+              name: account.name,
+              email: account.email,
+            )
+          else
+            account,
+      ];
     }
   }
 
@@ -441,6 +467,10 @@ class FakeAccountAuthentication implements AccountAuthentication {
   @override
   Future<void> sendPasswordReset(String email) async {}
 }
+
+const testFavoriteAcademicCenterId = UuidValue.raw(
+  '00000000-0000-0000-0000-000000000030',
+);
 
 class FakeAccountGateway implements AccountGateway {
   FakeAccountGateway(this.user, this.proof);
@@ -454,6 +484,36 @@ class FakeAccountGateway implements AccountGateway {
   InstitutionalVerification? Function()? proofProvider;
   ProfileCompletion? completedProfile;
   Future<InternalUser> Function()? onComplete;
+  List<AcademicCenterOption> academicCenters = [
+    (
+      id: testFavoriteAcademicCenterId,
+      name: 'CA de teste',
+      acronym: 'CAT',
+      representsCourse: false,
+    ),
+  ];
+
+  @override
+  Future<List<AcademicCenterOption>> listAcademicCenters(
+    String search, {
+    required int page,
+    required int limit,
+  }) async {
+    final query = search.toLowerCase();
+    return academicCenters
+        .where(
+          (center) =>
+              center.name.toLowerCase().contains(query) ||
+              (center.acronym?.toLowerCase().contains(query) ?? false),
+        )
+        .skip((page - 1) * limit)
+        .take(limit)
+        .toList();
+  }
+
+  @override
+  Future<AcademicCenterOption?> getAcademicCenter(UuidValue id) async =>
+      academicCenters.where((center) => center.id == id).firstOrNull;
 
   @override
   Future<AccountSession> restoreSession() async {
@@ -481,9 +541,12 @@ class FakeAccountGateway implements AccountGateway {
             id: user.id,
             status: InternalUserStatus.active,
             nickname: profile.nickname,
-            email: 'pessoal@example.test',
+            email: user.email,
             currentSemester: profile.currentSemester,
             institutionEntrySemester: profile.institutionEntrySemester,
+            favoriteAcademicCenterId:
+                profile.favoriteAcademicCenterId ??
+                user.favoriteAcademicCenterId,
             name: profile.name,
           );
   }
@@ -492,6 +555,7 @@ class FakeAccountGateway implements AccountGateway {
 class FakeAccountProfileStore implements AccountProfileStore {
   final values = <String, InternalUser>{};
   InternalUser? defaultUser;
+  final academicCenters = <String, SavedAcademicCenter>{};
 
   /// Suspende ou faz falhar a remoção antes de alterar o perfil em memória.
   Future<void> Function(String uid)? onRemove;
@@ -506,8 +570,18 @@ class FakeAccountProfileStore implements AccountProfileStore {
   }
 
   @override
+  Future<SavedAcademicCenter?> loadAcademicCenter(String uid) async =>
+      academicCenters[uid];
+
+  @override
+  Future<void> saveAcademicCenter(String uid, SavedAcademicCenter value) async {
+    academicCenters[uid] = value;
+  }
+
+  @override
   Future<void> removeUser(String uid) async {
     await onRemove?.call(uid);
     values.remove(uid);
+    academicCenters.remove(uid);
   }
 }

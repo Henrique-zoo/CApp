@@ -32,6 +32,7 @@ final caCreationSteps = <StepDefinition>[
   pendingStep(r'^o CA deve possuir a descrição institucional informada$'),
   pendingStep(r'^o CA deve possuir a sigla "([^"]*)"$'),
   pendingStep(r'^o CA deve possuir o nome oficial "([^"]*)"$'),
+  pendingStep(r'^o CA deve representar exatamente os cursos selecionados$'),
   pendingStep(r'^o Centro Acadêmico "([^"]*)" deve ser criado no CApp$'),
   pendingStep(r'^o Centro Acadêmico "([^"]*)" não deve ser criado$'),
   pendingStep(
@@ -44,13 +45,21 @@ final caCreationSteps = <StepDefinition>[
     r'^o cadastro deve ser recusado informando que o usuário não foi encontrado$',
   ),
   pendingStep(
+    r'^o cadastro deve ser recusado informando que pelo menos um curso deve ser selecionado$',
+  ),
+  pendingStep(
     r'^o estudante deve constar como responsável inicial pela administração do CA criado$',
   ),
   pendingStep(
     r'^o estudante "([^"]*)" deve constar como responsável inicial pela administração de "([^"]*)"$',
   ),
   pendingStep(r'^que encerrei minha sessão no aplicativo$'),
+  pendingStep(
+    r'^que a instituição do estudante possui os seguintes cursos cadastrados:$',
+  ),
+  pendingStep(r'^seleciona os seguintes cursos para o novo CA:$'),
   pendingStep(r'^tenta cadastrar o CA "([^"]*)"$'),
+  pendingStep(r'^tenta cadastrar o CA "([^"]*)" sem selecionar cursos$'),
   pendingStep(
     r'^tenta cadastrar um CA com a sigla "([^"]*)" sem informar o nome oficial$',
   ),

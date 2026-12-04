@@ -11,7 +11,94 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::modules::ca::domain::ids::{RoleId, RoleTemplateId};
+
 use super::permission::Permission;
+
+/// Dados de um modelo de cargo da gestão inicial, antes de vincular um CA.
+pub(crate) struct StandardRoleTemplate {
+    /// ID fixo divulgado ao cliente no catálogo de modelos.
+    pub id: RoleTemplateId,
+    /// Nome inicial do cargo em todo CA.
+    pub name: &'static str,
+    /// Responsabilidades usadas na descrição do cargo efetivo.
+    pub description: &'static str,
+    /// Indica que o cargo precisa ser ocupado na primeira gestão.
+    pub is_mandatory: bool,
+    /// Permissões de gestão copiadas ao instanciar o modelo.
+    pub permissions: &'static [Permission],
+}
+
+const PRESIDENT: StandardRoleTemplate = StandardRoleTemplate {
+    id: RoleTemplateId::PRESIDENT,
+    name: "Presidente",
+    description: "Representante legal e administrador geral da gestão do Centro Acadêmico.",
+    is_mandatory: true,
+    permissions: &[
+        Permission::ManageMembers,
+        Permission::RequestCaVerification,
+        Permission::PublishNewsDirect,
+        Permission::ApproveNews,
+        Permission::ShareNews,
+        Permission::PublishEventsDirect,
+        Permission::ApproveEvents,
+        Permission::ManageDemands,
+        Permission::ManageMaterials,
+        Permission::ManageElectoralCommission,
+        Permission::ManageFaq,
+        Permission::ManageMentorship,
+        Permission::PublishFinancialStatements,
+        Permission::CreateStudentPolls,
+        Permission::RegisterStudentStrikes,
+        Permission::RegisterCaStrikes,
+        Permission::ConfigureStrikeRules,
+    ],
+};
+
+const VICE_PRESIDENT: StandardRoleTemplate = StandardRoleTemplate {
+    id: RoleTemplateId::VICE_PRESIDENT,
+    name: "Vice-Presidente",
+    description: "Co-gestor auxiliar da administração do CA.",
+    is_mandatory: false,
+    permissions: &[
+        Permission::PublishNewsDirect,
+        Permission::PublishEventsDirect,
+        Permission::ManageDemands,
+        Permission::ManageMaterials,
+        Permission::ManageFaq,
+    ],
+};
+
+const TREASURER: StandardRoleTemplate = StandardRoleTemplate {
+    id: RoleTemplateId::TREASURER,
+    name: "Tesoureiro",
+    description: "Responsável pela gestão financeira e prestação de contas do CA.",
+    is_mandatory: false,
+    permissions: &[Permission::PublishFinancialStatements],
+};
+
+/// Os três modelos sempre instanciados no cadastro de um CA.
+pub(crate) const STANDARD_ROLE_TEMPLATES: [StandardRoleTemplate; 3] =
+    [PRESIDENT, VICE_PRESIDENT, TREASURER];
+
+impl StandardRoleTemplate {
+    /// Instancia em memória um cargo padrão com ID e datas próprios.
+    fn instantiate(&self, academic_center_id: Uuid) -> Role {
+        let now = Utc::now();
+
+        Role {
+            id: Uuid::new_v4().into(),
+            academic_center_id,
+            name: self.name.to_owned(),
+            description: Some(self.description.to_owned()),
+            is_standard: true,
+            is_mandatory: self.is_mandatory,
+            permissions: self.permissions.iter().copied().collect(),
+            created_at: now,
+            updated_at: now,
+        }
+    }
+}
 
 /// Erros de validação e integridade de cargos administrativos.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -37,7 +124,7 @@ pub enum RoleError {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Role {
     /// Identificador único do cargo.
-    pub id: Uuid,
+    pub id: RoleId,
 
     /// Identificador do Centro Acadêmico proprietário deste cargo.
     pub academic_center_id: Uuid,
@@ -73,17 +160,18 @@ impl Role {
     /// [`RoleError::NilAcademicCenterId`] se `academic_center_id` for nulo, ou
     /// [`RoleError::EmptyRoleName`] se `name` estiver em branco.
     pub fn new(
-        id: Uuid,
+        id: impl Into<RoleId>,
         academic_center_id: Uuid,
         name: impl Into<String>,
         permissions: HashSet<Permission>,
     ) -> Result<Self, RoleError> {
+        let id = id.into();
         let name = name.into();
         let trimmed_name = name.trim();
         if trimmed_name.is_empty() {
             return Err(RoleError::EmptyRoleName);
         }
-        if id.is_nil() {
+        if Uuid::from(id).is_nil() {
             return Err(RoleError::NilRoleId);
         }
         if academic_center_id.is_nil() {
@@ -108,84 +196,17 @@ impl Role {
     ///
     /// O cargo de Presidente nasce com poderes administrativos amplos sobre a gestão.
     pub fn presidente(academic_center_id: Uuid) -> Self {
-        let mut permissions = HashSet::new();
-        permissions.insert(Permission::ManageMembers);
-        permissions.insert(Permission::RequestCaVerification);
-        permissions.insert(Permission::PublishNewsDirect);
-        permissions.insert(Permission::ApproveNews);
-        permissions.insert(Permission::ShareNews);
-        permissions.insert(Permission::PublishEventsDirect);
-        permissions.insert(Permission::ApproveEvents);
-        permissions.insert(Permission::ManageDemands);
-        permissions.insert(Permission::ManageMaterials);
-        permissions.insert(Permission::ManageElectoralCommission);
-        permissions.insert(Permission::ManageFaq);
-        permissions.insert(Permission::ManageMentorship);
-        permissions.insert(Permission::PublishFinancialStatements);
-        permissions.insert(Permission::CreateStudentPolls);
-        permissions.insert(Permission::RegisterStudentStrikes);
-        permissions.insert(Permission::RegisterCaStrikes);
-        permissions.insert(Permission::ConfigureStrikeRules);
-
-        let now = Utc::now();
-        Self {
-            id: Uuid::new_v4(),
-            academic_center_id,
-            name: "Presidente".to_string(),
-            description: Some(
-                "Representante legal e administrador geral da gestão do Centro Acadêmico."
-                    .to_string(),
-            ),
-            is_standard: true,
-            is_mandatory: true,
-            permissions,
-            created_at: now,
-            updated_at: now,
-        }
+        PRESIDENT.instantiate(academic_center_id)
     }
 
     /// Constrói o cargo padrão de "Vice-Presidente" para o CA informado.
     pub fn vice_presidente(academic_center_id: Uuid) -> Self {
-        let mut permissions = HashSet::new();
-        permissions.insert(Permission::PublishNewsDirect);
-        permissions.insert(Permission::PublishEventsDirect);
-        permissions.insert(Permission::ManageDemands);
-        permissions.insert(Permission::ManageMaterials);
-        permissions.insert(Permission::ManageFaq);
-
-        let now = Utc::now();
-        Self {
-            id: Uuid::new_v4(),
-            academic_center_id,
-            name: "Vice-Presidente".to_string(),
-            description: Some("Co-gestor auxiliar da administração do CA.".to_string()),
-            is_standard: true,
-            is_mandatory: false,
-            permissions,
-            created_at: now,
-            updated_at: now,
-        }
+        VICE_PRESIDENT.instantiate(academic_center_id)
     }
 
     /// Constrói o cargo padrão de "Tesoureiro" para o CA informado.
     pub fn tesoureiro(academic_center_id: Uuid) -> Self {
-        let mut permissions = HashSet::new();
-        permissions.insert(Permission::PublishFinancialStatements);
-
-        let now = Utc::now();
-        Self {
-            id: Uuid::new_v4(),
-            academic_center_id,
-            name: "Tesoureiro".to_string(),
-            description: Some(
-                "Responsável pela gestão financeira e prestação de contas do CA.".to_string(),
-            ),
-            is_standard: true,
-            is_mandatory: false,
-            permissions,
-            created_at: now,
-            updated_at: now,
-        }
+        TREASURER.instantiate(academic_center_id)
     }
 
     /// Constrói um cargo de "Diretor de Comunicação" com poderes de homologação e publicação de notícias.
@@ -197,7 +218,7 @@ impl Role {
 
         let now = Utc::now();
         Self {
-            id: Uuid::new_v4(),
+            id: Uuid::new_v4().into(),
             academic_center_id,
             name: "Diretor de Comunicação".to_string(),
             description: Some(
@@ -218,7 +239,7 @@ impl Role {
 
         let now = Utc::now();
         Self {
-            id: Uuid::new_v4(),
+            id: Uuid::new_v4().into(),
             academic_center_id,
             name: "Diretor de Eventos".to_string(),
             description: Some(

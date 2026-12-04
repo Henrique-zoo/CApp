@@ -1,8 +1,7 @@
 # language: pt
 # Credenciais são administradas pelo Firebase; nunca são gravadas no cache de perfil.
 # A confirmação institucional é independente da sessão e dura 120 dias.
-# Os cenários permanecem pendentes no runner BDD até suas integrações de steps.
-@pending_backend @pending_mobile
+@identity @isolated_database
 Funcionalidade: Conta interna e seleção de contas salvas
   Como usuário do CApp
   Quero escolher como entrar novamente nas minhas contas
@@ -30,9 +29,9 @@ Funcionalidade: Conta interna e seleção de contas salvas
       E as credenciais digitadas são descartadas
       E nenhuma conta salva é esquecida
 
-  Regra: O perfil e a credencial interna pertencem à mesma conta autenticada institucionalmente
+  Regra: A credencial interna é opcional e pertence à mesma conta autenticada institucionalmente
 
-    @happy @backend @mobile
+    @happy @mobile
     Cenário: Concluir o perfil com um e-mail escolhido pelo usuário
       Dado que a conta foi provisionada como Incomplete após a confirmação institucional
       Quando o usuário abre o formulário de conclusão do cadastro
@@ -48,8 +47,18 @@ Funcionalidade: Conta interna e seleção de contas salvas
       Quando ele escolhe outro e-mail e define sua senha interna
       E confirma a conclusão do cadastro
       Então a credencial interna é vinculada ao mesmo usuário Firebase
-      E o perfil da conta contém somente o e-mail de entrada escolhido
-      E o backend ativa a conta após validar os dados obrigatórios
+      E o Firebase usa o e-mail escolhido para a credencial interna
+      E o aplicativo envia os dados obrigatórios e recebe o perfil ativo
+      E o usuário pode entrar na área principal
+
+    @happy @mobile
+    Cenário: Concluir o perfil pela Microsoft sem vincular e-mail e senha
+      Dado que a conta foi provisionada como Incomplete após a confirmação institucional
+      Quando o usuário abre o formulário de conclusão do cadastro
+      E ele informa dados acadêmicos válidos e avança
+      E escolhe concluir o cadastro sem vincular e-mail e senha
+      Então o aplicativo envia os dados obrigatórios e recebe o perfil ativo
+      E nenhuma credencial interna é vinculada
       E o usuário pode entrar na área principal
 
     @sad @mobile
@@ -79,7 +88,7 @@ Funcionalidade: Conta interna e seleção de contas salvas
       E a evidência institucional preserva os valores nulos do Graph
       E os complementos são apresentados como informados pelo usuário
 
-    @sad @backend @mobile
+    @sad @backend
     Cenário: Recusar a substituição de dados preenchidos pelo Graph
       Dado que o Graph retornou nome e curso não nulos
       Quando uma requisição tenta substituir esses dados por complementos
@@ -94,7 +103,7 @@ Funcionalidade: Conta interna e seleção de contas salvas
       Quando ele ajusta manualmente o ingresso e muda o período atual
       Então o ingresso informado manualmente é preservado
 
-    @happy @backend @mobile
+    @happy @mobile
     Cenário: Retomar uma conta incompleta
       Dado que o usuário adiou a conclusão do cadastro
       E sua conta incompleta e sua confirmação institucional vigente foram preservadas
@@ -102,7 +111,7 @@ Funcionalidade: Conta interna e seleção de contas salvas
       Então a conclusão do cadastro é apresentada novamente
       E não é necessária uma nova autenticação Microsoft
 
-    @sad @backend @mobile
+    @sad @backend
     Cenário: Dados incompletos não ativam a conta
       Dado que a conta está Incomplete
       Quando faltam apelido, período atual ou semestre de ingresso no perfil enviado
@@ -178,7 +187,7 @@ Funcionalidade: Conta interna e seleção de contas salvas
 
   Regra: A sincronização institucional usa Microsoft somente quando necessária
 
-    @happy @backend @mobile
+    @happy @mobile
     Cenário: Reutilizar a confirmação vigente após autenticar pela Microsoft
       Dado que uma conta interna possui confirmação institucional ainda vigente
       Quando o usuário autentica novamente pela opção Microsoft
@@ -203,7 +212,7 @@ Funcionalidade: Conta interna e seleção de contas salvas
       Então o backend restaura o perfil sem consultar o Microsoft Graph
       E não é solicitado login Microsoft
 
-    @happy @backend @mobile
+    @happy @mobile
     Cenário: Renovar silenciosamente a confirmação vencida
       Dado que os 120 dias da confirmação institucional venceram
       E o MSAL consegue autorizar silenciosamente a mesma identidade Microsoft
@@ -211,6 +220,14 @@ Funcionalidade: Conta interna e seleção de contas salvas
       Então o aplicativo sincroniza seu vínculo institucional
       E o backend atribui uma nova validade de 120 dias
       E nenhuma interface Microsoft é aberta
+
+    @happy @backend
+    Cenário: Renovar por 120 dias a confirmação institucional vencida
+      Dado que os 120 dias da confirmação institucional venceram
+      E o MSAL consegue autorizar silenciosamente a mesma identidade Microsoft
+      Quando a conta é retomada
+      Então o aplicativo sincroniza seu vínculo institucional
+      E o backend atribui uma nova validade de 120 dias
 
     @sad @mobile
     Cenário: Solicitar interação somente quando necessária
@@ -230,10 +247,17 @@ Funcionalidade: Conta interna e seleção de contas salvas
 
   Regra: O endereço do Graph apenas sugere o e-mail na criação da conta
 
-    @happy @backend @mobile
+    @happy @mobile
     Cenário: Sincronização preserva o e-mail escolhido para uma conta ativa
       Dado que o usuário concluiu a entrada com perfil ativo e confirmação institucional vigente
       E a instituição passou a informar outro e-mail para essa identidade
       Quando uma nova sincronização institucional é concluída
       Então o e-mail de entrada escolhido pelo usuário é preservado
-      E o perfil da conta contém somente o e-mail de entrada escolhido
+      E o novo endereço institucional não é persistido no perfil
+
+    @happy @backend
+    Cenário: Sincronização não guarda o e-mail recebido do Graph
+      Dado que o usuário concluiu a entrada com perfil ativo e confirmação institucional vigente
+      E a instituição passou a informar outro e-mail para essa identidade
+      Quando uma nova sincronização institucional é concluída
+      Então o novo endereço institucional não é persistido no perfil

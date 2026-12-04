@@ -29,6 +29,40 @@ final class BallotApi {
     }
   }
 
+  /// Lista as eleições que a conta pode abrir no Centro Acadêmico selecionado.
+  Future<List<ElectionCatalogResponse>> listForAcademicCenter(
+    UuidValue center,
+  ) async {
+    _requireHttps();
+    final response = await _dio.get<List<dynamic>>(
+      '/academic-centers/${center.uuid}/elections',
+      options: Options(
+        extra: const {'firebaseAuth': true, 'firebaseAppCheck': true},
+      ),
+    );
+
+    final rows = response.data;
+    if (rows == null) {
+      throw const FormatException('Catálogo eleitoral inválido');
+    }
+    return rows.map((row) {
+      if (row case {
+        'id': final String id,
+        'startsAt': final String start,
+        'endsAt': final String end,
+        'status': final String status,
+      }) {
+        return (
+          id: UuidValue.withFormatValidation(id),
+          startsAt: DateTime.parse(start),
+          endsAt: DateTime.parse(end),
+          status: status,
+        );
+      }
+      throw const FormatException('Eleição inválida no catálogo');
+    }).toList();
+  }
+
   Future<Map<String, dynamic>> board(UuidValue id) async {
     _requireHttps();
     final response = await _dio.get<Map<String, dynamic>>(

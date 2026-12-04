@@ -369,6 +369,16 @@ impl StaticRoleNewsAuthorization {
 
 #[async_trait]
 impl NewsAuthorizationPort for StaticRoleNewsAuthorization {
+    async fn can_create_news(
+        &self,
+        user_id: Uuid,
+        _institution_id: Uuid,
+        ca_id: Uuid,
+        direct: bool,
+    ) -> Result<bool, NewsAuthorizationError> {
+        Ok(!direct || self.publishers.contains(&(user_id, ca_id)))
+    }
+
     async fn can_publish_news(
         &self,
         user_id: Uuid,
@@ -403,6 +413,16 @@ pub struct AllowAllNewsAuthorization;
 
 #[async_trait]
 impl NewsAuthorizationPort for AllowAllNewsAuthorization {
+    async fn can_create_news(
+        &self,
+        _user_id: Uuid,
+        _institution_id: Uuid,
+        _ca_id: Uuid,
+        _direct: bool,
+    ) -> Result<bool, NewsAuthorizationError> {
+        Ok(true)
+    }
+
     async fn can_publish_news(
         &self,
         _user_id: Uuid,

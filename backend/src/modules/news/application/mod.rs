@@ -8,8 +8,6 @@ pub mod ports;
 pub mod queries;
 pub mod services;
 
-use uuid::Uuid;
-
 pub use commands::{
     ArchiveNewsArticleCommand, ArchiveNewsArticleUseCase, PublishNewsArticleCommand,
     PublishNewsArticleUseCase, SubmitForReviewNewsArticleCommand,
@@ -23,6 +21,7 @@ pub use queries::{
     GetPublishedNewsDetailUseCase, ListPublishedNewsByCaQuery, ListPublishedNewsByCaUseCase,
 };
 pub use services::NewsApplicationService;
+use uuid::Uuid;
 
 use crate::modules::news::domain::NewsDomainError;
 

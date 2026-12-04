@@ -202,16 +202,16 @@ recupera a conta sem consultar o Graph ou renovar o prazo. O cliente consulta
 Conta ausente retorna `404 account_not_provisioned`; conta existente sem evidência
 vigente retorna `200` com `verification: null`. Ambos exigem verificação, enquanto
 recusas e falhas de comunicação mantêm seus diagnósticos próprios.
-O e-mail interno é escolhido pelo usuário; senhas e sessões permanecem no Firebase.
+O perfil pode ser concluído na sessão Microsoft. E-mail e senha são uma forma
+opcional de entrada administrada pelo Firebase.
 Um nome declarado pode completar uma ausência do Graph no perfil interno, sem
 substituir a evidência institucional. O e-mail do Graph é somente uma sugestão
-transitória no cadastro (`suggestedEmail`), sem persistência no backend. Restauração
-e sincronização de contas ativas não retornam essa sugestão nem alteram o e-mail
-escolhido para a credencial Firebase. O curso
+transitória no cadastro (`suggestedEmail`). Na resposta de perfil, `email`
+pode ser nulo mesmo quando a conta está ativa. O curso
 é exclusivamente institucional: grupo estudantil e curso não vazio são necessários
 para confirmar o vínculo. Curso ausente, nulo ou em branco permite entrada limitada,
 sem direitos estudantis em nenhum CA; não há preenchimento manual de curso.
-A associação ao catálogo de cursos permanece fora desse recorte. Consulte os [Rustdocs do módulo](src/modules/identity/mod.rs) para fluxo, decisões e testes específicos, e o [OpenAPI](../packages/api-contracts/openapi.yaml) para o contrato HTTP.
+Na confirmação de vínculo estudantil, o nome do curso recebido do Graph é registrado como oferta da instituição caso ainda não exista. O catálogo preserva o nome de exibição já cadastrado. Consulte os [Rustdocs do módulo](src/modules/identity/mod.rs) para fluxo, decisões e testes específicos, e o [OpenAPI](../packages/api-contracts/openapi.yaml) para o contrato HTTP.
 
 ---
 
@@ -260,7 +260,11 @@ Inclui:
 - seleção do CA ativo;
 - troca de contexto.
 
-O CA favorito é uma preferência de navegação utilizada como contexto inicial da aplicação.
+O CA favorito é uma preferência de navegação registrada junto ao perfil em
+`app_user.favorite_academic_center_id`. A conta pode ser ativada sem favorito,
+inclusive quando a instituição ainda não possui CAs. Se o usuário escolher um
+favorito, o serviço aceita um CA ativo da instituição confirmada e grava a escolha
+junto com a ativação.
 
 Ele não representa pertencimento a um CA.
 
@@ -1104,6 +1108,17 @@ export FIREBASE_PROJECT_ID='seu-project-id'
 docker info
 cargo test --test bdd --locked
 ```
+
+Para executar os cenários de identidade e acesso isoladamente:
+
+```bash
+FIREBASE_PROJECT_ID=capp-test cargo test --test bdd --locked -- --tags @identity
+```
+
+Esses cenários assinam tokens de teste e servem JWKS e respostas do Graph
+por HTTP local. A API, o PostgreSQL e a consulta de elegibilidade são reais.
+O provisionamento, as renovações e as recusas são verificados sem acesso
+a contas Microsoft ou Firebase reais.
 
 Para executar todos os cenários técnicos ou somente o de `/ready`:
 

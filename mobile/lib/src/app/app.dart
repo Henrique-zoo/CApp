@@ -9,7 +9,7 @@
 /// AppDependencies constrói os contratos e adaptadores e possui seus recursos.
 /// AppRoot associa o encerramento dessa composição ao ciclo de vida da árvore.
 /// CApp organiza tema, navegação e apresentação dos destinos da aplicação.
-/// MainPage conecta Início e Conta pelo rodapé da área autenticada.
+/// MainPage apresenta o seletor de CA no cabeçalho e as abas no rodapé.
 /// BackendReadinessController publica o diagnóstico global de prontidão em
 /// paralelo à sessão; sua consulta não decide acesso às áreas do aplicativo.
 ///

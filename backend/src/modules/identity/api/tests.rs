@@ -1,5 +1,17 @@
 //! Contratos JSON, erros e rejeições HTTP sem serviços externos reais.
 
+use std::{convert::Infallible, time::Duration};
+
+use axum::{
+    body::{Body, Bytes, to_bytes},
+    extract::FromRequestParts,
+    http::{HeaderMap, HeaderValue, Method, Request, StatusCode},
+    response::IntoResponse,
+};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use uuid::Uuid;
+
 use super::*;
 use crate::{
     api::{
@@ -17,15 +29,6 @@ use crate::{
         infrastructure::{firebase::FirebaseTokenVerifier, microsoft::MicrosoftGraphClient},
     },
 };
-use axum::{
-    body::{Body, to_bytes},
-    extract::FromRequestParts,
-    http::{HeaderMap, HeaderValue, Request, StatusCode},
-    response::IntoResponse,
-};
-use serde_json::{Value, json};
-use tower::ServiceExt;
-use uuid::Uuid;
 
 /// Converte o corpo da resposta em JSON para verificar o contrato público.
 async fn response_json(response: axum::response::Response) -> Value {
@@ -356,22 +359,31 @@ async fn generic_api_errors_have_expected_statuses() {
     }
 }
 
-/// A rota exige Bearer mesmo quando o JSON é inválido e não acessa o banco fechado.
+/// Os endpoints JSON exigem o Bearer antes de interpretar o corpo.
 #[tokio::test]
-async fn route_rejects_missing_bearer_before_json_errors() {
+async fn routes_reject_missing_bearer_before_json_errors() {
     let app = router().with_state(state().await);
-    let response = app
-        .oneshot(
-            Request::post("/auth/institutional/verify")
-                .header("content-type", "application/json")
-                .body(Body::from("not-json"))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
 
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(response.headers()["www-authenticate"], "Bearer");
+    for (method, path) in [
+        (Method::POST, "/auth/institutional/verify"),
+        (Method::PUT, "/users/me/profile"),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("content-type", "application/json")
+                    .body(Body::from("not-json"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        assert_eq!(response.headers()["www-authenticate"], "Bearer");
+    }
 }
 
 /// A rota converte rejeições de JSON e token Microsoft ausente em 400.
@@ -406,6 +418,53 @@ async fn route_rejects_invalid_microsoft_token_bodies() {
             "bad_request"
         );
     }
+}
+
+/// O perfil valida a credencial Firebase antes de interpretar o corpo.
+#[tokio::test]
+async fn profile_rejects_invalid_token_before_json_errors() {
+    let response = router()
+        .with_state(state().await)
+        .oneshot(
+            Request::put("/users/me/profile")
+                .header("authorization", "Bearer test-token")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"nickname":42,"currentSemester":4,"institutionEntrySemester":"2024.1"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        response_json(response).await["error"]["code"],
+        "invalid_token"
+    );
+}
+
+/// O prazo do grupo inclui a leitura do corpo, antes de executar os serviços.
+#[tokio::test(start_paused = true)]
+async fn identity_route_times_out_while_reading_the_request_body() {
+    let body = Body::from_stream(futures::stream::pending::<Result<Bytes, Infallible>>());
+    let request = Request::post("/auth/institutional/verify")
+        .header("authorization", "Bearer test-token")
+        .header("content-type", "application/json")
+        .body(body)
+        .unwrap();
+    let app = router().with_state(state().await);
+
+    let response = tokio::time::timeout(Duration::from_secs(16), app.oneshot(request))
+        .await
+        .expect("o prazo do router deve terminar primeiro")
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        response_json(response).await["error"]["code"],
+        "service_unavailable"
+    );
 }
 
 /// Token Firebase malformado é rejeitado pelo verificador real antes de SQL ou Graph.

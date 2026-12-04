@@ -42,6 +42,7 @@ final class PreferencesAccountProfileStore implements AccountProfileStore {
   /// Endereça o perfil de [uid] como valor opaco, sem interpretar a identidade.
   /// O chamador deve fornecer o UID confiável da conta dona da operação.
   String _key(String uid) => 'capp.identity.user.$uid';
+  String _centerKey(String uid) => 'capp.identity.active-center.$uid';
 
   /// Lê o envelope de [firebaseUid] e reconstitui uma fotografia validada.
   ///
@@ -73,7 +74,13 @@ final class PreferencesAccountProfileStore implements AccountProfileStore {
     }
 
     // Extensão aditiva do envelope v1: caches anteriores não têm complementos.
-    for (final key in ['nickname', 'email', 'entrySemester', 'name']) {
+    for (final key in [
+      'nickname',
+      'email',
+      'entrySemester',
+      'name',
+      'favoriteAcademicCenterId',
+    ]) {
       if (data[key] != null && data[key] is! String) {
         throw const FormatException('Campo de perfil incompatível');
       }
@@ -86,9 +93,13 @@ final class PreferencesAccountProfileStore implements AccountProfileStore {
     }
 
     final term = data['entrySemester'] as String?;
+    final favorite = data['favoriteAcademicCenterId'] as String?;
 
     return InternalUser(
       id: UuidValue.withFormatValidation(data['id'] as String),
+      favoriteAcademicCenterId: favorite == null
+          ? null
+          : UuidValue.withFormatValidation(favorite),
       status: InternalUserStatus.values.byName(data['status'] as String),
       nickname: data['nickname'] as String?,
       email: data['email'] as String?,
@@ -122,16 +133,57 @@ final class PreferencesAccountProfileStore implements AccountProfileStore {
           'currentSemester': user.currentSemester,
           'entrySemester': user.institutionEntrySemester,
           'name': user.name,
+          'favoriteAcademicCenterId': user.favoriteAcademicCenterId?.uuid,
         }),
       );
 
-  /// Remove a preferência de perfil pertencente a [firebaseUid].
-  ///
-  /// Não remove outras contas, seu índice, credenciais Firebase ou a verificação
-  /// institucional; o fluxo de saída coordena esses armazenamentos separadamente.
-  /// O Future acompanha a tentativa de remoção e propaga falhas do meio, sem
-  /// anunciar que a operação "Esquecer conta" inteira já terminou.
+  /// Lê o último contexto usado por [firebaseUid], com seu UUID e rótulo.
   @override
-  Future<void> removeUser(String firebaseUid) =>
-      preferences.remove(_key(firebaseUid));
+  Future<SavedAcademicCenter?> loadAcademicCenter(String firebaseUid) async {
+    final value = await preferences.getString(_centerKey(firebaseUid));
+    if (value == null) return null;
+
+    final data = jsonDecode(value);
+    if (data
+        case {
+          'id': final String id,
+          'institutionId': final String institution,
+          'name': final String name,
+          'acronym': final String? acronym,
+        }
+        when name.trim().isNotEmpty) {
+      return (
+        institutionId: UuidValue.withFormatValidation(institution),
+        center: (
+          id: UuidValue.withFormatValidation(id),
+          name: name,
+          acronym: acronym,
+          representsCourse: false,
+        ),
+      );
+    }
+    throw const FormatException('Contexto de CA incompatível');
+  }
+
+  @override
+  /// Guarda a opção de navegação separadamente da fotografia do perfil.
+  Future<void> saveAcademicCenter(
+    String firebaseUid,
+    SavedAcademicCenter value,
+  ) => preferences.setString(
+    _centerKey(firebaseUid),
+    jsonEncode({
+      'id': value.center.id.uuid,
+      'institutionId': value.institutionId.uuid,
+      'name': value.center.name,
+      'acronym': value.center.acronym,
+    }),
+  );
+
+  /// Remove o perfil e a escolha de navegação de [firebaseUid].
+  @override
+  Future<void> removeUser(String firebaseUid) async {
+    await preferences.remove(_centerKey(firebaseUid));
+    await preferences.remove(_key(firebaseUid));
+  }
 }

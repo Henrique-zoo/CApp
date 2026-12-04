@@ -403,11 +403,12 @@ void main() {
   );
 
   testWidgets(
-    'perfil incompleto fica fora da área principal até o backend aceitar a conclusão',
+    'primeira conta conclui o perfil com catálogo de CAs vazio e sem senha interna',
     (tester) async {
       final h = AccountIdentityHarness();
 
       h.gateway.user = testInternalUser(complete: false);
+      h.gateway.academicCenters.clear();
       h.accounts.hasPassword = false;
 
       try {
@@ -442,6 +443,14 @@ void main() {
           '2023.2',
         );
 
+        final choose = find.text('Selecionar CA favorito (opcional)');
+        await tester.ensureVisible(choose);
+        await tester.tap(choose);
+        await tester.pumpAndSettle();
+        expect(find.text('Nenhum CA encontrado.'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+
         final next = find.widgetWithText(FilledButton, 'Continuar');
 
         await tester.ensureVisible(next);
@@ -451,13 +460,7 @@ void main() {
         expect(find.text('Dados de acesso'), findsOneWidget);
         expect(find.byType(MainPage), findsNothing);
 
-        final fields = find.byType(TextFormField);
-
-        await tester.enterText(fields.first, 'escolhido@example.test');
-        await tester.enterText(fields.at(1), 'transient');
-        await tester.enterText(fields.at(2), 'transient');
-
-        final submit = find.widgetWithText(FilledButton, 'Concluir cadastro');
+        final submit = find.widgetWithText(TextButton, 'Pular e concluir');
 
         await tester.ensureVisible(submit);
         await tester.tap(submit);
@@ -471,6 +474,9 @@ void main() {
           isFalse,
         );
         expect(h.ms.signInCalls, 0);
+        expect(h.accounts.hasPassword, isFalse);
+        expect(h.users.values['a']?.email, isNull);
+        expect(h.users.values['a']?.favoriteAcademicCenterId, isNull);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.runAsync(h.dispose);

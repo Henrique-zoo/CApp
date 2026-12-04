@@ -69,6 +69,15 @@ void main() {
       '2023.2',
     );
 
+    final choose = find.text('Selecionar CA favorito (opcional)');
+    if (choose.evaluate().isNotEmpty) {
+      await tester.ensureVisible(choose);
+      await tester.tap(choose);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CA de teste'));
+      await tester.pumpAndSettle();
+    }
+
     final button = find.widgetWithText(FilledButton, 'Continuar');
 
     await tester.ensureVisible(button);
@@ -251,6 +260,10 @@ void main() {
       expect(h.accounts.linkEmail, 'escolhido@example.test');
       expect(h.gateway.completedProfile?.nickname, 'Meu apelido');
       expect(h.gateway.completedProfile?.currentSemester, 4);
+      expect(
+        h.gateway.completedProfile?.favoriteAcademicCenterId,
+        testFavoriteAcademicCenterId,
+      );
       expect(h.gateway.completedProfile?.institutionEntrySemester, '2023.2');
       expect(h.controller.state.access, SessionAccess.ready);
       expect(h.ms.currentUserTokenCalls, 0);
@@ -410,27 +423,48 @@ void main() {
       expect(h.controller.state.access, SessionAccess.profileRequired);
       expect(h.gateway.user.status, InternalUserStatus.incomplete);
 
-      final fields = find.byType(TextFormField);
-
-      expect(
-        tester.widget<TextFormField>(fields.at(1)).controller!.text,
-        isEmpty,
-      );
-      expect(
-        tester.widget<TextFormField>(fields.at(2)).controller!.text,
-        isEmpty,
-      );
+      expect(find.byType(TextFormField), findsNothing);
+      expect(h.accounts.linkEmail, isNotNull);
 
       h.gateway.completeFailure = null;
 
-      await submitCredentials(tester);
+      final finish = find.widgetWithText(FilledButton, 'Concluir cadastro');
+      await tester.ensureVisible(finish);
+      await tester.tap(finish);
+      await tester.pumpAndSettle();
 
       expect(h.controller.state.access, SessionAccess.ready);
       expect(h.gateway.completedProfile?.nickname, 'Meu apelido');
       expect(h.gateway.completedProfile?.currentSemester, 4);
+      expect(
+        h.gateway.completedProfile?.favoriteAcademicCenterId,
+        testFavoriteAcademicCenterId,
+      );
       expect(h.gateway.completedProfile?.institutionEntrySemester, '2023.2');
     },
   );
+
+  profileTest('falha no vínculo opcional permite pular e ativar o perfil', (
+    tester,
+    h,
+  ) async {
+    h.accounts.linkFailure = Exception('credencial recusada');
+
+    await continueToCredentials(tester);
+    await submitCredentials(tester);
+
+    expect(h.controller.state.access, SessionAccess.profileRequired);
+    expect(h.gateway.completedProfile, isNull);
+
+    final skip = find.widgetWithText(TextButton, 'Pular e concluir');
+    await tester.ensureVisible(skip);
+    await tester.tap(skip);
+    await tester.pumpAndSettle();
+
+    expect(h.controller.state.access, SessionAccess.ready);
+    expect(h.accounts.hasPassword, isFalse);
+    expect(h.gateway.user.email, isNull);
+  });
 
   profileTest(
     'conclusão em curso bloqueia envio repetido e navegação de volta',

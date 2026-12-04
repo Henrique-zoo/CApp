@@ -288,7 +288,8 @@ void main() {
     expect(auth.currentEmail, 'pessoal@test.example');
     expect(auth.hasPassword, isTrue);
     expect(legacy.user!.linkedEmail, 'pessoal@test.example');
-    expect(legacy.user!.forcedRefreshes, 1);
+    expect(legacy.passwordCalls, 0);
+    expect(legacy.user!.forcedRefreshes, 0);
     expect((await auth.savedAccounts()).single.email, 'pessoal@test.example');
   });
 

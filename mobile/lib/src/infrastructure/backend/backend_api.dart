@@ -6,9 +6,9 @@
 ///
 /// ## Configuração e uso
 ///
-/// A construção define URL base, timeouts e interceptors de App Check e Bearer. As fachadas
-/// identity e monitoring são criadas no primeiro acesso, compartilhando a mesma
-/// instância de Dio. Construir a composição ou acessar uma fachada não faz I/O.
+/// A construção define URL base, timeouts e interceptors de App Check e Bearer.
+/// Os clientes de módulo são criados no primeiro acesso e compartilham a mesma
+/// instância de Dio. A comunicação começa quando uma operação é solicitada.
 ///
 /// Cada endpoint marca firebaseAuth e firebaseAppCheck para consultar os provedores
 /// correspondentes. App Check comprova o aplicativo; Bearer identifica a conta.
@@ -32,6 +32,7 @@ import 'package:dio/dio.dart';
 
 import 'auth/firebase_bearer_interceptor.dart';
 import 'auth/firebase_app_check_interceptor.dart';
+import 'ca/academic_center_creation_api.dart';
 import 'demands/demands.dart';
 import 'elections/ballot_api.dart';
 import 'elections/registration_api.dart';
@@ -39,6 +40,7 @@ import 'events/events.dart';
 import 'identity/identity.dart';
 import 'materials/materials_api.dart';
 import 'monitoring/monitoring.dart';
+import 'news/news_api.dart';
 import 'tls/backend_trust_stub.dart'
     if (dart.library.io) 'tls/backend_trust_io.dart';
 
@@ -126,6 +128,13 @@ final class BackendApi {
   }
 
   final Dio _dio;
+
+  /// Consultas e gravação usadas no formulário de criação de CA.
+  late final AcademicCenterCreationApi academicCenterCreation =
+      AcademicCenterCreationApi(_dio);
+
+  /// Operação de criação de notícias de um CA.
+  late final NewsApi news = NewsApi(_dio);
 
   /// Operações de verificação da identidade institucional.
   /// A criação tardia só encapsula o transporte; nenhuma chamada ocorre no acesso.

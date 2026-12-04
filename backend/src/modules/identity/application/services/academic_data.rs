@@ -53,11 +53,12 @@ pub fn can_access_student_features(academic_data: Option<&AcademicData>) -> bool
 
 #[cfg(test)]
 mod tests {
+    use chrono::{Duration, Utc};
+
     use super::*;
     use crate::modules::identity::domain::entities::{
         academic_data::AcademicStanding, institutional_verification::InstitutionalVerification,
     };
-    use chrono::{Duration, Utc};
 
     struct MockRepo {
         verification: Option<InstitutionalVerification>,

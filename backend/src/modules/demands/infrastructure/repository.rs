@@ -3,6 +3,9 @@
 //! Contém as implementações concreta ([`PostgresDemandRepository`]) e em memória
 //! ([`InMemoryDemandRepository`] e [`InMemoryAcademicAffiliationPort`]).
 
+use crate::modules::ca::{
+    domain::entities::Permission, infrastructure::repository::has_management_permission,
+};
 use crate::modules::demands::application::error::AffiliationError;
 use crate::modules::demands::application::error::DemandRepositoryError;
 use crate::modules::demands::application::ports::AcademicAffiliation;
@@ -555,7 +558,7 @@ impl AcademicAffiliationPort for PostgresDemandRepository {
         academic_center_id: Uuid,
     ) -> Result<AcademicAffiliation, AffiliationError> {
         let ca_row = sqlx::query(
-            "SELECT id, name, acronym, status, created_by_id
+            "SELECT name, acronym, status
              FROM academic_center
              WHERE id = $1",
         )
@@ -578,7 +581,6 @@ impl AcademicAffiliationPort for PostgresDemandRepository {
         let ca_name: String = ca.get("name");
         let ca_acronym: Option<String> = ca.get("acronym");
         let ca_status: String = ca.get("status");
-        let ca_created_by: Option<Uuid> = ca.get("created_by_id");
 
         let academic_center_exists = true;
         let academic_center_active = ca_status == "active";
@@ -645,7 +647,14 @@ impl AcademicAffiliationPort for PostgresDemandRepository {
         let has_active_student_membership =
             student_confirmed.unwrap_or(false) && expires_at.is_some_and(|exp| exp > Utc::now());
 
-        let is_ca_manager = ca_created_by.is_some() && ca_created_by == Some(author_id);
+        let is_ca_manager = has_management_permission(
+            &self.pool,
+            academic_center_id,
+            author_id,
+            Permission::ManageDemands,
+        )
+        .await
+        .map_err(|error| AffiliationError::Internal(error.to_string()))?;
 
         Ok(AcademicAffiliation {
             academic_center_exists,

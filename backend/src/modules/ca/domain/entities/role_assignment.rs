@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::modules::ca::domain::ids::RoleId;
+
 /// Erros de validação e integridade da vinculação de integrantes a cargos.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum RoleAssignmentError {
@@ -34,7 +36,7 @@ pub enum RoleAssignmentError {
 }
 
 /// Registro formal de vinculação de um usuário a um cargo em um Centro Acadêmico.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
 pub struct RoleAssignment {
     /// Identificador único da atribuição/registro histórico.
     pub id: Uuid,
@@ -46,7 +48,7 @@ pub struct RoleAssignment {
     pub academic_center_id: Uuid,
 
     /// Identificador do cargo administrativo ocupado.
-    pub role_id: Uuid,
+    pub role_id: RoleId,
 
     /// Nome descritivo do cargo à época da vinculação.
     pub role_name: String,
@@ -71,9 +73,10 @@ impl RoleAssignment {
         id: Uuid,
         user_id: Uuid,
         academic_center_id: Uuid,
-        role_id: Uuid,
+        role_id: impl Into<RoleId>,
         role_name: impl Into<String>,
     ) -> Result<Self, RoleAssignmentError> {
+        let role_id = role_id.into();
         let role_name = role_name.into();
         let trimmed_name = role_name.trim();
         if trimmed_name.is_empty() {
@@ -85,7 +88,7 @@ impl RoleAssignment {
         if academic_center_id.is_nil() {
             return Err(RoleAssignmentError::NilAcademicCenterId);
         }
-        if role_id.is_nil() {
+        if Uuid::from(role_id).is_nil() {
             return Err(RoleAssignmentError::NilRoleId);
         }
 

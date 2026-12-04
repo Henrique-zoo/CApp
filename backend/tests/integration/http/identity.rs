@@ -12,6 +12,10 @@ use backend::{
     api::state::AppState,
     config::HttpConfig,
     infrastructure::database::PgDatabase,
+    modules::{
+        ca::domain::{entities::Permission, ids::RoleTemplateId},
+        identity::application::ports::UserRepository,
+    },
     test_support::{identity_router, local_identity_clients_with_config},
 };
 use chrono::Utc;
@@ -186,7 +190,10 @@ async fn institutional_http_flows_with_real_database() {
         )
         .unwrap(),
     );
-    let app = identity_router().with_state(state);
+    let app = identity_router()
+        .merge(backend::modules::ca::api::router())
+        .merge(backend::modules::elections::api::protected_json_routes())
+        .with_state(state);
     let tenant = Uuid::new_v4();
     let group = Uuid::new_v4();
     let institution = Uuid::new_v4();
@@ -194,6 +201,35 @@ async fn institutional_http_flows_with_real_database() {
 
     sqlx::query("INSERT INTO institution (id,name,microsoft_tenant_id,microsoft_student_group_id) VALUES ($1,'Instituição HTTP',$2,$3)")
         .bind(institution).bind(tenant).bind(group).execute(&pool).await.unwrap();
+
+    let other_institution = Uuid::new_v4();
+    sqlx::query("INSERT INTO institution (id,name,microsoft_tenant_id,microsoft_student_group_id) VALUES ($1,'Outra instituição',$2,$3)")
+        .bind(other_institution).bind(Uuid::new_v4()).bind(Uuid::new_v4()).execute(&pool).await.unwrap();
+
+    let mut centers = Vec::new();
+    for (institution_id, status) in [
+        (institution, "active"),
+        (institution, "archived"),
+        (other_institution, "active"),
+    ] {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO academic_center (institution_id,name,status) VALUES ($1,'CA de teste',$2) RETURNING id",
+        )
+        .bind(institution_id)
+        .bind(status)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        centers.push(id);
+    }
+
+    sqlx::query(
+        "INSERT INTO academic_center_course (academic_center_id, course_name) VALUES ($1, 'Curso')",
+    )
+    .bind(centers[0])
+    .execute(&pool)
+    .await
+    .unwrap();
 
     for (group_member, course) in [
         (true, Some(json!("Curso"))),
@@ -255,6 +291,81 @@ async fn institutional_http_flows_with_real_database() {
         );
 
         if student {
+            let (status, catalog) =
+                request(&app, "/academic-centers?search=teste", &jwt, None).await;
+            assert_eq!(status, StatusCode::OK, "{catalog}");
+            assert_eq!(
+                catalog,
+                json!([{
+                    "id": centers[0],
+                    "name": "CA de teste",
+                    "acronym": null,
+                    "representsCourse": true,
+                }])
+            );
+
+            let (status, favorite) = request(
+                &app,
+                &format!("/academic-centers/{}", centers[0]),
+                &jwt,
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(favorite["id"], json!(centers[0]));
+
+            for unavailable in &centers[1..] {
+                assert_eq!(
+                    request(
+                        &app,
+                        &format!("/academic-centers/{unavailable}"),
+                        &jwt,
+                        None
+                    )
+                    .await
+                    .0,
+                    StatusCode::NOT_FOUND
+                );
+            }
+
+            let election = Uuid::new_v4();
+            sqlx::query(
+                "INSERT INTO election (election_id, academic_center_id, starts_at, ends_at)
+                 VALUES ($1, $2, now(), now() + interval '1 day')",
+            )
+            .bind(election)
+            .bind(centers[0])
+            .execute(&pool)
+            .await
+            .unwrap();
+
+            let path = format!("/academic-centers/{}/elections", centers[0]);
+            let (status, hidden) = request(&app, &path, &jwt, None).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(hidden, json!([]));
+
+            sqlx::query(
+                "INSERT INTO election_authority (election_id, authority_id, account_id, role)
+                 VALUES ($1, gen_random_uuid(), $2, 'commission')",
+            )
+            .bind(election)
+            .bind(provisioned_user_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+            let (_, assigned) = request(&app, &path, &jwt, None).await;
+            assert_eq!(assigned[0]["id"], json!(election));
+            assert_eq!(assigned[0]["status"], "preparing");
+            let (_, other_center) = request(
+                &app,
+                &format!("/academic-centers/{}/elections", centers[2]),
+                &jwt,
+                None,
+            )
+            .await;
+            assert_eq!(other_center, json!([]));
+
             assert_eq!(
                 body["verification"]["profile"]["affiliation"]["courseName"],
                 "Curso"
@@ -336,15 +447,28 @@ async fn institutional_http_flows_with_real_database() {
             );
         }
 
-        let profile =
-            json!({"nickname":" Apelido ","currentSemester":4,"institutionEntrySemester":"2023.2"});
+        let profile = json!({
+            "nickname": " Apelido ",
+            "currentSemester": 4,
+            "institutionEntrySemester": "2023.2",
+            "favoriteAcademicCenterId": centers[0],
+        });
 
-        assert_eq!(
-            request(&app, "/users/me/profile", &jwt, Some(profile.clone()))
-                .await
-                .0,
-            StatusCode::FORBIDDEN
-        );
+        if student {
+            for invalid in [Uuid::nil(), Uuid::new_v4(), centers[1], centers[2]] {
+                let mut invalid_profile = profile.clone();
+                invalid_profile["favoriteAcademicCenterId"] = json!(invalid);
+
+                let (status, error) =
+                    request(&app, "/users/me/profile", &jwt, Some(invalid_profile)).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST);
+                assert_eq!(error["error"]["code"], "invalid_profile");
+            }
+
+            let (_, unchanged) = request(&app, "/auth/session", &jwt, None).await;
+            assert_eq!(unchanged["user"]["status"], "incomplete");
+            assert_eq!(unchanged["user"]["favoriteAcademicCenterId"], Value::Null);
+        }
 
         let password_token =
             token_with_provider(&uid, object, "password", "escolhido@example.test");
@@ -353,7 +477,7 @@ async fn institutional_http_flows_with_real_database() {
         invalid["currentSemester"] = json!(0);
 
         assert_eq!(
-            request(&app, "/users/me/profile", &password_token, Some(invalid))
+            request(&app, "/users/me/profile", &jwt, Some(invalid))
                 .await
                 .0,
             StatusCode::BAD_REQUEST
@@ -364,27 +488,97 @@ async fn institutional_http_flows_with_real_database() {
         spoofed["email"] = json!("falso@example.test");
 
         assert_eq!(
-            request(&app, "/users/me/profile", &password_token, Some(spoofed))
+            request(&app, "/users/me/profile", &jwt, Some(spoofed))
                 .await
                 .0,
             StatusCode::BAD_REQUEST
         );
 
-        let (status, completed) = request(
-            &app,
-            "/users/me/profile",
-            &password_token,
-            Some(profile.clone()),
-        )
-        .await;
+        let mut profile_without_favorite = profile.clone();
+        profile_without_favorite
+            .as_object_mut()
+            .unwrap()
+            .remove("favoriteAcademicCenterId");
+
+        if student {
+            sqlx::query("UPDATE academic_center SET status = 'archived' WHERE id = $1")
+                .bind(centers[0])
+                .execute(&pool)
+                .await
+                .unwrap();
+            let (status, catalog) = request(&app, "/academic-centers", &jwt, None).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(catalog, json!([]));
+
+            let (status, first_user) = request(
+                &app,
+                "/users/me/profile",
+                &jwt,
+                Some(profile_without_favorite.clone()),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{first_user}");
+            assert_eq!(first_user["status"], "active");
+            assert_eq!(first_user["favoriteAcademicCenterId"], Value::Null);
+
+            sqlx::query("UPDATE academic_center SET status = 'active' WHERE id = $1")
+                .bind(centers[0])
+                .execute(&pool)
+                .await
+                .unwrap();
+
+            let second: Uuid = sqlx::query_scalar(
+                "INSERT INTO academic_center (institution_id, name, status)
+                 VALUES ($1, 'CA de teste suplementar', 'active') RETURNING id",
+            )
+            .bind(institution)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+            for (query, expected_ids) in [
+                ("search=teste&limit=1", vec![centers[0]]),
+                ("search=teste&limit=1&page=2", vec![second]),
+                ("search=teste&limit=1&page=3", vec![]),
+            ] {
+                let (status, page) =
+                    request(&app, &format!("/academic-centers?{query}"), &jwt, None).await;
+                assert_eq!(status, StatusCode::OK, "{page}");
+                let ids = page
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|center| center["id"].clone())
+                    .collect::<Vec<_>>();
+                assert_eq!(json!(ids), json!(expected_ids));
+            }
+
+            let (status, error) = request(&app, "/academic-centers?page=0", &jwt, None).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert_eq!(error["error"]["code"], "invalid_page");
+        }
+
+        let (status, completed) =
+            request(&app, "/users/me/profile", &jwt, Some(profile.clone())).await;
 
         assert_eq!(status, StatusCode::OK, "{completed}");
         assert_eq!(completed["status"], "active");
+        assert_eq!(completed["favoriteAcademicCenterId"], json!(centers[0]));
         assert_eq!(completed["nickname"], "Apelido");
-        assert_eq!(completed["email"], "escolhido@example.test");
+        assert!(completed["email"].is_null());
         assert_eq!(completed["currentSemester"], 4);
         assert_eq!(completed["institutionEntrySemester"], "2023.2");
         assert_eq!(completed["id"], session["user"]["id"]);
+
+        let (status, unchanged) = request(
+            &app,
+            "/users/me/profile",
+            &jwt,
+            Some(profile_without_favorite),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(unchanged["favoriteAcademicCenterId"], json!(centers[0]));
 
         graph_mocks_with_course(
             &graph,
@@ -406,7 +600,7 @@ async fn institutional_http_flows_with_real_database() {
 
         assert_eq!(status, StatusCode::OK, "{refreshed}");
         assert!(refreshed.get("suggestedEmail").is_none());
-        assert_eq!(refreshed["user"]["email"], "escolhido@example.test");
+        assert!(refreshed["user"]["email"].is_null());
         assert!(refreshed["verification"]["profile"].get("email").is_none());
 
         graph.verify().await;
@@ -470,6 +664,10 @@ async fn institutional_http_flows_with_real_database() {
         let (_, restored) = request(&app, "/auth/session", &password_token, None).await;
 
         assert_eq!(restored["user"]["name"], "Nome declarado");
+        assert_eq!(
+            restored["user"]["favoriteAcademicCenterId"],
+            json!(centers[0])
+        );
         assert!(restored["user"].get("institutionalEmail").is_none());
         assert!(restored["verification"]["profile"]["name"].is_null());
         assert!(restored["verification"]["profile"].get("email").is_none());
@@ -629,6 +827,325 @@ async fn institutional_http_flows_with_real_database() {
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(body["error"]["code"], "internal_server_error");
     assert_eq!(body["error"]["message"], "Erro interno do servidor");
+
+    database.close().await;
+}
+
+/// O cadastro cria cópias locais dos cargos padrão e permite compor a gestão
+/// com cargos personalizados. O autor pode ficar fora da gestão. Uma falha
+/// ao gravar um integrante desfaz a criação e a autoria não autoriza homologar.
+#[tokio::test]
+async fn academic_center_creation_persists_the_initial_management() {
+    let database = TestDatabase::new().await;
+    let pool = &database.pool;
+    let jwks = MockServer::start().await;
+    let graph = MockServer::start().await;
+
+    Mock::given(path("/keys"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("cache-control", "max-age=300")
+                .set_body_raw(JWKS, "application/json"),
+        )
+        .expect(1)
+        .mount(&jwks)
+        .await;
+
+    let http_config = HttpConfig::default_for_test();
+    let repository = PgDatabase::new(pool.clone());
+    let state = AppState::new(
+        repository.clone(),
+        local_identity_clients_with_config(
+            PROJECT.into(),
+            http_config.build_client().unwrap(),
+            format!("{}/keys", jwks.uri()),
+            format!("{}/v1.0", graph.uri()),
+            http_config,
+        )
+        .unwrap(),
+    );
+    let news_authorization = state.news_authorization.clone();
+    let authorization = state.authorization.clone();
+    let app = backend::test_support::academic_center_router()
+        .merge(backend::modules::news::api::news_routes())
+        .with_state(state);
+
+    let (tenant, group, institution, object) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    sqlx::query(
+        "INSERT INTO institution (id, name, microsoft_tenant_id, microsoft_student_group_id)
+         VALUES ($1, 'Instituição HTTP', $2, $3)",
+    )
+    .bind(institution)
+    .bind(tenant)
+    .bind(group)
+    .execute(pool)
+    .await
+    .unwrap();
+
+    graph_mocks(&graph, tenant, group, object, true).await;
+    let jwt = token("academic-center-creator", object);
+    let (status, provisioned) = request(
+        &app,
+        "/auth/institutional/verify",
+        &jwt,
+        Some(json!({"microsoftAccessToken": "graph-token"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{provisioned}");
+    let creator = Uuid::parse_str(provisioned["user"]["id"].as_str().unwrap()).unwrap();
+    let president = repository
+        .provision("academic-center-president")
+        .await
+        .unwrap()
+        .id();
+    let president_object = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO institutional_verification (
+            user_id, microsoft_object_id, institution_id, microsoft_tenant_id,
+            microsoft_student_group_id, student_membership_confirmed, checked_at,
+            expires_at, profile_name
+        )
+        SELECT $2, $3, institution_id, microsoft_tenant_id,
+               microsoft_student_group_id, FALSE, checked_at, expires_at, profile_name
+        FROM institutional_verification WHERE user_id = $1",
+    )
+    .bind(creator)
+    .bind(president)
+    .bind(president_object)
+    .execute(pool)
+    .await
+    .unwrap();
+    let president_jwt = token("academic-center-president", president_object);
+
+    let director = repository
+        .provision("academic-center-director")
+        .await
+        .unwrap()
+        .id();
+
+    let (status, options) = request(&app, "/academic-centers/creation-options", &jwt, None).await;
+    assert_eq!(status, StatusCode::OK, "{options}");
+    assert_eq!(options["courses"].as_array().unwrap().len(), 1);
+    assert_eq!(options["courses"][0]["name"], "Curso");
+    let course_id = Uuid::parse_str(options["courses"][0]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(options["templates"].as_array().unwrap().len(), 3);
+    assert!(
+        options["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == "approve_news")
+    );
+
+    for (token, nickname) in [(&jwt, "Criador HTTP"), (&president_jwt, "Presidente HTTP")] {
+        let (status, profile) = request(
+            &app,
+            "/users/me/profile",
+            token,
+            Some(json!({
+                "nickname": nickname,
+                "currentSemester": 4,
+                "institutionEntrySemester": "2025.1"
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{profile}");
+    }
+
+    let (status, members) = request(
+        &app,
+        "/academic-centers/creation-members?search=presidente",
+        &jwt,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{members}");
+    assert_eq!(
+        members,
+        json!([{"id": president, "nickname": "Presidente HTTP"}])
+    );
+
+    let president_template = Uuid::from(RoleTemplateId::PRESIDENT);
+    let registration = json!({
+        "name": "Centro Acadêmico HTTP",
+        "courseIds": [course_id, course_id],
+        "initialManagement": [
+            {
+                "definition": {"kind": "template", "templateId": president_template},
+                "userIds": [president]
+            },
+            {
+                "definition": {
+                    "kind": "custom",
+                    "name": "Diretor de Comunicação",
+                    "permissions": ["approve_news"]
+                },
+                "userIds": [president, director]
+            }
+        ]
+    });
+
+    let mut unknown_member = registration.clone();
+    unknown_member["initialManagement"][1]["userIds"] = json!([Uuid::new_v4()]);
+    let (status, body) = request(&app, "/academic-centers", &jwt, Some(unknown_member)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], "initial_member_not_found");
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM academic_center")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        count, 0,
+        "a falha ao vincular integrante deve desfazer o CA"
+    );
+
+    let mut without_president = registration.clone();
+    without_president["initialManagement"][0]["userIds"] = json!([]);
+    let (status, body) = request(&app, "/academic-centers", &jwt, Some(without_president)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "invalid_initial_management");
+
+    let mut invalid_permissions = registration.clone();
+    invalid_permissions["initialManagement"][1]["definition"]["permissions"] =
+        json!(["administer_platform"]);
+    let (status, body) = request(&app, "/academic-centers", &jwt, Some(invalid_permissions)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "invalid_initial_management");
+
+    let mut unavailable_course = registration.clone();
+    unavailable_course["courseIds"] = json!([course_id, Uuid::new_v4()]);
+    let (status, body) = request(&app, "/academic-centers", &jwt, Some(unavailable_course)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "courses_not_offered_by_institution");
+
+    let (status, body) = request(&app, "/academic-centers", &jwt, Some(registration)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let center = Uuid::parse_str(body["id"].as_str().unwrap()).unwrap();
+    let author: Uuid =
+        sqlx::query_scalar("SELECT created_by_id FROM academic_center WHERE id = $1")
+            .bind(center)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(author, creator);
+    assert!(
+        authorization
+            .list_active_roles(creator, center)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        !news_authorization
+            .can_publish_news(creator, center)
+            .await
+            .unwrap()
+    );
+    assert!(
+        news_authorization
+            .can_publish_news(president, center)
+            .await
+            .unwrap()
+    );
+
+    let roles = authorization
+        .list_active_roles(president, center)
+        .await
+        .unwrap();
+    assert_eq!(roles.len(), 2);
+    assert!(roles.iter().any(|role| {
+        role.name == "Presidente" && role.is_mandatory && Uuid::from(role.id) != president_template
+    }));
+    assert!(
+        roles
+            .iter()
+            .any(|role| role.name == "Diretor de Comunicação")
+    );
+    assert!(
+        authorization
+            .has_permission(director, center, &Permission::ApproveNews)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !authorization
+            .has_permission(director, center, &Permission::ManageMembers)
+            .await
+            .unwrap()
+    );
+    let standard_roles: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM academic_center_role WHERE academic_center_id = $1 AND is_standard",
+    )
+    .bind(center)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(standard_roles, 3);
+    let linked_courses: Vec<String> = sqlx::query_scalar(
+        "SELECT course_name FROM academic_center_course WHERE academic_center_id = $1",
+    )
+    .bind(center)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(linked_courses, ["Curso"]);
+
+    let (status, refused) = request(
+        &app,
+        "/news",
+        &jwt,
+        Some(json!({
+            "ca_id": center,
+            "title": "Assembleia",
+            "body": "Tentativa de publicação direta sem permissão.",
+            "publish_directly": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM news_article")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+
+    let (status, proposed) = request(
+        &app,
+        "/news",
+        &jwt,
+        Some(json!({
+            "ca_id": center,
+            "title": "Assembleia",
+            "body": "Pauta da próxima assembleia.",
+            "submit_for_review": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{proposed}");
+    assert_eq!(proposed["status"], "pending_review");
+    assert_eq!(proposed["author_id"], json!(creator));
+    assert!(proposed["published_at"].is_null());
+
+    let (status, published) = request(
+        &app,
+        "/news",
+        &president_jwt,
+        Some(json!({
+            "ca_id": center,
+            "title": "Assembleia homologada",
+            "body": "Convocação oficial.",
+            "publish_directly": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{published}");
+    assert_eq!(published["status"], "published");
+    assert!(published["published_at"].is_string());
 
     database.close().await;
 }

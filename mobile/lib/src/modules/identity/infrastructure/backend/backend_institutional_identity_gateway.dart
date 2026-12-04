@@ -36,6 +36,7 @@ import '../../../../infrastructure/backend/auth/firebase_app_check_interceptor.d
 
 import 'package:dio/dio.dart';
 import 'package:json_annotation/json_annotation.dart';
+import 'package:uuid/uuid_value.dart';
 
 import 'package:capp/src/infrastructure/backend/auth/firebase_bearer_interceptor.dart';
 import 'package:capp/src/infrastructure/backend/error/api_error.dart';
@@ -122,16 +123,61 @@ final class BackendInstitutionalIdentityGateway
     );
   });
 
-  /// Envia [profile] ao endpoint de conclusão e valida a fotografia devolvida.
+  /// Traduz a busca de CAs ativos para opções que o formulário pode selecionar.
   ///
-  /// A autenticação por senha já deve ter sido realizada no mesmo UID. O gateway
-  /// envia somente os dados acadêmicos e o nome opcional; o e-mail escolhido é
-  /// obtido pelo backend no token Firebase, e a senha permanece no SDK.
+  /// [search] é o trecho de nome ou sigla digitado. A API aplica o recorte
+  /// institucional. Respostas incompatíveis são classificadas por [_request].
+  @override
+  Future<List<AcademicCenterOption>> listAcademicCenters(
+    String search, {
+    required int page,
+    required int limit,
+  }) => _request(() async {
+    final rows = await _api.listAcademicCenters(
+      search,
+      page: page,
+      limit: limit,
+    );
+    return rows.map(_mapAcademicCenter).toList();
+  });
+
+  @override
+  Future<AcademicCenterOption?> getAcademicCenter(UuidValue id) =>
+      _request(() async {
+        final row = await _api.getAcademicCenter(id.uuid);
+        if (row == null) return null;
+
+        final center = _mapAcademicCenter(row);
+        if (center.id != id) {
+          throw const FormatException('Centro Acadêmico divergente');
+        }
+        return center;
+      });
+
+  AcademicCenterOption _mapAcademicCenter(Map<String, dynamic> row) {
+    final id = row['id'];
+    final name = row['name'];
+    final acronym = row['acronym'];
+    final representsCourse = row['representsCourse'];
+    if (id is! String ||
+        name is! String ||
+        name.trim().isEmpty ||
+        (acronym != null && acronym is! String) ||
+        (representsCourse != null && representsCourse is! bool)) {
+      throw const FormatException('Centro Acadêmico inválido');
+    }
+    return (
+      id: UuidValue.withFormatValidation(id),
+      name: name,
+      acronym: acronym as String?,
+      representsCourse: representsCourse == true,
+    );
+  }
+
+  /// Envia [profile] na sessão atual e traduz a conta devolvida pelo backend.
   ///
-  /// Retorna [InternalUser] reconstituído por [_mapUser]. Falhas reconhecidas são
-  /// traduzidas por [_request], com diagnóstico e pilha preservados. Não ativa a
-  /// sessão por conta própria ou persiste o retorno: o controlador confere que a
-  /// resposta ainda pertence à operação atual antes de publicá-la e gravá-la.
+  /// Inclui a escolha do CA favorito. O controlador decide quando publicar e
+  /// gravar a conta; o Firebase gerencia as credenciais de entrada.
   @override
   Future<InternalUser> completeProfile(ProfileCompletion profile) => _request(
     () async => _mapUser(
@@ -139,6 +185,7 @@ final class BackendInstitutionalIdentityGateway
         nickname: profile.nickname,
         currentSemester: profile.currentSemester,
         institutionEntrySemester: profile.institutionEntrySemester,
+        favoriteAcademicCenterId: profile.favoriteAcademicCenterId?.uuid,
         name: profile.name,
       ),
     ),
@@ -152,6 +199,7 @@ final class BackendInstitutionalIdentityGateway
   /// que [_request] classifica como resposta inválida. Não infere dados ausentes,
   /// normaliza texto ou toma o perfil como comprovação de vínculo estudantil.
   InternalUser _mapUser(InternalUserResponse dto) => InternalUser(
+    favoriteAcademicCenterId: dto.favoriteAcademicCenterId,
     id: dto.id,
     status: InternalUserStatus.values.byName(dto.status),
     nickname: dto.nickname,

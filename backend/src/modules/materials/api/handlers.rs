@@ -1,4 +1,9 @@
-//! Adapta parâmetros e conteúdo HTTP aos casos de uso do módulo.
+//! Recebe as operações do catálogo de materiais e traduz as respostas para HTTP.
+//!
+//! As leituras usam a conta autenticada para consultar o catálogo no CA da rota.
+//! Na publicação, o handler confere a capacidade antes de consumir o corpo e
+//! despacha conforme a mídia: JSON para link e multipart para PDF. A aplicação
+//! revalida o acesso e coordena a gravação dos metadados e do arquivo.
 
 use axum::{
     Json,
@@ -15,6 +20,10 @@ use axum::{
 };
 use uuid::Uuid;
 
+use super::dto::{
+    CenterDto, CenterQuery, DisciplineDto, DisciplineUpdate, LinkRequestDto, ListQuery,
+    MaterialDto, MaterialPage, MetadataDto,
+};
 use crate::{
     api::{
         error::{ApiError, ApiResult},
@@ -29,18 +38,21 @@ use crate::{
     },
 };
 
-use super::dto::{
-    CenterDto, DisciplineDto, DisciplineUpdate, LinkRequestDto, ListQuery, MaterialDto,
-    MaterialPage, MetadataDto,
-};
-
+/// Limita bytes do JSON de publicação e da parte de metadados do multipart.
 pub(super) const METADATA_LIMIT: usize = 96 * 1024;
 
+/// Informa quais CAs a conta pode acessar e as capacidades disponíveis.
+///
+/// Com filtro por UUID, descreve o contexto solicitado. A capacidade de enviar
+/// PDF depende da permissão de publicar e da presença de storage configurado.
+/// Essas capacidades orientam a interface e são reavaliadas na escrita.
 pub(super) async fn centers(
     State(state): State<AppState>,
     account: AuthenticatedAccount,
+    Query(query): Query<CenterQuery>,
 ) -> ApiResult<Json<Vec<CenterDto>>> {
-    let centers = services::centers(&state.pg_database, actor(account)).await?;
+    let centers =
+        services::centers(&state.pg_database, actor(account), query.academic_center_id).await?;
     Ok(Json(
         centers
             .into_iter()
@@ -49,6 +61,10 @@ pub(super) async fn centers(
     ))
 }
 
+/// Lista disciplinas do CA autenticado para o seletor e o filtro de materiais.
+///
+/// A sintaxe do UUID é conferida na fronteira. O serviço verifica o acesso
+/// ao CA antes de devolver as disciplinas.
 pub(super) async fn disciplines(
     State(state): State<AppState>,
     account: AuthenticatedAccount,
@@ -64,6 +80,10 @@ pub(super) async fn disciplines(
     ))
 }
 
+/// Entrega uma página de materiais publicados no CA, com filtro opcional por disciplina.
+///
+/// Usa limite 30 quando omitido. O próximo offset, quando disponível, vem do
+/// serviço e permite avançar mantendo os mesmos filtros.
 pub(super) async fn list(
     State(state): State<AppState>,
     account: AuthenticatedAccount,
@@ -87,6 +107,10 @@ pub(super) async fn list(
     }))
 }
 
+/// Consulta os detalhes públicos de uma publicação no CA da rota.
+///
+/// O UUID do material é interpretado dentro desse CA. Para um PDF, a resposta
+/// descreve o arquivo e o download é solicitado em uma operação própria.
 pub(super) async fn get(
     State(state): State<AppState>,
     account: AuthenticatedAccount,
@@ -100,6 +124,10 @@ pub(super) async fn get(
     ))
 }
 
+/// Classifica uma publicação em outra disciplina do mesmo CA.
+///
+/// O corpo informa o UUID de destino. O serviço revalida o acesso e devolve a
+/// publicação atualizada. Corpo e parâmetros incompatíveis retornam 400.
 pub(super) async fn change_discipline(
     State(state): State<AppState>,
     account: AuthenticatedAccount,
@@ -121,6 +149,10 @@ pub(super) async fn change_discipline(
     ))
 }
 
+/// Devolve os bytes de um PDF após conferir o acesso à publicação.
+///
+/// Usa Content-Disposition de anexo com nome em UTF-8 e um nome genérico de
+/// reserva. Os links externos têm URL na representação JSON própria.
 pub(super) async fn download(
     State(state): State<AppState>,
     account: AuthenticatedAccount,
@@ -153,6 +185,16 @@ pub(super) async fn download(
     ))
 }
 
+/// Publica um link ou PDF no CA autenticado, com chave de idempotência.
+///
+/// O cabeçalho Content-Type seleciona o DTO JSON ou o leitor multipart. Retorna
+/// 201 na primeira gravação e 200 quando a aplicação recupera a mesma
+/// publicação, incluindo Location nos dois casos.
+///
+/// # Erros
+///
+/// Rejeita mídia incompatível, corpo inválido ou acima dos limites, falta de
+/// autorização e reaproveitamento da chave com conteúdo diferente.
 pub(super) async fn publish(
     State(state): State<AppState>,
     account: AuthenticatedAccount,
@@ -213,13 +255,15 @@ pub(super) async fn publish(
     ))
 }
 
+/// Preserva o UUID interno e o objeto Microsoft necessário para associar a evidência institucional.
 fn actor(account: AuthenticatedAccount) -> MaterialAccount {
     MaterialAccount {
-        id: account.account_id,
+        id: account.account_id(),
         microsoft_object_id: account.microsoft_object_id,
     }
 }
 
+/// Separa a mídia dos parâmetros, como charset no JSON e boundary no multipart.
 fn media_type(headers: &HeaderMap) -> &str {
     headers
         .get(CONTENT_TYPE)
@@ -229,6 +273,10 @@ fn media_type(headers: &HeaderMap) -> &str {
         })
 }
 
+/// Lê um único UUID de Idempotency-Key antes de receber o conteúdo.
+///
+/// Chave ausente, duplicada ou inválida impede associar a tentativa ao pedido
+/// anterior e recebe 400.
 fn idempotency_key(headers: &HeaderMap) -> ApiResult<Uuid> {
     let mut keys = headers.get_all("idempotency-key").iter();
     let key = keys
@@ -245,6 +293,11 @@ fn idempotency_key(headers: &HeaderMap) -> ApiResult<Uuid> {
     }
 }
 
+/// Extrai uma parte JSON de metadados e uma parte PDF, em qualquer ordem.
+///
+/// Rejeita partes ausentes, repetidas ou desconhecidas. A declaração
+/// application/pdf e o nome servem à adaptação HTTP. O serviço inspeciona o
+/// conteúdo e valida o nome definitivo.
 async fn parse_pdf(mut form: Multipart) -> ApiResult<(MaterialInput, MaterialUpload)> {
     let mut input = None;
     let mut pdf = None;
@@ -281,6 +334,10 @@ async fn parse_pdf(mut form: Multipart) -> ApiResult<(MaterialInput, MaterialUpl
     ))
 }
 
+/// Acumula uma parte multipart verificando o limite antes de copiar cada chunk.
+///
+/// O chamador fornece o erro de excesso apropriado à parte, para distinguir
+/// metadados indevidos de um PDF acima do tamanho aceito.
 async fn read_field(
     mut field: Field<'_>,
     limit: usize,
@@ -296,6 +353,7 @@ async fn read_field(
     Ok(bytes)
 }
 
+/// Preserva a rejeição por tamanho e converte as demais falhas de parsing em 400.
 fn multipart_error(error: axum::extract::multipart::MultipartError) -> ApiError {
     if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
         MaterialError::TooLarge.into()
@@ -304,6 +362,7 @@ fn multipart_error(error: axum::extract::multipart::MultipartError) -> ApiError 
     }
 }
 
+/// Constrói uma rejeição pública específica da publicação, sem detalhes internos.
 fn error(status: StatusCode, code: &'static str, message: &str) -> ApiError {
     ApiError::new(status, code, message, None)
 }

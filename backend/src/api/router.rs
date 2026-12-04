@@ -1,8 +1,9 @@
-//! Composição das rotas de saúde, prontidão e dos módulos de negócio.
+//! Ponto de montagem das rotas HTTP do backend.
 //!
-//! O chamador pode servir o router com Axum ou enviar requisições em memória.
-//! Construir o router não abre conexões. `/ready` consulta PostgreSQL; a rota de
-//! verificação consulta também os adaptadores externos e persiste a evidência.
+//! Cada módulo declara seus endpoints e extratores. Aqui ficam a ordem dos
+//! middlewares compartilhados, a exceção pública da exportação eleitoral e as
+//! sondas operacionais. A composição recebe recursos já preparados em
+//! [`AppState`] e pode ser usada por Axum ou por testes de requisição em memória.
 
 use std::time::Duration;
 
@@ -14,10 +15,13 @@ use crate::{
     api::{app_check::require_app_check, state::AppState},
     modules::{
         ca::api as ca_api,
+        demands::api as demands_api,
         elections::api as elections_api,
         events::api as events_api,
+        faq::api as faq_api,
         identity::{api as identity_api, infrastructure::firebase::AppCheckVerifier},
         materials::api as materials_api,
+        news::api as news_api,
     },
 };
 
@@ -27,9 +31,9 @@ use crate::{
 ///
 /// | Método e caminho | Comportamento |
 /// | --- | --- |
-/// | `POST /auth/institutional/verify` | Valida as credenciais, persiste a confirmação e retorna perfil e validade. |
+/// | `POST /auth/institutional/verify` | Valida as credenciais, provisiona a conta e retorna a confirmação institucional. |
 /// | `GET /health` | Retorna HTTP 200 e `O servidor está saudável.` sem consultar dependências. |
-/// | `GET /elections/{id}/board` | Exporta uma fotografia consistente do quadro público. |
+/// | `GET /elections/{id}/board` | Exporta o quadro público em uma leitura consistente. |
 /// | `GET /elections/{id}/board/checkpoint` | Distribui a âncora assinada da posição atual do quadro. |
 /// | `GET /elections/{id}/registration/me` | Consulta chave e participação da conta autenticada. |
 /// | `PUT /elections/{id}/registration/me` | Cadastra a chave com uma prova assinada antes da votação. |
@@ -38,7 +42,8 @@ use crate::{
 /// | `GET /materials/contexts` | Lista os CAs disponíveis para a conta estudantil. |
 /// | `GET/POST /academic-centers/{ca_id}/materials` | Lista publicados ou publica no CA da rota. |
 ///
-/// A prontidão limita a espera pela aquisição da conexão e execução da consulta
+/// Durante o encerramento, a prontidão devolve 503 imediatamente. Nos demais casos,
+/// limita a espera pela aquisição da conexão e execução da consulta
 /// a dois segundos. Sua resposta não contém corpo; falhas são registradas em
 /// `tracing` no nível `warn`, sem devolver o diagnóstico SQL ao cliente.
 /// A consulta verifica comunicação com o banco, não a existência das tabelas,
@@ -51,10 +56,14 @@ use crate::{
 ///
 /// # Retorno
 ///
-/// Router já associado a [AppState], com fiscalização App Check nas rotas de
-/// negócio. Saúde, prontidão e evidências do quadro são públicas. Construir não inicia servidor,
-/// aplica migrations ou consulta chaves remotas. Após a comprovação do aplicativo,
-/// cada rota continua verificando a identidade Firebase e suas regras de acesso.
+/// Router associado a [`AppState`]. O App Check cobre as rotas de negócio
+/// registradas antes da camada. O middleware libera saúde e prontidão, e o
+/// quadro público é montado depois dessa camada. O identificador de
+/// requisição e os spans de rastreamento abrangem o router inteiro.
+///
+/// A construção dispensa servidor, migrations e consultas de chaves. As
+/// rotas privadas ainda aplicam seus extratores de identidade Firebase e
+/// verificam a autorização sobre o recurso.
 ///
 /// # Exemplos
 ///
@@ -98,12 +107,12 @@ use crate::{
 pub fn create_router(state: AppState, app_check: AppCheckVerifier) -> Router {
     Router::new()
         .merge(identity_api::router())
-        .merge(crate::modules::news::api::news_routes())
+        .merge(news_api::news_routes())
         .merge(ca_api::router())
         .merge(elections_api::protected_json_routes())
         .merge(events_api::router())
-        .merge(crate::modules::demands::api::router())
-        .merge(crate::modules::faq::api::router())
+        .merge(demands_api::router())
+        .merge(faq_api::router())
         .merge(materials_api::router())
         .route("/health", get(|| async { "O servidor está saudável." }))
         .route(

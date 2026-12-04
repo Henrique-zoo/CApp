@@ -35,6 +35,7 @@ use backend::{
             },
         },
         domain::entities::{Permission, Role, Scope},
+        infrastructure::repository::{InMemoryRoleAssignmentRepository, InMemoryRoleRepository},
     },
 };
 use serde_json::Value;
@@ -343,14 +344,10 @@ async fn test_delinked_member_loses_authorization_immediately() {
     )
     .unwrap();
 
-    let role_repo = Arc::new(
-        backend::modules::ca::infrastructure::role_repository::InMemoryRoleRepository::new(),
-    );
+    let role_repo = Arc::new(InMemoryRoleRepository::new());
     role_repo.save_role(&role).await.unwrap();
 
-    let assignment_repo = Arc::new(
-        backend::modules::ca::infrastructure::role_repository::InMemoryRoleAssignmentRepository::new(),
-    );
+    let assignment_repo = Arc::new(InMemoryRoleAssignmentRepository::new());
     let service = AuthorizationService::new(role_repo, assignment_repo.clone());
 
     // Vincula o usuário ao cargo

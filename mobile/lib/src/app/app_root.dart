@@ -1,4 +1,8 @@
-/// Propriedade da composição durante o ciclo de vida da interface.
+/// Propriedade das dependências e composição das abas no contexto da conta.
+///
+/// O gate de sessão monta uma área principal por conta. O seletor fornece um
+/// Centro Acadêmico para as abas; os controladores de conteúdo acompanham esse
+/// contexto e são descartados quando o CA ou a conta muda.
 library;
 
 import 'dart:async';
@@ -6,38 +10,46 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../modules/ca/ca_widgets.dart';
 import '../modules/demands/demands.dart';
 import '../modules/demands/demands_widgets.dart';
-import '../modules/elections/elections_widgets.dart';
 import '../modules/events/events.dart';
 import '../modules/events/events_widgets.dart';
 import '../modules/faq/faq.dart';
 import '../modules/faq/faq_widgets.dart';
 import '../modules/identity/identity.dart';
+import '../modules/identity/identity_widgets.dart';
+import '../modules/news/news_widgets.dart';
+import '../modules/materials/materials.dart';
 import '../modules/materials/materials_widgets.dart';
+import 'academic_center_workspace.dart';
 import 'app_dependencies.dart';
 import 'capp.dart';
+import 'election_workspace.dart';
+import 'main_page.dart';
 import 'session_lifecycle_observer.dart';
 
-/// Widget que assume o encerramento das dependências da aplicação.
+/// Assume o encerramento das dependências e monta a interface autenticada.
 class AppRoot extends StatefulWidget {
   const AppRoot({
     super.key,
     required this.dependencies,
     this.electionId = '',
     this.manifestHash = '',
-    this.academicCenterId = '',
-    this.academicCenterName = '',
+    this.managedAcademicCenterId = '',
     this.isCaManager = false,
     this.canManageFaq = false,
     this.canManageEvents = false,
   });
 
   final AppDependencies dependencies;
+
+  /// Par opcional de eleição e hash confiável para demonstração.
   final String electionId;
   final String manifestHash;
-  final String academicCenterId;
-  final String academicCenterName;
+
+  /// Restringe as opções de gestão de demonstração ao CA indicado.
+  final String managedAcademicCenterId;
   final bool isCaManager;
   final bool canManageFaq;
   final bool canManageEvents;
@@ -47,329 +59,56 @@ class AppRoot extends StatefulWidget {
 }
 
 class _AppRootState extends State<AppRoot> {
-  String? _localManifestHash;
-  String? _localAcademicCenterId;
-  DemandsController? _demandsController;
-  String? _demandsControllerKey;
-  late FaqController _faqController;
-
-  UuidValue? _resolvedAcademicCenterId() {
-    final raw = _localAcademicCenterId ?? widget.academicCenterId;
-    if (!Uuid.isValidUUIDFormat(fromString: raw)) {
-      return null;
-    }
-    return UuidValue.withFormatValidation(raw.toLowerCase());
-  }
-
-  String? _resolvedAcademicCenterName() {
-    final trimmed = widget.academicCenterName.trim();
-    return trimmed.isEmpty ? null : trimmed;
-  }
-
-  FaqController _buildFaqController() =>
-      widget.dependencies.createFaqController(
-        academicCenterId: _resolvedAcademicCenterId(),
-        academicCenterName: _resolvedAcademicCenterName(),
-        canManage: widget.canManageFaq || widget.isCaManager,
-      );
-
-  @override
-  void initState() {
-    super.initState();
-    _faqController = _buildFaqController();
-  }
-
-  void _disposeDemandsController() {
-    _demandsController?.dispose();
-    _demandsController = null;
-    _demandsControllerKey = null;
-  }
-
   @override
   void didUpdateWidget(covariant AppRoot oldWidget) {
     super.didUpdateWidget(oldWidget);
-
-    if (oldWidget.electionId != widget.electionId ||
-        oldWidget.manifestHash != widget.manifestHash) {
-      _localManifestHash = null;
-    }
-    if (oldWidget.academicCenterId != widget.academicCenterId) {
-      _localAcademicCenterId = null;
-      _disposeDemandsController();
-    }
     if (!identical(oldWidget.dependencies, widget.dependencies)) {
-      _disposeDemandsController();
-      unawaited(_faqController.dispose());
-      _faqController = _buildFaqController();
       unawaited(_disposeDependencies(oldWidget.dependencies));
-    } else if (oldWidget.academicCenterId != widget.academicCenterId ||
-        oldWidget.academicCenterName != widget.academicCenterName ||
-        oldWidget.canManageFaq != widget.canManageFaq ||
-        oldWidget.isCaManager != widget.isCaManager) {
-      unawaited(
-        _faqController.setAcademicCenter(
-          _resolvedAcademicCenterId(),
-          academicCenterName: _resolvedAcademicCenterName(),
-          canManage: widget.canManageFaq || widget.isCaManager,
-        ),
-      );
     }
   }
 
-  Future<void> _enterAcademicCenterId(BuildContext context) async {
-    final input = TextEditingController(
-      text: _localAcademicCenterId ?? widget.academicCenterId,
-    );
-    final rawId = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Centro Acadêmico'),
-        content: TextField(
-          controller: input,
-          decoration: const InputDecoration(
-            labelText: 'Identificador UUID do Centro Acadêmico',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, input.text.trim()),
-            child: const Text('Confirmar'),
-          ),
-        ],
-      ),
-    );
-    input.dispose();
-    if (!mounted || !context.mounted || rawId == null) return;
-    if (!Uuid.isValidUUIDFormat(fromString: rawId)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Informe um UUID válido para o CA.')),
-      );
-      return;
-    }
-    setState(() {
-      _localAcademicCenterId = rawId.toLowerCase();
-      _disposeDemandsController();
-    });
-    unawaited(
-      _faqController.setAcademicCenter(
-        _resolvedAcademicCenterId(),
-        academicCenterName: _resolvedAcademicCenterName(),
-        canManage: widget.canManageFaq || widget.isCaManager,
-      ),
-    );
-  }
-
-  Future<void> _enterManifestHash(BuildContext context) async {
-    final hash = await showManifestReferenceDialog(context);
-
-    if (!mounted || !context.mounted || hash == null) return;
-    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(hash)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Informe 64 dígitos hexadecimais minúsculos.'),
-        ),
-      );
-      return;
-    }
-    setState(() => _localManifestHash = hash);
-  }
-
-  Widget _buildElectionHome(BuildContext context) {
-    if (widget.electionId.isEmpty && widget.manifestHash.isEmpty) {
-      return const Center(child: Text('Nenhuma eleição disponível.'));
-    }
-    if (!Uuid.isValidUUIDFormat(fromString: widget.electionId)) {
-      return const Center(child: Text('Eleição não configurada.'));
-    }
-    final election = UuidValue.withFormatValidation(
-      widget.electionId.toLowerCase(),
-    );
-    final dependencies = widget.dependencies;
-    final hash = _localManifestHash ?? widget.manifestHash;
-    void openAuthority() {
-      Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => ElectionAuthorityPage(
-            session: dependencies.secretVoting.authority(election),
-            manifestHash: hash,
-          ),
-        ),
-      );
-    }
-
-    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(hash)) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FilledButton(
-              onPressed: () => _enterManifestHash(context),
-              child: const Text('Informar hash do manifesto'),
-            ),
-            TextButton(
-              onPressed: openAuthority,
-              child: const Text('Autoridades da eleição'),
-            ),
-          ],
-        ),
-      );
-    }
-    return ElectionHome(
-      key: ValueKey((election, hash)),
-      classifyFailure: dependencies.classifyVotingFailure,
-      openAuthority: openAuthority,
-      audit: (download, {bundleJson, anchorJson}) =>
-          dependencies.secretVoting.audit(
-            election,
-            trustedManifestHash: hash,
-            download: download,
-            bundleJson: bundleJson,
-            anchorJson: anchorJson,
-          ),
-      inspect: () => dependencies.secretVoting.inspect(
-        election,
-        trustedManifestHash: hash,
-      ),
-      register: () async {
-        await dependencies.voterRegistration.register(election);
-      },
-    );
-  }
-
-  Widget _buildEventsHome(BuildContext context, SessionSignedIn state) {
-    final caId = _resolvedAcademicCenterId();
-    final caName = _resolvedAcademicCenterName() ?? 'Centro Acadêmico';
-    final centers = caId == null
-        ? const <AcademicCenterContext>[]
-        : [AcademicCenterContext(id: caId, name: caName)];
-    final canManage = widget.canManageEvents || widget.isCaManager;
-    final controller = EventsScheduleController(
-      gateway: widget.dependencies.eventsGateway,
-      academicCenters: centers,
-      currentUserId: state.user?.id,
-      canManageEvents: canManage,
-    );
-    return EventsSchedulePage(
-      key: ValueKey((
-        widget.dependencies.eventsGateway,
-        caId,
-        state.user?.id,
-        canManage,
-      )),
-      controller: controller,
-    );
-  }
-
-  Widget _buildDemandsHome(BuildContext context, SessionSignedIn state) {
-    final rawCenterId = _localAcademicCenterId ?? widget.academicCenterId;
-    if (rawCenterId.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Nenhum Centro Acadêmico ativo configurado.'),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: () => _enterAcademicCenterId(context),
-                child: const Text('Informar Centro Acadêmico'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    if (!Uuid.isValidUUIDFormat(fromString: rawCenterId)) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Centro Acadêmico não configurado.'),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: () => _enterAcademicCenterId(context),
-                child: const Text('Informar Centro Acadêmico'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final academicCenterId = UuidValue.withFormatValidation(
-      rawCenterId.toLowerCase(),
-    );
-    final affiliation = state.verification?.profile.affiliation;
-    final courseName = affiliation is StudentAffiliation
-        ? affiliation.courseName
-        : null;
-    final key =
-        '${state.firebaseUid}|${academicCenterId.uuid}|${state.user?.id.uuid}|'
-        '$courseName|${widget.isCaManager}';
-
-    if (_demandsController == null || _demandsControllerKey != key) {
-      _demandsController?.dispose();
-      _demandsControllerKey = key;
-      _demandsController = DemandsController(
-        gateway: widget.dependencies.demandsGateway,
-        academicCenterId: academicCenterId,
-        academicCenterName: widget.academicCenterName.isEmpty
-            ? null
-            : widget.academicCenterName,
-        currentUserId: state.user?.id,
-        userCourseName: courseName,
-        hasStudentMembership: affiliation is StudentAffiliation,
-        isCaManager: widget.isCaManager,
-      );
-    }
-
-    return DemandsHome(
-      controller: _demandsController!,
-      onChangeAcademicCenter: () => _enterAcademicCenterId(context),
-    );
-  }
-
-  /// Monta a interface com os controladores da composição atual.
-  ///
-  /// A identidade da composição preserva a interface em reconstruções
-  /// normais e a recria quando as dependências são substituídas.
-  ///
-  /// Ambos os controladores já devem estar iniciados pelo chamador.
   @override
   Widget build(BuildContext context) {
+    final dependencies = widget.dependencies;
     return SessionLifecycleObserver(
-      key: ObjectKey(widget.dependencies),
-      controller: widget.dependencies.sessionController,
+      key: ObjectKey(dependencies),
+      controller: dependencies.sessionController,
       child: CApp(
-        electionHome: Builder(builder: _buildElectionHome),
-        eventsHomeBuilder: _buildEventsHome,
-        materialsBuilder: (accountId) => MaterialsPage(
-          key: ValueKey(accountId),
-          gateway: widget.dependencies.materialsFor(accountId),
-          device: widget.dependencies.materialDevice,
+        sessionController: dependencies.sessionController,
+        backendReadinessController: dependencies.backendReadinessController,
+        workspaceBuilder: (state, onSignOut) => AcademicCenterWorkspace(
+          key: ValueKey(state.firebaseUid),
+          state: state,
+          controller: dependencies.sessionController,
+          builder: (center, action, restoring) {
+            final managesCenter =
+                center?.id.uuid ==
+                widget.managedAcademicCenterId.trim().toLowerCase();
+            return _AcademicCenterTabs(
+              dependencies: dependencies,
+              state: state,
+              center: center,
+              action: action,
+              restoring: restoring,
+              manager: managesCenter && widget.isCaManager,
+              canManageFaq:
+                  managesCenter && (widget.canManageFaq || widget.isCaManager),
+              canManageEvents:
+                  managesCenter &&
+                  (widget.canManageEvents || widget.isCaManager),
+              electionId: widget.electionId,
+              manifestHash: widget.manifestHash,
+              onSignOut: onSignOut,
+            );
+          },
         ),
-        demandsHomeBuilder: _buildDemandsHome,
-        faqHome: FaqPage(controller: _faqController),
-        sessionController: widget.dependencies.sessionController,
-        backendReadinessController:
-            widget.dependencies.backendReadinessController,
       ),
     );
   }
 
   @override
   void dispose() {
-    _disposeDemandsController();
-    unawaited(_faqController.dispose());
     unawaited(_disposeDependencies(widget.dependencies));
-
     super.dispose();
   }
 
@@ -386,5 +125,225 @@ class _AppRootState extends State<AppRoot> {
         ),
       );
     }
+  }
+}
+
+class _AcademicCenterTabs extends StatefulWidget {
+  const _AcademicCenterTabs({
+    required this.dependencies,
+    required this.state,
+    required this.center,
+    required this.action,
+    required this.restoring,
+    required this.manager,
+    required this.canManageFaq,
+    required this.canManageEvents,
+    required this.electionId,
+    required this.manifestHash,
+    required this.onSignOut,
+  });
+
+  final AppDependencies dependencies;
+  final SessionSignedIn state;
+  final AcademicCenterOption? center;
+  final Widget action;
+  final bool restoring;
+  final bool manager;
+  final bool canManageFaq;
+  final bool canManageEvents;
+  final String electionId;
+  final String manifestHash;
+  final Future<void> Function(AccountSignOutMode) onSignOut;
+
+  StudentAffiliation? get student {
+    final affiliation = state.verification?.profile.affiliation;
+    return affiliation is StudentAffiliation ? affiliation : null;
+  }
+
+  @override
+  State<_AcademicCenterTabs> createState() => _AcademicCenterTabsState();
+}
+
+class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
+  EventsScheduleController? _events;
+  DemandsController? _demands;
+  FaqController? _faq;
+  MaterialsGateway? _materials;
+
+  @override
+  void initState() {
+    super.initState();
+    _createControllers();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AcademicCenterTabs oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.center != widget.center ||
+        oldWidget.dependencies != widget.dependencies ||
+        oldWidget.state.user?.id != widget.state.user?.id ||
+        oldWidget.student?.courseName != widget.student?.courseName ||
+        oldWidget.manager != widget.manager ||
+        oldWidget.canManageEvents != widget.canManageEvents ||
+        oldWidget.canManageFaq != widget.canManageFaq) {
+      _disposeControllers();
+      _createControllers();
+    }
+  }
+
+  void _createControllers() {
+    final center = widget.center;
+    if (center == null) return;
+
+    final account = widget.state.user?.id;
+    final dependencies = widget.dependencies;
+
+    _events = EventsScheduleController(
+      gateway: dependencies.eventsGateway,
+      academicCenters: [
+        AcademicCenterContext(id: center.id, name: center.name),
+      ],
+      currentUserId: account,
+      canManageEvents: widget.canManageEvents,
+    );
+    _demands = DemandsController(
+      gateway: dependencies.demandsGateway,
+      academicCenterId: center.id,
+      academicCenterName: center.name,
+      currentUserId: account,
+      userCourseName: widget.student?.courseName,
+      hasStudentMembership: widget.student != null,
+      isCaManager: widget.manager,
+    );
+    _faq = dependencies.createFaqController(
+      academicCenterId: center.id,
+      academicCenterName: center.name,
+      canManage: widget.canManageFaq,
+    );
+    if (account != null && widget.student != null) {
+      _materials = dependencies.materialsFor(account, center.id);
+    }
+  }
+
+  Future<void> _createAcademicCenter() async {
+    final id = await Navigator.of(context).push<UuidValue>(
+      MaterialPageRoute(
+        builder: (context) => CreateAcademicCenterPage(
+          gateway: widget.dependencies.academicCenterCreation,
+        ),
+      ),
+    );
+    if (!mounted || id == null) return;
+
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Centro Acadêmico criado.')));
+  }
+
+  Future<void> _createNews() async {
+    final published = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (context) => CreateNewsPage(
+          gateway: widget.dependencies.newsCreation,
+          selectCenter: (context) async {
+            final center = await showAcademicCenterPicker(
+              context,
+              load: widget.dependencies.sessionController.listAcademicCenters,
+            );
+            return center == null ? null : (id: center.id, name: center.name);
+          },
+        ),
+      ),
+    );
+    if (!mounted || published == null) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          published
+              ? 'Notícia publicada.'
+              : 'Notícia enviada para homologação.',
+        ),
+      ),
+    );
+  }
+
+  void _disposeControllers() {
+    _events?.dispose();
+    _demands?.dispose();
+    unawaited(_faq?.dispose());
+    _events = null;
+    _demands = null;
+    _faq = null;
+    _materials = null;
+  }
+
+  @override
+  void dispose() {
+    _disposeControllers();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final center = widget.center;
+    final materials = _materials;
+    final unavailable = widget.restoring
+        ? const Center(child: CircularProgressIndicator())
+        : const Center(
+            child: Text('Selecione um Centro Acadêmico no cabeçalho.'),
+          );
+
+    return MainPage(
+      state: widget.state,
+      internalEmail: widget.dependencies.sessionController.internalEmail,
+      academicCenterAction: widget.action,
+      onSignOut: widget.onSignOut,
+      hasActiveAcademicCenter: center != null,
+      onCreateAcademicCenter: widget.student == null
+          ? null
+          : _createAcademicCenter,
+      onCreateNews: _createNews,
+      electionHome: center == null
+          ? unavailable
+          : ElectionWorkspace(
+              key: ValueKey(center.id),
+              dependencies: widget.dependencies,
+              academicCenterId: center.id,
+              configuredElectionId: widget.electionId,
+              configuredManifestHash: widget.manifestHash,
+            ),
+      eventsHomeBuilder: (_, _) => switch (_events) {
+        final controller? => EventsSchedulePage(
+          key: ObjectKey(controller),
+          controller: controller,
+        ),
+        null => unavailable,
+      },
+      demandsHomeBuilder: (_, _) => switch (_demands) {
+        final controller? => DemandsHome(
+          key: ObjectKey(controller),
+          controller: controller,
+        ),
+        null => unavailable,
+      },
+      faqHome: switch (_faq) {
+        final controller? => FaqPage(
+          key: ObjectKey(controller),
+          controller: controller,
+        ),
+        null => unavailable,
+      },
+      materialsHome: widget.student == null
+          ? null
+          : materials == null || center == null
+          ? unavailable
+          : MaterialsPage(
+              key: ValueKey(center.id),
+              gateway: materials,
+              device: widget.dependencies.materialDevice,
+              academicCenterId: center.id.uuid,
+            ),
+    );
   }
 }

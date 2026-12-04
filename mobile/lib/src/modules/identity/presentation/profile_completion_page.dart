@@ -9,9 +9,10 @@
 /// durante as duas etapas, sem impedir a conclusão do perfil interno.
 /// Apelido, período atual e ingresso são os dados acadêmicos obrigatórios.
 ///
-/// Avançar valida os dados e troca o conteúdo do cartão, sem abrir outra rota ou
-/// ativar a conta. A segunda etapa configura e-mail/senha no mesmo UID Firebase
-/// e envia o perfil ao backend. Voltar preserva os dados e descarta as senhas.
+/// Avançar valida os dados e troca o conteúdo do formulário, sem abrir outra rota ou
+/// ativar a conta. Na segunda etapa, o usuário pode vincular e-mail e senha ao
+/// mesmo UID Firebase ou concluir o perfil pela sessão atual. Voltar preserva os
+/// dados e descarta as senhas.
 /// Uma falha permite repetir a conclusão; o SessionGate libera a área principal
 /// somente após o aceite do backend e descarta o formulário ao trocar de conta.
 ///
@@ -23,6 +24,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../identity.dart';
+import 'academic_center_picker.dart';
 import 'account_sign_out_dialog.dart';
 import 'institution_entry_suggestion.dart';
 import 'limited_student_access_notice.dart';
@@ -74,6 +76,7 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
   var _step = _ProfileStep.academic;
   bool _entryWasEdited = false;
   bool _credentialsOpened = false;
+  AcademicCenterOption? _favoriteCenter;
   String? _message;
 
   /// Inicializa o rascunho com a conta e a evidência recebidas, sem ler preferências.
@@ -187,18 +190,14 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
 
   /// Valida a etapa acadêmica e apresenta as credenciais sem concluir a conta.
   ///
-  /// Com senha já vinculada, usa o e-mail interno atual. No primeiro avanço sem
-  /// senha, prefere o endereço da conta ou a sugestão transitória recebida; depois,
-  /// preserva a edição do usuário ao voltar/avançar. Dados inválidos ou estado
+  /// No primeiro avanço, preenche o endereço com a sugestão institucional.
+  /// Avançar novamente preserva a edição do usuário. Dados inválidos ou estado
   /// incompatível impedem a mudança. Não chama Firebase ou backend.
   void _continue() {
     if (!_canInteract || !_academicForm.currentState!.validate()) return;
 
-    if (widget.controller.hasInternalPassword) {
-      _email.text = widget.controller.internalEmail ?? _email.text;
-    } else if (!_credentialsOpened) {
-      _email.text =
-          widget.state.user?.email ?? widget.state.suggestedEmail ?? '';
+    if (!_credentialsOpened) {
+      _email.text = widget.state.suggestedEmail ?? '';
     }
 
     _credentialsOpened = true;
@@ -234,10 +233,10 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
   /// A admissibilidade de preencher o nome continua sendo conferida pelo backend.
   String? _optional(String value) => value.trim().isEmpty ? null : value.trim();
 
-  /// Encaminha um formulário de credenciais válido à conclusão coordenada da conta.
+  /// Encaminha o perfil e, se `linkPassword` estiver ativo, valida a credencial.
   ///
   /// Exige a segunda etapa montada e a mesma identidade ainda em cadastro. O
-  /// controlador trata a credencial Firebase e, depois, envia os dados acadêmicos;
+  /// controlador trata a credencial Firebase quando solicitada e envia o perfil;
   /// o nome só acompanha o perfil quando a evidência não o informou. Curso e
   /// contato institucional não são enviados como complementos.
   ///
@@ -245,8 +244,11 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
   /// coordenação para repetição. Depois de uma tentativa validada, os campos de
   /// senha são sempre limpos no `finally`, inclusive em erro. A página não anuncia
   /// sucesso antes do backend nem tenta usar seu contexto após ser descartada.
-  Future<void> _submit() async {
-    if (!_canInteract || !_credentialsForm.currentState!.validate()) return;
+  Future<void> _submit({bool linkPassword = false}) async {
+    if (!_canInteract ||
+        (linkPassword && !_credentialsForm.currentState!.validate())) {
+      return;
+    }
 
     final profile =
         (widget.controller.state as SessionSignedIn).verification!.profile;
@@ -255,12 +257,14 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
 
     try {
       await widget.controller.completeProfile(
-        email: _email.text.trim(),
-        password: _password.text,
+        credentials: linkPassword
+            ? (email: _email.text.trim(), password: _password.text)
+            : null,
         profile: ProfileCompletion(
           nickname: _nickname.text.trim(),
           currentSemester: int.parse(_semester.text),
           institutionEntrySemester: _entry.text,
+          favoriteAcademicCenterId: _favoriteCenter?.id,
           name: profile.name == null ? _optional(_name.text) : null,
         ),
       );
@@ -326,11 +330,8 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
     final busy = widget.state.isBusy;
     final academic = _step == _ProfileStep.academic;
     final message = _message ?? sessionFailureMessage(widget.state);
-    final base = Theme.of(context);
-    final purple = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF8B5CF6),
-      brightness: Brightness.dark,
-    );
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
 
     return PopScope(
       canPop: academic && !busy,
@@ -355,65 +356,54 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
               padding: const EdgeInsets.all(24),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
-                child: Theme(
-                  data: base.copyWith(
-                    colorScheme: purple,
-                    textTheme: base.textTheme.apply(
-                      bodyColor: purple.onSurface,
-                      displayColor: purple.onSurface,
-                    ),
-                    inputDecorationTheme: InputDecorationTheme(
-                      filled: true,
-                      fillColor: const Color(0xFF34214F),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      academic ? 'Etapa 1 de 2' : 'Etapa 2 de 2',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colors.onSurfaceVariant,
                       ),
                     ),
-                  ),
-                  child: Card(
-                    color: const Color(0xFF241633),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      side: const BorderSide(color: Color(0xFF7550A0)),
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(
+                      value: academic ? 0.5 : 1,
+                      minHeight: 3,
+                      backgroundColor: colors.outlineVariant,
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(academic ? 'Etapa 1 de 2' : 'Etapa 2 de 2'),
-                          const SizedBox(height: 8),
-                          LinearProgressIndicator(value: academic ? 0.5 : 1),
-                          const SizedBox(height: 24),
-                          if (widget.state.verification?.profile.affiliation
-                              is NonStudentAffiliation) ...[
-                            const LimitedStudentAccessNotice(),
-                            const SizedBox(height: 16),
-                          ],
-                          if (widget.state.user == null) ...[
-                            const Text(
-                              'Precisamos recuperar o perfil da sua conta antes de continuar.',
-                            ),
-                            TextButton(
-                              onPressed: busy
-                                  ? null
-                                  : widget.controller.retryAccountSession,
-                              child: const Text('Tentar novamente'),
-                            ),
-                          ] else if (academic)
-                            _buildAcademicForm(busy)
-                          else
-                            _buildCredentialsForm(busy),
-                          TextButton(
-                            onPressed: busy ? null : _leave,
-                            child: const Text('Continuar depois'),
-                          ),
-                          if (message != null)
-                            Semantics(liveRegion: true, child: Text(message)),
-                        ],
+                    const SizedBox(height: 24),
+                    if (widget.state.verification?.profile.affiliation
+                        is NonStudentAffiliation) ...[
+                      const LimitedStudentAccessNotice(),
+                      const SizedBox(height: 16),
+                    ],
+                    if (widget.state.user == null) ...[
+                      const Text(
+                        'Precisamos recuperar o perfil da sua conta antes de continuar.',
                       ),
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : widget.controller.retryAccountSession,
+                        child: const Text('Tentar novamente'),
+                      ),
+                    ] else if (academic)
+                      _buildAcademicForm(busy)
+                    else
+                      _buildCredentialsForm(busy),
+                    TextButton(
+                      onPressed: busy ? null : _leave,
+                      child: const Text('Continuar depois'),
                     ),
-                  ),
+                    if (message != null)
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          message,
+                          style: TextStyle(color: colors.error),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -445,7 +435,7 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Confira seus dados. Os valores fornecidos pela instituição não podem ser alterados. Nome ausente pode ser completado; o curso é confirmado somente pela instituição.',
+            'Confira os dados confirmados pela instituição e complete seu perfil.',
           ),
           const SizedBox(height: 24),
           _graphField(
@@ -518,6 +508,42 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
                 : null,
           ),
           const SizedBox(height: 24),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final center = await showAcademicCenterPicker(
+                            context,
+                            load: widget.controller.listAcademicCenters,
+                            selectedId: _favoriteCenter?.id,
+                            suggestCourse: true,
+                          );
+                          if (!mounted || !_canInteract || center == null) {
+                            return;
+                          }
+
+                          setState(() => _favoriteCenter = center);
+                        },
+                  child: Text(
+                    _favoriteCenter?.name ??
+                        'Selecionar CA favorito (opcional)',
+                  ),
+                ),
+              ),
+              if (_favoriteCenter != null)
+                IconButton(
+                  tooltip: 'Limpar seleção de CA favorito',
+                  onPressed: busy
+                      ? null
+                      : () => setState(() => _favoriteCenter = null),
+                  icon: const Icon(Icons.clear),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
           FilledButton(
             onPressed: busy ? null : _continue,
             child: const Text('Continuar'),
@@ -551,11 +577,9 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
 
   /// Apresenta a credencial interna sem acrescentar outro contato institucional.
   ///
-  /// [busy] bloqueia alterações/envio. Se a senha já existe, o e-mail é somente
-  /// leitura e a página pede sua confirmação por senha. Na criação, o endereço
-  /// sugerido permanece editável. Os validadores verificam e-mail, senha não vazia
-  /// e confirmação correspondente; requisitos do provedor são tratados no Firebase.
-  /// O botão apenas encaminha [_submit], que aguarda a conclusão da operação.
+  /// [busy] bloqueia alterações e envio. O endereço sugerido é editável ao
+  /// vincular uma senha. A ação de pular envia apenas o perfil. Se o provedor
+  /// já estiver vinculado, a mesma etapa permite concluir direto.
   Widget _buildCredentialsForm(bool busy) {
     final hasPassword = widget.controller.hasInternalPassword;
 
@@ -571,53 +595,56 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              hasPassword
-                  ? 'Confirme sua senha interna para concluir o cadastro.'
-                  : 'Escolha seu e-mail e sua senha do CApp. O e-mail institucional é apenas uma sugestão.',
+              hasPassword ? 'O acesso por e-mail e senha já está configurado.' : 'Você já entrou com a Microsoft. Se quiser, adicione e-mail e senha para entrar em outras ocasiões.',
             ),
-            const SizedBox(height: 24),
-            TextFormField(
-              controller: _email,
-              enabled: !busy,
-              readOnly: hasPassword,
-              keyboardType: TextInputType.emailAddress,
-              autofillHints: const [AutofillHints.newUsername],
-              decoration: const InputDecoration(labelText: 'E-mail de entrada'),
-              validator: (value) => value == null || !value.contains('@')
-                  ? 'Informe um e-mail válido.'
-                  : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _password,
-              enabled: !busy,
-              obscureText: true,
-              autofillHints: [
-                hasPassword
-                    ? AutofillHints.password
-                    : AutofillHints.newPassword,
-              ],
-              decoration: InputDecoration(
-                labelText: hasPassword ? 'Sua senha interna' : 'Criar senha',
+            if (!hasPassword) ...[
+              const SizedBox(height: 24),
+              TextFormField(
+                controller: _email,
+                enabled: !busy,
+                keyboardType: TextInputType.emailAddress,
+                autofillHints: const [AutofillHints.newUsername],
+                decoration: const InputDecoration(
+                  labelText: 'E-mail de entrada',
+                ),
+                validator: (value) => value == null || !value.contains('@')
+                    ? 'Informe um e-mail válido.'
+                    : null,
               ),
-              validator: (value) =>
-                  value == null || value.isEmpty ? 'Informe sua senha.' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _confirm,
-              enabled: !busy,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Confirmar senha'),
-              validator: (value) => value != _password.text
-                  ? 'As senhas devem ser iguais.'
-                  : null,
-            ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _password,
+                enabled: !busy,
+                obscureText: true,
+                autofillHints: const [AutofillHints.newPassword],
+                decoration: const InputDecoration(labelText: 'Criar senha'),
+                validator: (value) => value == null || value.isEmpty
+                    ? 'Informe sua senha.'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _confirm,
+                enabled: !busy,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Confirmar senha'),
+                validator: (value) => value != _password.text
+                    ? 'As senhas devem ser iguais.'
+                    : null,
+              ),
+            ],
             const SizedBox(height: 24),
             FilledButton(
-              onPressed: busy ? null : _submit,
+              onPressed: busy
+                  ? null
+                  : () => _submit(linkPassword: !hasPassword),
               child: Text(busy ? 'Salvando...' : 'Concluir cadastro'),
             ),
+            if (!hasPassword)
+              TextButton(
+                onPressed: busy ? null : _submit,
+                child: const Text('Pular e concluir'),
+              ),
           ],
         ),
       ),

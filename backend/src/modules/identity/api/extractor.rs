@@ -64,7 +64,7 @@ where
                 super::extractors::AuthenticatedAccount::authenticate(&parts.headers, state)
                     .await
                     .map_err(|_| AuthExtractionError::InvalidCredentials)?;
-            return Ok(Self::new(account.account_id));
+            return Ok(Self::new(account.account_id()));
         }
 
         #[cfg(not(test))]

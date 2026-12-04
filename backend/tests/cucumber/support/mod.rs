@@ -24,6 +24,7 @@
 //! ou panic fora do fluxo controlado, como na inicialização do ambiente.
 
 mod database;
+pub(crate) mod identity;
 pub(crate) mod materials;
 pub(crate) mod results;
 pub(crate) mod scenario_filter;

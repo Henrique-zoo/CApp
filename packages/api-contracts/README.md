@@ -160,8 +160,8 @@ compatibilidade durante a evolução da API.
   verificam requisições, respostas, erros e a conversão dos campos
   recebidos, incluindo campos opcionais nulos.
 - **Conta interna:** os testes de restauração e conclusão do perfil verificam
-  a reutilização da evidência vigente, a conta incompleta e a ativação após
-  validar o perfil e a credencial interna.
+  a reutilização da evidência vigente, a conta incompleta e a ativação na
+  sessão Microsoft após validar o perfil.
 - **Exemplos OpenAPI:** o script
   `packages/api-contracts/scripts/validate_examples.py` valida exemplos
   externos (`externalValue`) e inline (`example` e `examples.*.value`)
@@ -218,10 +218,10 @@ são regras distintas do contrato:
 - `verification.profile.name` deve estar presente e aceita string ou `null`.
 - `suggestedEmail` é opcional e exclusivo da resposta de verificação para contas
   `incomplete`, quando o Graph informa um endereço. Não integra o perfil institucional,
-  a resposta de restauração ou os caches. Contas ativas preservam o e-mail escolhido
-  para a credencial Firebase e não recebem novamente a sugestão.
-- O perfil interno não recebe `institutionalEmail`; o único e-mail persistido é o
-  endereço escolhido e confirmado pelo Firebase.
+  a resposta de restauração ou os caches.
+- A versão 6.0.0 permite concluir o perfil pela sessão Microsoft. `email` continua
+  presente no JSON, com valor nulo quando não há um endereço registrado no perfil.
+  A credencial opcional de e-mail e senha pertence ao Firebase.
 - Quando `affiliation.type` é `student`, `courseName` deve estar presente,
   com uma string não vazia fornecida pelo Graph.
 - Quando `affiliation.type` é `nonStudent`, `courseName` não é retornado.

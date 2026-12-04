@@ -1,10 +1,13 @@
-//! Quadro PostgreSQL: uma transação confirma a cédula, o recibo e o acumulador.
+//! Persiste os aceites e serve os registros de auditoria da eleição.
 //!
-//! A linha de `election` é bloqueada antes de verificar o relógio do banco.
-//! Aceites e encerramento adquirem esse mesmo lock. Leituras públicas usam uma
-//! fotografia REPEATABLE READ, sem expor o acumulador durante a votação.
-//! O acumulador é armazenado em binário na ordem do manifesto. No encerramento,
-//! seus valores são convertidos em strings decimais para assinar o agregado público.
+//! O aceite e o encerramento travam a mesma linha de election antes de conferir
+//! o relógio do banco. A transação do voto registra cédula, recibo e acumulador
+//! juntos. A leitura pública usa REPEATABLE READ para exportar votos, sequência
+//! e checkpoint coerentes entre si mesmo quando chegam novos votos.
+//!
+//! O acumulador binário usa a ordem do manifesto e permanece interno enquanto
+//! a votação está aberta. No encerramento, seus números passam à representação
+//! decimal do contrato para assinar o agregado público.
 
 use chrono::{DateTime, Utc};
 use crypto_bigint::U2048;
@@ -25,9 +28,10 @@ use super::super::{
         },
         ports::{
             BoardClosureTransaction, BoardSnapshotStream, ElectionBoardReader,
-            ElectionBoardRepository, VoteRepository, VoteTransaction,
+            ElectionBoardRepository, ElectionCatalogRepository, VoteRepository, VoteTransaction,
         },
         registration::VoterIdentity,
+        services::catalog::ElectionSummary,
         verification::BallotVerificationContext,
     },
     domain::{
@@ -35,13 +39,62 @@ use super::super::{
             ElGamalCiphertext, GROUP_ID, empty_accumulator, validate_public_key,
         },
         entities::vote::VoteKey,
-        identifiers::ElectionId,
+        identifiers::{AcademicCenterId, ElectionId},
     },
 };
 use super::{
     codec::decode_fingerprint,
     registration::{database_now, eligibility_deadline},
 };
+
+#[async_trait::async_trait]
+impl ElectionCatalogRepository for PgDatabase {
+    /// Seleciona eleições do CA ativo e da instituição autenticada.
+    ///
+    /// Inclui eleições com quadro publicado ou designação da conta.
+    /// Limita o retorno às trinta primeiras por abertura planejada mais
+    /// recente. A leitura devolve o resumo sem carregar as cédulas.
+    async fn list_visible(
+        &self,
+        center: AcademicCenterId,
+        institution: Uuid,
+        firebase_uid: &str,
+    ) -> Result<Vec<ElectionSummary>, BoardError> {
+        let rows: Vec<(Uuid, DateTime<Utc>, DateTime<Utc>, String)> = sqlx::query_as(
+            "SELECT e.election_id, e.starts_at, e.ends_at, e.status
+             FROM election e
+             JOIN academic_center c ON c.id = e.academic_center_id
+             WHERE c.id = $1 AND c.institution_id = $2 AND c.status = 'active'
+               AND (
+                   EXISTS (SELECT 1 FROM election_board b WHERE b.election_id = e.election_id)
+                   OR EXISTS (
+                       SELECT 1 FROM election_authority a
+                       JOIN app_user u ON u.id = a.account_id
+                       WHERE a.election_id = e.election_id AND u.firebase_uid = $3
+                   )
+               )
+             ORDER BY e.starts_at DESC, e.election_id
+             LIMIT 30",
+        )
+        .bind(center.into_uuid())
+        .bind(institution)
+        .bind(firebase_uid)
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter()
+            .map(|(id, starts_at, ends_at, status)| {
+                Ok(ElectionSummary {
+                    id: ElectionId::try_from_uuid(id)
+                        .map_err(|_| BoardError::InvalidArtifact("identificador da eleição"))?,
+                    starts_at,
+                    ends_at,
+                    status,
+                })
+            })
+            .collect()
+    }
+}
 
 impl From<sqlx::Error> for BoardError {
     fn from(value: sqlx::Error) -> Self {
@@ -506,6 +559,7 @@ pub(super) async fn mark_published(
     Ok(())
 }
 
+/// Adquire o bloqueio que serializa as operações de escrita concorrentes na eleição.
 async fn lock_election(
     tx: &mut Transaction<'_, Postgres>,
     election_id: Uuid,
@@ -538,6 +592,7 @@ async fn load_board(
     .ok_or(BoardError::NotFound)
 }
 
+/// Monta o quadro usando a mesma visão do manifesto, do checkpoint e dos votos aceitos.
 async fn snapshot_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     board: BoardRow,
@@ -632,6 +687,10 @@ async fn load_checkpoint(
     Ok(checkpoint)
 }
 
+/// Emite o JSON do quadro em lotes dentro de uma leitura consistente.
+///
+/// A transação é mantida durante a transmissão. O consumidor pode ler o quadro
+/// sem que o backend precise manter toda a exportação serializada em memória.
 async fn stream_snapshot_transaction(
     mut tx: Transaction<'static, Postgres>,
     board: BoardRow,
@@ -713,7 +772,10 @@ fn uuid(value: &Value) -> Result<Uuid, BoardError> {
     Uuid::parse_str(text(value)?).map_err(|_| BoardError::InvalidArtifact("UUID"))
 }
 
-/// Concatena os pares `(a, b)` em big-endian, seguindo a ordem do manifesto.
+/// Concatena os pares `(a, b)` de largura fixa em big-endian.
+///
+/// A posição de cada par acompanha a ordem das escolhas do manifesto e
+/// permite reconstituir o acumulador sem guardar índices separados.
 fn encode_accumulator(ciphertexts: &[ElGamalCiphertext]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(ciphertexts.len() * CIPHERTEXT_BYTES);
 
@@ -726,7 +788,10 @@ fn encode_accumulator(ciphertexts: &[ElGamalCiphertext]) -> Vec<u8> {
 }
 
 /// Reconstitui uma cifra por posição do manifesto e valida os elementos do grupo.
-/// O produto de cifras pode conter a identidade `1`, inclusive no quadro vazio.
+///
+/// O produto de cifras pode conter a identidade `1`, inclusive no quadro
+/// vazio. Retorna erro se a quantidade de pares ou seus elementos forem
+/// incompatíveis com o acumulador da eleição.
 fn decode_accumulator(
     bytes: &[u8],
     choice_count: usize,

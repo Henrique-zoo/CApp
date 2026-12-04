@@ -6,6 +6,7 @@
 
 pub mod entities;
 pub mod events;
+pub mod ids;
 pub mod rules;
 pub use entities::AcademicCenter;
 pub use entities::AcademicCenterError;

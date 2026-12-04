@@ -6,6 +6,7 @@
 //! e aos casos de uso, não à DTO.
 
 use ::serde::{Deserialize, Serialize};
+use chrono::{DateTime, Utc};
 use crypto_bigint::U2048;
 use uuid::Uuid;
 
@@ -14,6 +15,7 @@ use crate::modules::elections::{
     application::{
         preparation::AuthorityRegistrationProof,
         registration::{RegistrationProof, RegistrationStatus},
+        services::catalog::ElectionSummary,
         tally::{OptionShare, ShareSubmission},
     },
     domain::{
@@ -26,6 +28,26 @@ use crate::modules::elections::{
         identifiers::{AccountId, AuthorityId, ElectionId, SlateId},
     },
 };
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ElectionSummaryResponse {
+    id: Uuid,
+    starts_at: DateTime<Utc>,
+    ends_at: DateTime<Utc>,
+    status: String,
+}
+
+impl From<ElectionSummary> for ElectionSummaryResponse {
+    fn from(summary: ElectionSummary) -> Self {
+        Self {
+            id: summary.id.into_uuid(),
+            starts_at: summary.starts_at,
+            ends_at: summary.ends_at,
+            status: summary.status,
+        }
+    }
+}
 
 /// Envelope de uma cédula confidencial recebida pela API.
 ///

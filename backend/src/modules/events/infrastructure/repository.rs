@@ -1,18 +1,24 @@
-//! Implementação PostgreSQL do repositório de eventos usando SQLx.
+//! Persiste eventos e controla a concorrência nas inscrições.
+//!
+//! Registrar e cancelar uma inscrição adquirem o mesmo bloqueio do evento.
+//! A inscrição reavalia o estado do evento, o escopo do CA e as vagas depois
+//! de adquirir esse bloqueio. Isso evita confirmar simultaneamente duas
+//! pessoas para a última vaga. O adaptador de autorização consulta as
+//! concessões de gestão de eventos no par de CA e conta.
 
-use crate::modules::events::application::EventApplicationError;
-use crate::modules::events::application::EventAuthorizationPort;
-use crate::modules::events::application::EventRepository;
-use crate::modules::events::domain::DIRECT_EVENT_MANAGEMENT_PERMISSION;
-use crate::modules::events::domain::Event;
-use crate::modules::events::domain::EventDomainError;
-use crate::modules::events::domain::EventPublicationStatus;
-use crate::modules::events::domain::EventRegistration;
 use async_trait::async_trait;
 use chrono::Utc;
-use sqlx::PgPool;
-use sqlx::types::Json;
+use sqlx::{PgPool, types::Json};
 use uuid::Uuid;
+
+use crate::modules::events::{
+    application::{EventApplicationError, EventAuthorizationPort, EventRepository},
+    domain::{
+        DIRECT_EVENT_MANAGEMENT_PERMISSION, Event, EventDomainError, EventPublicationStatus,
+        EventRegistration,
+    },
+};
+
 /// Adaptador PostgreSQL para persistência de eventos na tabela `event`.
 #[derive(Debug, Clone)]
 pub struct PostgresEventRepository {
@@ -289,6 +295,12 @@ impl EventRepository for PostgresEventRepository {
         Ok(rows)
     }
 
+    /// Confirma ou reativa a inscrição quando ainda há vaga no evento.
+    ///
+    /// `academic_center_id`, quando fornecido, restringe o evento ao CA da rota.
+    /// O bloqueio do evento serializa a avaliação de capacidade e inscrições
+    /// existentes. Erros de estado, inscrição duplicada e falhas de persistência
+    /// impedem a confirmação.
     async fn register_participant_atomically(
         &self,
         event_id: Uuid,
@@ -428,6 +440,11 @@ impl EventRepository for PostgresEventRepository {
         Ok(saved)
     }
 
+    /// Cancela a inscrição ativa e libera sua vaga no evento.
+    ///
+    /// Trava o evento antes de consultar o vínculo para manter inscrição e
+    /// cancelamento consistentes com operações concorrentes. Um evento fora do
+    /// CA informado ou um vínculo ausente recebem o erro correspondente.
     async fn cancel_registration_atomically(
         &self,
         event_id: Uuid,
@@ -571,6 +588,7 @@ impl PostgresEventAuthorizationService {
 }
 #[async_trait]
 impl EventAuthorizationPort for PostgresEventAuthorizationService {
+    /// Confere a concessão de gestão de eventos do usuário no CA indicado pelo caso de uso.
     async fn can_manage_and_publish_directly(
         &self,
         user_id: Uuid,

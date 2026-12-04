@@ -3,16 +3,106 @@
 //! Representa as falhas de regras de orquestração, autorização,
 //! inexistência de recursos e inconsistências temporais.
 
-use crate::modules::ca::application::ports::AcademicCenterRepositoryError;
-use crate::modules::ca::application::ports::MandateRepositoryError;
-use crate::modules::ca::application::ports::PollRepositoryError;
-use crate::modules::ca::domain::entities::MandateError;
-use crate::modules::ca::domain::entities::PollError;
-use chrono::DateTime;
-use chrono::Utc;
-use std::error::Error;
-use std::fmt;
+use std::{error::Error, fmt};
+
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
+
+use crate::modules::ca::{
+    application::ports::{
+        AcademicCenterRepositoryError, MandateRepositoryError, PollRepositoryError,
+    },
+    domain::entities::{AcademicCenterError, MandateError, PollError},
+};
+
+/// Erros dos casos de uso de Centros Acadêmicos.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AcademicCenterApplicationError {
+    /// O limite informado está fora do intervalo aceito.
+    #[error("limite da página inválido")]
+    InvalidLimit,
+
+    /// A numeração das páginas começa em um.
+    #[error("número de página inválido")]
+    InvalidPage,
+
+    /// Falha técnica ao consultar os Centros Acadêmicos.
+    #[error("falha ao consultar Centros Acadêmicos")]
+    Repository(#[source] AcademicCenterRepositoryError),
+
+    /// A identidade autenticada não apresentou o vínculo estudantil exigido.
+    #[error("Só estudantes podem criar um Centro Acadêmico.")]
+    StudentAffiliationRequired,
+
+    /// Pelo menos um dos cursos selecionados não consta na oferta institucional.
+    #[error("Um ou mais dos cursos selecionados não são ofertados pela sua instituição.")]
+    CoursesNotOfferedByInstitution,
+
+    /// A consulta da oferta institucional falhou.
+    #[error(transparent)]
+    CourseRepository(#[from] InstitutionCourseRepositoryError),
+
+    /// O cadastro precisa indicar pelo menos um curso.
+    #[error("Selecione ao menos um curso para o Centro Acadêmico.")]
+    CoursesRequired,
+
+    /// A conta autenticada ainda não está provisionada.
+    #[error("A conta ainda não foi provisionada.")]
+    AccountNotProvisioned,
+
+    /// A conta interna foi desativada.
+    #[error("A conta está inativa.")]
+    AccountInactive,
+
+    /// Os dados básicos violam uma invariante do CA.
+    #[error(transparent)]
+    InvalidAcademicCenter(#[from] AcademicCenterError),
+
+    /// O modelo de cargo solicitado não está no catálogo predefinido.
+    #[error("Modelo de cargo desconhecido.")]
+    UnknownRoleTemplate,
+
+    /// O nome do cargo precisa ser válido e único no novo CA.
+    #[error("Informe um nome válido e único para cada cargo.")]
+    InvalidRoleName,
+
+    /// O cargo tentou incluir uma permissão fora do escopo da gestão.
+    #[error("Os cargos do CA só podem ter permissões de gestão.")]
+    InvalidRolePermissions,
+
+    /// A mesma conta foi vinculada mais de uma vez ao mesmo cargo.
+    #[error("O mesmo usuário foi indicado mais de uma vez para um cargo.")]
+    DuplicateRoleAssignment,
+
+    /// A gestão inicial precisa indicar um integrante para a presidência.
+    #[error("Indique o responsável pela presidência da gestão inicial.")]
+    InitialPresidentRequired,
+
+    /// Uma conta indicada para a gestão não existe.
+    #[error("Um dos integrantes indicados não possui conta no CApp.")]
+    InitialMemberNotFound,
+}
+
+impl From<AcademicCenterRepositoryError> for AcademicCenterApplicationError {
+    /// Traduz falhas de referência para os erros públicos do cadastro.
+    fn from(error: AcademicCenterRepositoryError) -> Self {
+        match error {
+            AcademicCenterRepositoryError::CourseOfferUnavailable => {
+                Self::CoursesNotOfferedByInstitution
+            }
+            AcademicCenterRepositoryError::InitialMemberNotFound => Self::InitialMemberNotFound,
+            AcademicCenterRepositoryError::AuthorNotFound => Self::AccountNotProvisioned,
+            AcademicCenterRepositoryError::AuthorInactive => Self::AccountInactive,
+            error @ AcademicCenterRepositoryError::Internal(_) => Self::Repository(error),
+        }
+    }
+}
+
+/// Falha técnica ao consultar os cursos ofertados por uma instituição.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("Falha ao consultar os cursos ofertados pela instituição")]
+pub struct InstitutionCourseRepositoryError;
+
 /// Erros emitidos pelos casos de uso de mandato do Centro Acadêmico.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MandateApplicationError {

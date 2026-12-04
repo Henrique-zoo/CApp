@@ -1,13 +1,12 @@
 //! Camada de persistência para o módulo de Centros Acadêmicos.
 //!
-//! [`repository`] define os adaptadores PostgreSQL e em memória
-//! para Centros Acadêmicos e mandatos de gestão.
+//! [`repository`] reúne os adaptadores de cadastro e catálogo de CAs, gestão,
+//! mandatos, consultas e contexto de navegação.
 
 pub mod repository;
-pub use repository::*;
-pub mod active_context_repository;
-pub use active_context_repository::{
-    ActiveContextSessionStore, InMemoryActiveContextSessionStore, InMemoryContextCenterRepository,
+pub use repository::{
+    AcademicCenterRow, ActiveContextSessionStore, InMemoryAcademicCenterRepository,
+    InMemoryActiveContextSessionStore, InMemoryContextCenterRepository, InMemoryMandateRepository,
+    InMemoryPollRepository, MandateMemberRow, MandateRow, PollOptionRow, PollVoteRow,
+    StudentPollRow,
 };
-
-pub mod role_repository;

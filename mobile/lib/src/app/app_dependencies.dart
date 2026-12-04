@@ -53,6 +53,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../infrastructure/backend/backend_api.dart';
+import '../modules/ca/ca.dart';
+import '../modules/ca/infrastructure/backend_academic_center_creation.dart';
 import '../modules/demands/demands.dart';
 import '../modules/demands/infrastructure/backend/backend_demands_gateway.dart';
 import '../modules/elections/elections.dart';
@@ -74,6 +76,8 @@ import '../modules/identity/infrastructure/microsoft/msal_microsoft_token_provid
 import '../modules/materials/infrastructure/backend_materials_gateway.dart';
 import '../modules/materials/infrastructure/material_device.dart';
 import '../modules/materials/materials.dart';
+import '../modules/news/news.dart';
+import '../modules/news/infrastructure/backend_news_creation.dart';
 import 'backend_readiness_controller.dart';
 
 /// Proprietário do transporte e dos controladores compartilhados.
@@ -94,6 +98,16 @@ final class AppDependencies {
   });
 
   final BackendApi _backendApi;
+
+  /// Fornece o catálogo e a gravação da gestão inicial para o formulário de CA.
+  late final AcademicCenterCreationGateway academicCenterCreation =
+      BackendAcademicCenterCreation(_backendApi.academicCenterCreation);
+
+  /// Fornece a gravação de notícias pelo transporte da conta atual.
+  late final NewsCreationGateway newsCreation = BackendNewsCreation(
+    _backendApi.news,
+  );
+
   final FirebaseAccountAuth _accountAuth;
   final SharedPreferencesAsync _preferences;
 
@@ -126,6 +140,10 @@ final class AppDependencies {
     _preferences,
   );
 
+  /// Consulta as eleições acessíveis no CA ativo.
+  Future<List<ElectionSummary>> electionsFor(UuidValue academicCenter) =>
+      _backendApi.ballots.listForAcademicCenter(academicCenter);
+
   /// Porta de consulta de eventos publicados e seus detalhes no backend.
   late final EventsGateway eventsGateway = BackendEventsGateway(
     _backendApi.events,
@@ -133,12 +151,12 @@ final class AppDependencies {
 
   final MaterialDevice materialDevice = const PlatformMaterialDevice();
 
-  MaterialsGateway materialsFor(UuidValue account) =>
+  MaterialsGateway materialsFor(UuidValue account, UuidValue academicCenter) =>
       BackendMaterialsGateway(_backendApi.materials, () {
         if (_currentAccount() != account) {
           throw const MaterialFailure('A conta ativa mudou.');
         }
-      });
+      }, academicCenterId: academicCenter.uuid);
 
   /// Porta de acesso remoto do módulo de demandas.
   late final DemandsGateway demandsGateway = BackendDemandsGateway(

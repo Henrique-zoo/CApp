@@ -28,8 +28,6 @@ void main() {
     for (final invalid in <InternalUser Function()>[
       () => profile(nickname: null),
       () => profile(nickname: ' '),
-      () => profile(email: null),
-      () => profile(email: ''),
       () => profile(semester: null),
       () => profile(semester: 0),
       () => profile(entry: null),
@@ -39,6 +37,7 @@ void main() {
     }
 
     expect(profile().status, InternalUserStatus.active);
+    expect(profile(email: null).status, InternalUserStatus.active);
   });
 
   test(

@@ -1,7 +1,12 @@
-//! Serviço de aplicação para avaliação de autorização institucional.
+//! Resolve permissões dos cargos ativos de uma conta no CA da operação.
 //!
-//! Agrega os cargos ativos do usuário em um Centro Acadêmico específico, resolve
-//! permissões acumuladas e aplica as regras de negócio de governança do CA.
+//! A aplicação consulta vínculos e carrega os cargos correspondentes para
+//! avaliar o conjunto efetivo, inclusive as permissões implícitas do domínio.
+//! Os testes podem injetar repositórios em memória. O router monta a versão
+//! PostgreSQL sobre o banco compartilhado, sem guardar permissões na sessão.
+//!
+//! A origem de um vínculo, como a composição no cadastro do CA, é separada
+//! da consulta de acesso. A autoria do cadastro não cria atribuição de cargo.
 
 use std::{collections::HashSet, sync::Arc};
 
@@ -16,12 +21,13 @@ use crate::modules::ca::{
     },
     domain::{
         entities::{permission::Permission, role::Role, role_assignment::RoleAssignment},
+        ids::RoleId,
         rules::{
             AuthorizationRuleError, check_authorization_in_ca, evaluate_effective_permissions,
             is_authorized_in_ca,
         },
     },
-    infrastructure::role_repository::{InMemoryRoleAssignmentRepository, InMemoryRoleRepository},
+    infrastructure::repository::{InMemoryRoleAssignmentRepository, InMemoryRoleRepository},
 };
 
 /// Identificador didático padrão do Centro Acadêmico de Engenharia de Redes (CAER).
@@ -133,7 +139,11 @@ impl AuthorizationService {
         Self::new(role_repo, assignment_repo)
     }
 
-    /// Vincula um usuário a um cargo no Centro Acadêmico, concedendo as permissões associadas.
+    /// Grava a atribuição de `role_id` a `user_id` no CA indicado.
+    ///
+    /// O cargo precisa existir nesse CA. Esta operação não autentica quem
+    /// ordenou a atribuição. O caso de uso chamador precisa conferir a
+    /// autorização administrativa antes de invocá-la.
     ///
     /// # Erros
     ///
@@ -142,15 +152,19 @@ impl AuthorizationService {
         &self,
         user_id: Uuid,
         ca_id: Uuid,
-        role_id: Uuid,
+        role_id: impl Into<RoleId>,
     ) -> Result<RoleAssignment, AuthorizationServiceError> {
+        let role_id = role_id.into();
         let role = self
             .role_repo
             .find_role_by_id(role_id)
             .await
             .map_err(|e| AuthorizationServiceError::RepositoryFailure(e.to_string()))?
             .ok_or_else(|| {
-                AuthorizationServiceError::Forbidden(format!("Cargo '{role_id}' não encontrado."))
+                AuthorizationServiceError::Forbidden(format!(
+                    "Cargo '{}' não encontrado.",
+                    Uuid::from(role_id)
+                ))
             })?;
 
         if role.academic_center_id != ca_id {
@@ -182,13 +196,18 @@ impl AuthorizationService {
             .map_err(|e| AuthorizationServiceError::RepositoryFailure(e.to_string()))
     }
 
-    /// Desvincula um usuário de um cargo específico em um Centro Acadêmico.
+    /// Revoga as atribuições ativas desse usuário para um cargo do CA.
+    ///
+    /// Mantém o histórico e devolve sucesso quando não há vínculo ativo
+    /// a revogar. Propaga falhas de leitura e escrita. O chamador já deve
+    /// ter conferido a autorização da operação.
     pub async fn revoke_user_role(
         &self,
         user_id: Uuid,
         ca_id: Uuid,
-        role_id: Uuid,
+        role_id: impl Into<RoleId>,
     ) -> Result<(), AuthorizationServiceError> {
+        let role_id = role_id.into();
         let active_assignments = self
             .assignment_repo
             .find_active_by_user_and_ca(user_id, ca_id)
@@ -289,6 +308,7 @@ impl AuthorizationServicePort for AuthorizationService {
         })
     }
 
+    /// Consulta a permissão como decisão booleana, propagando falhas dos repositórios.
     async fn has_permission(
         &self,
         user_id: Uuid,
@@ -308,6 +328,7 @@ impl AuthorizationServicePort for AuthorizationService {
         Ok(evaluate_effective_permissions(&roles))
     }
 
+    /// Reúne os cargos disponíveis a partir dos vínculos ativos para a conta no CA solicitado.
     async fn list_active_roles(
         &self,
         user_id: Uuid,

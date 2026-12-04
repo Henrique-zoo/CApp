@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: CApp API
-  version: 5.3.0
+  version: 6.2.0
   description: |
     Contrato das rotas atualmente implementadas no backend CApp.
     Os caminhos são servidos sem prefixo /v1.
@@ -15,10 +15,12 @@ info:
     Desde 4.0.0, o vínculo student exige curso institucional não vazio e o
     perfil interno não aceita courseName declarado pelo usuário. O e-mail do Graph
     é retornado apenas como suggestedEmail durante o cadastro, fora da evidência
-    institucional, e não é persistido. Contas ativas preservam o e-mail escolhido.
+    institucional, e não é persistido.
     A partir de 4.1.0, as leituras do quadro eleitoral e de seu checkpoint são públicas.
     A versão 4.2.0 acrescenta o cadastro privado da chave quando a eleição o exige.
     A versão 4.3.0 recebe cédulas cifradas e assinadas no dispositivo.
+    A versão 6.0.0 permite concluir o perfil com a sessão Microsoft e receber
+    email nulo em uma conta ativa.
 
     A verificação institucional valida um Firebase ID token e um Microsoft access
     token da mesma pessoa, consulta a instituição pelo tenant Microsoft, verifica
@@ -47,6 +49,9 @@ tags:
   - name: Consultas e Enquetes
     description: Consultas e enquetes estudantis organizadas pelo Centro Acadêmico.
 
+  - name: Notícias
+    description: Propostas e publicação de notícias para um Centro Acadêmico.
+
   - name: Materiais
     description: Publicação e consulta de materiais acadêmicos no contexto de um CA.
 
@@ -59,10 +64,18 @@ paths:
       description: |
         Retorna CAs ativos da instituição da evidência estudantil vigente.
         As capacidades são informativas e avaliadas novamente na publicação.
-        Uma conta autenticada sem contexto elegível recebe uma lista vazia.
+        Sem filtro, uma conta sem contexto elegível recebe uma lista vazia.
+        Com filtro, um CA inacessível retorna 403.
       security:
         - FirebaseIdToken: []
           FirebaseAppCheck: []
+      parameters:
+        - name: academicCenterId
+          in: query
+          description: Restringe a resposta às capacidades para o CA ativo.
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: Contextos acessíveis.
@@ -814,10 +827,11 @@ paths:
         não expõe tenant ou grupo Microsoft e não concede permissões nem comprova,
         por si só, vínculo estudantil; o vínculo está em profile.affiliation.
 
-        Não exige uma verificação institucional anterior. O serviço tem timeout
-        total de 15 segundos; o cancelamento não garante desfazer uma gravação
-        já concluída. Após confrontar as identidades, provisiona uma conta incompleta
-        de forma idempotente, preservando o ID, o perfil e o status de contas existentes.
+        Não exige uma verificação institucional anterior. O prazo da rota é de
+        15 segundos e inclui a leitura do corpo. Gravações já concluídas são
+        preservadas caso o prazo expire. Após confrontar as identidades, provisiona
+        uma conta incompleta de forma idempotente, preservando o ID, o perfil e o
+        status de contas existentes.
         Não reativa contas inativas. Perfil e credencial interna são concluídos separadamente.
       security:
         - FirebaseIdToken: []
@@ -954,7 +968,7 @@ paths:
             app_check_unavailable — não foi possível obter chaves válidas do App Check.
             authentication_provider_unavailable — falha de comunicação, resposta
             inesperada ou indisponibilidade de Firebase/JWKS ou Microsoft Graph.
-            service_unavailable — timeout total de 15 segundos do serviço.
+            service_unavailable — prazo de 15 segundos da rota excedido.
           content:
             application/json:
               schema:
@@ -988,7 +1002,7 @@ paths:
         Após autenticar, o cliente consulta esta rota antes de obter credencial Microsoft:
         somente ausência de conta ou de evidência vigente exige verificação institucional.
         Falhas de comunicação e recusas não devem ser interpretadas como conta ausente.
-        O timeout total é de 15 segundos.
+        O prazo da rota é de 15 segundos.
       security:
         - FirebaseIdToken: []
           FirebaseAppCheck: []
@@ -1034,18 +1048,21 @@ paths:
       tags: [Identidade]
       summary: Concluir ou atualizar o perfil da conta autenticada
       description: |
-        Exige ID token Firebase originado de autenticação password, com a credencial
-        vinculada ao mesmo UID da Microsoft, e confirmação institucional vigente.
-        Não recebe senha, UID, status ou e-mail de login no corpo. O e-mail interno vem do JWT
-        validado, podendo ser diferente do institucional. Apelido, período atual e
-        semestre de ingresso são obrigatórios. O apelido é aparado.
+        Exige ID token Firebase da conta provisionada e confirmação institucional
+        vigente do vínculo Microsoft da mesma conta. A sessão Microsoft pode
+        concluir o cadastro. Apelido, período atual e semestre de ingresso são
+        obrigatórios. O apelido é aparado. Um CA favorito, quando escolhido,
+        deve estar ativo e pertencer à instituição confirmada. Omissão ou null
+        preservam a escolha anterior. Uma conta nova pode ser ativada sem CA.
         name é um complemento opcional declarado pelo usuário, aceito somente
         quando o Graph retornou null para o nome. Não substitui a evidência
         institucional. Curso e e-mail institucional não são aceitos no formulário.
-        O e-mail escolhido é confirmado pelo Firebase, independente da sugestão Graph.
+        E-mail e senha são um método de entrada opcional, vinculado diretamente
+        no Firebase pelo cliente.
         Concluir o perfil muda Incomplete para Active, sem reativar contas inativas.
         Repetir a atualização preserva ID e a data da primeira conclusão.
-        Apelido não é tratado como identificador único. Timeout total de 15 segundos.
+        Apelido não é tratado como identificador único. O prazo da rota é de
+        15 segundos e inclui a leitura do corpo.
       security:
         - FirebaseIdToken: []
           FirebaseAppCheck: []
@@ -1059,6 +1076,7 @@ paths:
               nickname: Pessoa
               currentSemester: 4
               institutionEntrySemester: "2023.2"
+              favoriteAcademicCenterId: "00000000-0000-0000-0000-000000000030"
       responses:
         "200":
           description: Perfil completo e conta ativa.
@@ -1070,11 +1088,12 @@ paths:
                 id: "00000000-0000-0000-0000-000000000010"
                 status: active
                 nickname: Pessoa
-                email: escolhido@example.test
+                email: null
                 currentSemester: 4
                 institutionEntrySemester: "2023.2"
+                favoriteAcademicCenterId: "00000000-0000-0000-0000-000000000030"
         "400":
-          description: JSON inválido, campos extras ou dados inválidos (invalid_profile).
+          description: JSON inválido, campos extras, dados inválidos ou CA indisponível para a instituição (invalid_profile).
           content:
             application/json:
               schema:
@@ -1082,7 +1101,13 @@ paths:
         "401":
           $ref: "#/components/responses/InvalidAccountCredential"
         "403":
-          description: app_check_required, app_check_invalid, password_required, institutional_verification_required ou account_inactive.
+          description: app_check_required, app_check_invalid, institutional_verification_required ou account_inactive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: account_not_provisioned — o UID autenticado ainda precisa passar pela primeira verificação institucional.
           content:
             application/json:
               schema:
@@ -1091,6 +1116,378 @@ paths:
           $ref: "#/components/responses/AccountInternalError"
         "503":
           $ref: "#/components/responses/AccountServiceUnavailable"
+  /academic-centers:
+    get:
+      operationId: listAcademicCenters
+      tags: [Centros Acadêmicos]
+      summary: Listar CAs ativos da instituição da conta
+      description: |
+        A confirmação institucional vigente determina a instituição consultada.
+        A listagem também está disponível durante o cadastro. Entre resultados
+        com a mesma prioridade de busca, aparecem primeiro os CAs que representam
+        o curso confirmado da conta.
+        Use `page` a partir de 1 e mantenha `search` e `limit` entre páginas.
+        Uma página além do último resultado retorna uma lista vazia.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - name: search
+          in: query
+          description: Trecho do nome ou da sigla. Um termo vazio mantém todos os CAs ativos da instituição na busca.
+          schema:
+            type: string
+        - name: page
+          in: query
+          description: Página dos resultados, com numeração a partir de 1.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 4294967295
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Centros Acadêmicos ativos que correspondem à busca.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AcademicCenterCatalogEntry"
+        "400":
+          description: Parâmetro de consulta inválido, incluindo página zero ou limite fora do intervalo aceito.
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          description: App Check recusado ou confirmação institucional indisponível.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "500":
+          $ref: "#/components/responses/AccountInternalError"
+        "503":
+          $ref: "#/components/responses/AccountServiceUnavailable"
+
+    post:
+      operationId: createAcademicCenter
+      tags: [Centros Acadêmicos]
+      summary: Cadastrar um CA e sua gestão inicial
+      description: |
+        A instituição e a autoria vêm da identidade autenticada. A conta deve
+        ter vínculo estudantil confirmado. Cada curso precisa ser ofertado
+        pela instituição. O CA recebe os três cargos padrão automaticamente.
+        A presidência é o único cargo que precisa ser preenchido. A conta
+        indicada pode ser diferente da que está cadastrando o CA. A autoria
+        do cadastro é independente dos vínculos de gestão. Os modelos têm IDs
+        compartilhados no contrato, e cada CA recebe cargos
+        efetivos com seus próprios IDs. A criação e os vínculos são atômicos.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAcademicCenterRequest"
+            example:
+              name: Centro Acadêmico de Engenharia de Redes
+              acronym: CAER
+              courseIds: ["11111111-1111-4111-8111-111111111111"]
+              initialManagement:
+                - definition:
+                    kind: template
+                    templateId: a31e3dbf-02a2-43af-8971-594acb300001
+                  userIds: ["22222222-2222-4222-8222-222222222222"]
+                - definition:
+                    kind: custom
+                    name: Diretor de Comunicação
+                    permissions: [approve_news]
+                  userIds: ["33333333-3333-4333-8333-333333333333"]
+      responses:
+        "201":
+          description: CA criado com todos os vínculos iniciais.
+          headers:
+            Location:
+              description: Caminho para consultar o CA criado.
+              schema:
+                type: string
+                example: /academic-centers/44444444-4444-4444-8444-444444444444
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: {type: string, format: uuid}
+        "400":
+          description: Corpo inválido.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          description: Conta inativa, vínculo estudantil indisponível ou App Check recusado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Conta autenticada não provisionada ou integrante inicial desconhecido.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: Dados do CA, seleção de cursos ou composição da gestão inválidos.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "500":
+          $ref: "#/components/responses/AccountInternalError"
+        "503":
+          $ref: "#/components/responses/AccountServiceUnavailable"
+
+  /academic-centers/creation-options:
+    get:
+      operationId: getAcademicCenterCreationOptions
+      tags: [Centros Acadêmicos]
+      summary: Consultar opções para o cadastro de um CA
+      description: Retorna cursos da instituição autenticada, cargos padrão e permissões que podem ser usadas em cargos personalizados.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      responses:
+        "200":
+          description: Opções disponíveis. A lista de cursos pode estar vazia.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [courses, templates, permissions]
+                properties:
+                  courses:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                  templates:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, required]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        required:
+                          type: boolean
+                          description: Indica que o cargo deve ter ao menos um integrante.
+                  permissions:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id:
+                          type: string
+                          description: Código aceito na lista de permissões do cargo personalizado.
+                        name: {type: string}
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          description: Vínculo estudantil indisponível ou App Check recusado.
+        "500":
+          $ref: "#/components/responses/AccountInternalError"
+
+  /academic-centers/creation-members:
+    get:
+      operationId: findAcademicCenterInitialMembers
+      tags: [Centros Acadêmicos]
+      summary: Buscar integrantes para a gestão inicial
+      description: Retorna até vinte contas ativas do CApp. Busca por trecho do apelido sem distinguir maiúsculas e minúsculas.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - name: search
+          in: query
+          description: Termos com menos de dois caracteres retornam uma lista vazia.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Identificadores internos e apelidos públicos.
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 20
+                items:
+                  type: object
+                  required: [id, nickname]
+                  properties:
+                    id: {type: string, format: uuid}
+                    nickname: {type: string}
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          description: Vínculo estudantil indisponível ou App Check recusado.
+        "500":
+          $ref: "#/components/responses/AccountInternalError"
+
+  /news:
+    post:
+      operationId: createNews
+      tags: [Notícias]
+      summary: Criar notícia para um CA
+      description: |
+        A conta autenticada é registrada como autora. O CA deve estar ativo e
+        pertencer à instituição da conta. A criação grava um rascunho por padrão.
+        Use submit_for_review para enviar a notícia para homologação ou
+        publish_directly para publicar com a permissão correspondente.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ca_id, title, body]
+              properties:
+                ca_id: {type: string, format: uuid}
+                title: {type: string}
+                body: {type: string}
+                submit_for_review: {type: boolean, default: false}
+                publish_directly: {type: boolean, default: false}
+            example:
+              ca_id: "11111111-1111-4111-8111-111111111111"
+              title: Assembleia geral
+              body: Pauta da próxima assembleia.
+              submit_for_review: true
+      responses:
+        "201":
+          description: Notícia criada no estado editorial solicitado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, ca_id, author_id, title, body, status, revision, created_at, published_at, archived_at]
+                properties:
+                  id: {type: string, format: uuid}
+                  ca_id: {type: string, format: uuid}
+                  author_id: {type: string, format: uuid}
+                  title: {type: string}
+                  body: {type: string}
+                  status: {type: string, enum: [draft, pending_review, published]}
+                  revision: {type: integer}
+                  created_at: {type: string, format: date-time}
+                  published_at: {type: [string, "null"], format: date-time}
+                  archived_at: {type: [string, "null"], format: date-time}
+        "400":
+          description: Requisição inválida ou ações de destino incompatíveis.
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          description: CA inacessível, publicação direta sem permissão ou App Check recusado.
+        "422":
+          description: Dados editoriais inválidos.
+        "500":
+          description: Falha ao verificar permissões ou gravar a notícia.
+
+  /academic-centers/{id}:
+    get:
+      operationId: getActiveAcademicCenter
+      tags: [Centros Acadêmicos]
+      summary: Recuperar o CA ativo pelo ID
+      description: Usado para restaurar o último CA da conta ou o seu favorito, inclusive fora da primeira página do catálogo.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: CA ativo da instituição confirmada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcademicCenterCatalogEntry"
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          $ref: "#/components/responses/AccountAccessDenied"
+        "404":
+          description: CA inexistente, arquivado ou de outra instituição.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "500":
+          $ref: "#/components/responses/AccountInternalError"
+        "503":
+          $ref: "#/components/responses/AccountServiceUnavailable"
+
+  /academic-centers/{id}/elections:
+    get:
+      operationId: listAcademicCenterElections
+      tags: [Eleições]
+      summary: Listar eleições do CA selecionado
+      description: |
+        Lista até 30 eleições do CA ativo da instituição confirmada, por início
+        planejado decrescente. Uma eleição ainda sem quadro publicado só aparece
+        para uma autoridade designada. CA indisponível ou de outra instituição
+        retorna lista vazia.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Eleições que a conta pode abrir.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AcademicCenterElectionSummary"
+        "400":
+          description: Identificador de CA inválido.
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          $ref: "#/components/responses/AccountAccessDenied"
+        "500":
+          $ref: "#/components/responses/AccountInternalError"
+        "503":
+          $ref: "#/components/responses/AccountServiceUnavailable"
+
   /academic-centers/{id}/mandates:
     post:
       operationId: configureInitialMandate
@@ -4441,6 +4838,109 @@ components:
         microsoft.com vinculada. Enviar um único Authorization: Bearer <ID_TOKEN>.
         O access token Microsoft é enviado separadamente no corpo da verificação.
   schemas:
+    CreateAcademicCenterRequest:
+      type: object
+      required: [name, courseIds, initialManagement]
+      properties:
+        name: {type: string}
+        acronym:
+          type: [string, "null"]
+        description:
+          type: string
+          default: ""
+        courseIds:
+          type: array
+          minItems: 1
+          items: {type: string, format: uuid}
+        initialManagement:
+          type: array
+          items:
+            type: object
+            required: [definition, userIds]
+            properties:
+              definition:
+                oneOf:
+                  - $ref: "#/components/schemas/AcademicCenterRoleTemplate"
+                  - $ref: "#/components/schemas/AcademicCenterCustomRole"
+              userIds:
+                description: UUIDs das contas do CApp que ocuparão o cargo.
+                type: array
+                items: {type: string, format: uuid}
+    AcademicCenterRoleTemplate:
+      type: object
+      additionalProperties: false
+      required: [kind, templateId]
+      properties:
+        kind: {const: template}
+        templateId:
+          type: string
+          format: uuid
+          description: |
+            IDs dos modelos de Presidente, Vice-Presidente e Tesoureiro,
+            respectivamente.
+          enum:
+            - a31e3dbf-02a2-43af-8971-594acb300001
+            - a31e3dbf-02a2-43af-8971-594acb300002
+            - a31e3dbf-02a2-43af-8971-594acb300003
+    AcademicCenterCustomRole:
+      type: object
+      additionalProperties: false
+      required: [kind, name, permissions]
+      properties:
+        kind: {const: custom}
+        name: {type: string}
+        permissions:
+          type: array
+          items:
+            type: string
+            enum:
+              - manage_members
+              - request_ca_verification
+              - publish_news_direct
+              - approve_news
+              - share_news
+              - publish_events_direct
+              - approve_events
+              - manage_demands
+              - manage_materials
+              - manage_electoral_commission
+              - manage_faq
+              - manage_mentorship
+              - publish_financial_statements
+              - create_student_polls
+              - register_student_strikes
+              - register_ca_strikes
+              - configure_strike_rules
+    AcademicCenterCatalogEntry:
+      type: object
+      required: [id, name, acronym]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        acronym:
+          type: [string, "null"]
+        representsCourse:
+          type: boolean
+          description: Indica se o resultado de busca representa o curso confirmado da conta.
+    AcademicCenterElectionSummary:
+      type: object
+      required: [id, startsAt, endsAt, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [preparing, published, closed, cancelled]
     MaterialContext:
       type: object
       required: [id, name, canPublish, canUploadPdf]
@@ -4674,7 +5174,7 @@ components:
         email:
           type: [string, "null"]
           format: email
-          description: E-mail escolhido para a credencial interna; não é necessariamente institucional.
+          description: E-mail interno registrado anteriormente no perfil, quando disponível. Pode ser nulo em contas ativas.
         currentSemester:
           type: [integer, "null"]
           minimum: 1
@@ -4684,6 +5184,10 @@ components:
           type: [string, "null"]
           pattern: '^[0-9]{4}\.[12]$'
           description: Semestre de ingresso na instituição, como 2023.2.
+        favoriteAcademicCenterId:
+          type: [string, "null"]
+          format: uuid
+          description: CA favorito registrado na conta, se escolhido e ainda existente.
       allOf:
         - if:
             properties:
@@ -4696,13 +5200,12 @@ components:
               nickname:
                 type: string
                 pattern: '\S'
-              email:
-                type: string
-                minLength: 1
+              email: {}
               currentSemester:
                 type: integer
               institutionEntrySemester:
                 type: string
+              favoriteAcademicCenterId: {}
     InstitutionalAuthResponse:
       type: object
       required: [user, verification]
@@ -4759,6 +5262,10 @@ components:
         institutionEntrySemester:
           type: string
           pattern: '^[0-9]{4}\.[12]$'
+        favoriteAcademicCenterId:
+          type: [string, "null"]
+          format: uuid
+          description: Nova escolha de CA favorito da instituição confirmada. Valor nulo ou ausente preserva o favorito atual.
     InstitutionalAuthRequest:
       type: object
       required: [microsoftAccessToken]

@@ -3,34 +3,55 @@
 //! Os casos de uso dependem exclusivamente destas traits, sem acoplamento a SQLx,
 //! drivers de banco de dados ou detalhes de infraestrutura HTTP.
 
-use crate::modules::ca::application::error::MandateApplicationError;
-use crate::modules::ca::application::error::PollApplicationError;
-use crate::modules::ca::domain::entities::AcademicCenter;
-use crate::modules::ca::domain::entities::Mandate;
-use crate::modules::ca::domain::entities::PollVote;
-use crate::modules::ca::domain::entities::StudentPoll;
-use crate::modules::ca::domain::entities::permission::Permission;
-use crate::modules::ca::domain::entities::role::Role;
-use crate::modules::ca::domain::entities::role_assignment::RoleAssignment;
+use std::{
+    collections::{HashMap, HashSet},
+    error::Error,
+    fmt,
+};
+
 use async_trait::async_trait;
-use chrono::DateTime;
-use chrono::Utc;
-use std::collections::HashMap;
-use std::collections::HashSet;
-use std::error::Error;
-use std::fmt;
+use chrono::{DateTime, Utc};
 use thiserror::Error;
 use uuid::Uuid;
+
+use crate::modules::ca::{
+    application::{
+        commands::InitialRole,
+        error::{InstitutionCourseRepositoryError, MandateApplicationError, PollApplicationError},
+    },
+    domain::{
+        entities::{
+            AcademicCenter, Mandate, PollVote, StudentPoll, permission::Permission, role::Role,
+            role_assignment::RoleAssignment,
+        },
+        ids::{AcademicCenterId, AccountId, CourseId, InstitutionId, RoleId},
+    },
+};
+
 /// Erros originados nas operações de persistência de Centro Acadêmico.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AcademicCenterRepositoryError {
     /// Falha técnica interna no adaptador de persistência.
     Internal(String),
+    /// Uma oferta solicitada deixou de existir antes da gravação do CA.
+    CourseOfferUnavailable,
+    /// Uma das contas da gestão inicial não existe.
+    InitialMemberNotFound,
+    /// A conta autora do cadastro deixou de existir.
+    AuthorNotFound,
+    /// A conta autora do cadastro foi desativada antes da gravação.
+    AuthorInactive,
 }
 impl fmt::Display for AcademicCenterRepositoryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Internal(msg) => write!(f, "falha no repositório de Centro Acadêmico: {msg}"),
+            Self::CourseOfferUnavailable => f.write_str("curso indisponível na instituição"),
+            Self::InitialMemberNotFound => {
+                f.write_str("integrante da gestão inicial não encontrado")
+            }
+            Self::AuthorNotFound => f.write_str("conta autora não encontrada"),
+            Self::AuthorInactive => f.write_str("conta autora inativa"),
         }
     }
 }
@@ -51,8 +72,28 @@ impl fmt::Display for MandateRepositoryError {
         }
     }
 }
+
 impl Error for MandateRepositoryError {}
-/// Contrato de persistência para recuperação e consulta de Centros Acadêmicos.
+
+/// Dados preparados para cadastrar um CA em uma única transação.
+pub struct NewAcademicCenter {
+    /// Instituição confirmada na autenticação.
+    pub institution_id: InstitutionId,
+    /// Conta interna identificada pela confirmação institucional.
+    pub author_id: AccountId,
+    /// Nome oficial validado.
+    pub name: String,
+    /// Sigla validada, quando informada.
+    pub acronym: Option<String>,
+    /// Descrição institucional validada.
+    pub description: String,
+    /// Cursos distintos vinculados ao novo CA.
+    pub course_ids: Vec<CourseId>,
+    /// Definições de cargos validadas e contas que devem ocupá-los.
+    pub initial_management: Vec<InitialRole>,
+}
+
+/// Recuperação de Centros Acadêmicos.
 #[async_trait]
 pub trait AcademicCenterRepository: Send + Sync {
     /// Busca um Centro Acadêmico pelo seu identificador único.
@@ -61,6 +102,76 @@ pub trait AcademicCenterRepository: Send + Sync {
         id: Uuid,
     ) -> Result<Option<AcademicCenter>, AcademicCenterRepositoryError>;
 }
+
+/// Persistência atômica do CA, de seus cursos e da gestão inicial.
+#[async_trait]
+pub trait AcademicCenterCreationRepository: Send + Sync {
+    /// Grava `academic_center`, os cursos e a gestão inicial atomicamente.
+    ///
+    /// O banco gera o identificador e o retorna após o commit. Uma oferta
+    /// removida durante o cadastro ou um vínculo inválido impede a gravação.
+    async fn create(
+        &self,
+        academic_center: NewAcademicCenter,
+    ) -> Result<AcademicCenterId, AcademicCenterRepositoryError>;
+
+    /// Busca até vinte contas ativas do CApp que podem ser indicadas na gestão.
+    ///
+    /// `search` procura um trecho literal do apelido sem distinção de caixa.
+    /// A resposta vem ordenada por apelido, com o UUID como desempate.
+    /// Uma falha de leitura retorna erro de repositório.
+    async fn find_initial_members(
+        &self,
+        search: &str,
+    ) -> Result<Vec<InitialMemberOption>, AcademicCenterRepositoryError>;
+}
+
+/// Conta do CApp que pode ser indicada para a gestão inicial.
+#[derive(Debug)]
+pub struct InitialMemberOption {
+    /// Identificador interno usado para vincular o integrante.
+    pub id: AccountId,
+    /// Apelido público usado para identificar o integrante na busca.
+    pub nickname: String,
+}
+
+/// Curso da instituição disponível para seleção durante o cadastro de um CA.
+#[derive(Debug)]
+pub struct OfferedCourse {
+    /// Identificador do curso no catálogo.
+    pub id: CourseId,
+    /// Nome de exibição adotado no CApp.
+    pub name: String,
+}
+
+/// Dados de um CA exibidos no seletor de navegação.
+#[derive(Debug, sqlx::FromRow)]
+pub struct AcademicCenterSummary {
+    /// Identificador do contexto usado nas requisições.
+    pub id: Uuid,
+    /// Nome do CA.
+    pub name: String,
+    /// Sigla, quando cadastrada.
+    pub acronym: Option<String>,
+    /// Indicação do vínculo com o curso quando devolvido em uma busca.
+    pub represents_course: Option<bool>,
+}
+
+/// Consulta da lista de CAs disponíveis para navegação.
+#[async_trait]
+pub trait AcademicCenterCatalog: Send + Sync {
+    /// Lista até `limit` CAs ativos que correspondem à busca por nome ou sigla,
+    /// pulando `offset` resultados da mesma ordenação.
+    async fn list_active(
+        &self,
+        institution_id: Uuid,
+        search: &str,
+        limit: u32,
+        offset: i64,
+        verified_course: Option<&str>,
+    ) -> Result<Vec<AcademicCenterSummary>, AcademicCenterRepositoryError>;
+}
+
 /// Contrato de persistência para armazenamento e consulta de mandatos de gestão.
 #[async_trait]
 pub trait MandateRepository: Send + Sync {
@@ -302,7 +413,7 @@ pub trait RoleRepositoryPort: Send + Sync {
     async fn save_role(&self, role: &Role) -> Result<(), RoleRepositoryError>;
 
     /// Busca um cargo pelo seu identificador único.
-    async fn find_role_by_id(&self, id: Uuid) -> Result<Option<Role>, RoleRepositoryError>;
+    async fn find_role_by_id(&self, id: RoleId) -> Result<Option<Role>, RoleRepositoryError>;
 
     /// Lista todos os cargos vinculados a um Centro Acadêmico específico.
     async fn find_roles_by_ca_id(&self, ca_id: Uuid) -> Result<Vec<Role>, RoleRepositoryError>;
@@ -315,7 +426,7 @@ pub trait RoleRepositoryPort: Send + Sync {
     ) -> Result<Option<Role>, RoleRepositoryError>;
 
     /// Remove um cargo administrativo do CA.
-    async fn delete_role(&self, id: Uuid) -> Result<(), RoleRepositoryError>;
+    async fn delete_role(&self, id: RoleId) -> Result<(), RoleRepositoryError>;
 }
 /// Porta para repositório de vinculação de integrantes e histórico administrativo.
 #[async_trait]
@@ -355,7 +466,7 @@ pub trait RoleAssignmentRepositoryPort: Send + Sync {
     /// Lista as vinculações ativas para um cargo específico.
     async fn find_active_by_role_id(
         &self,
-        role_id: Uuid,
+        role_id: RoleId,
     ) -> Result<Vec<RoleAssignment>, RoleAssignmentRepositoryError>;
 
     /// Revoga uma vinculação pelo seu identificador, marcando a data de término sem remover o registro.
@@ -364,4 +475,21 @@ pub trait RoleAssignmentRepositoryPort: Send + Sync {
         id: Uuid,
         revoked_at: DateTime<Utc>,
     ) -> Result<(), RoleAssignmentRepositoryError>;
+}
+
+/// Consulta das ofertas de cursos de uma instituição.
+#[async_trait]
+pub trait InstitutionCourseRepository: Send + Sync {
+    /// Lista os cursos ofertados pela instituição em ordem de nome de exibição.
+    async fn list_offered_courses(
+        &self,
+        institution_id: InstitutionId,
+    ) -> Result<Vec<OfferedCourse>, InstitutionCourseRepositoryError>;
+
+    /// Verifica todos os IDs em uma consulta. Uma lista vazia retorna `true`.
+    async fn offers_all_courses(
+        &self,
+        institution_id: InstitutionId,
+        course_ids: &[CourseId],
+    ) -> Result<bool, InstitutionCourseRepositoryError>;
 }

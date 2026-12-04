@@ -48,6 +48,8 @@ Iterable<File> _sources(String root) => Directory(root)
 void main() {
   test('aplicação não depende de outras camadas ou módulos', () {
     for (final module in [
+      'ca',
+      'news',
       'identity',
       'elections',
       'events',
@@ -75,7 +77,7 @@ void main() {
         .absolute
         .uri
         .toString();
-    for (final moduleName in ['identity', 'events', 'demands']) {
+    for (final moduleName in ['identity', 'events', 'demands', 'ca', 'news']) {
       final moduleRoot = Directory('lib/src/modules/$moduleName').absolute.uri
           .toString();
       for (final source in _sources(
@@ -163,6 +165,10 @@ void main() {
 
   test('as APIs públicas exportam apenas suas camadas correspondentes', () {
     for (final api in [
+      ('lib/src/modules/ca/ca.dart', 'application/'),
+      ('lib/src/modules/ca/ca_widgets.dart', 'presentation/'),
+      ('lib/src/modules/news/news.dart', 'application/'),
+      ('lib/src/modules/news/news_widgets.dart', 'presentation/'),
       ('lib/src/modules/identity/identity.dart', 'application/'),
       ('lib/src/modules/identity/identity_widgets.dart', 'presentation/'),
       ('lib/src/modules/elections/elections.dart', 'application/'),

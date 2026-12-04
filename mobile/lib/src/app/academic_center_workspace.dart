@@ -1,0 +1,175 @@
+/// Compartilha um único Centro Acadêmico entre as abas da conta autenticada.
+///
+/// A composição fornece o conteúdo das abas. Este widget restaura a escolha
+/// associada à sessão e apresenta a ação de troca no cabeçalho. O seletor
+/// consulta o catálogo pela mesma conta que fará as requisições nas abas.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../modules/identity/identity.dart';
+import '../modules/identity/identity_widgets.dart';
+
+/// Constrói a área principal com o CA atual e a ação do cabeçalho.
+typedef AcademicCenterWorkspaceBuilder = Widget Function(
+  AcademicCenterOption? center,
+  Widget action,
+  bool restoring,
+);
+
+/// Mantém a escolha enquanto a conta ocupa a área autenticada.
+class AcademicCenterWorkspace extends StatefulWidget {
+  const AcademicCenterWorkspace({
+    super.key,
+    required this.state,
+    required this.controller,
+    required this.builder,
+  });
+
+  final SessionSignedIn state;
+  final SessionController controller;
+  final AcademicCenterWorkspaceBuilder builder;
+
+  @override
+  State<AcademicCenterWorkspace> createState() =>
+      _AcademicCenterWorkspaceState();
+}
+
+class _AcademicCenterWorkspaceState extends State<AcademicCenterWorkspace> {
+  AcademicCenterOption? _center;
+  bool _restoring = true;
+  bool _restoreFailed = false;
+  int _revision = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.state.isBusy) unawaited(_restore());
+  }
+
+  @override
+  void didUpdateWidget(covariant AcademicCenterWorkspace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state.verification?.institution.id !=
+        widget.state.verification?.institution.id) {
+      _center = null;
+      _restoring = true;
+      _revision++;
+      if (!widget.state.isBusy) unawaited(_restore());
+    } else if (oldWidget.state.isBusy &&
+        !widget.state.isBusy &&
+        _center == null &&
+        (_restoring || _restoreFailed)) {
+      unawaited(_restore());
+    }
+  }
+
+  Future<void> _restore() async {
+    final revision = ++_revision;
+    try {
+      final center = await widget.controller.restoreAcademicCenter();
+      if (!mounted || revision != _revision) return;
+      setState(() {
+        _center = center;
+        _restoring = false;
+        _restoreFailed = false;
+      });
+      if (center != null) unawaited(_remember(center, reportFailure: false));
+    } on Exception {
+      if (!mounted || revision != _revision) return;
+      setState(() {
+        _restoring = false;
+        _restoreFailed = true;
+      });
+    }
+  }
+
+  Future<void> _select() async {
+    final institution = widget.state.verification?.institution.id;
+    final center = await showAcademicCenterPicker(
+      context,
+      load: widget.controller.listAcademicCenters,
+      selectedId: _center?.id,
+    );
+    if (!mounted ||
+        center == null ||
+        widget.state.isBusy ||
+        institution != widget.state.verification?.institution.id) {
+      return;
+    }
+
+    ++_revision;
+    setState(() {
+      _center = center;
+      _restoring = false;
+      _restoreFailed = false;
+    });
+
+    await _remember(center, reportFailure: true);
+  }
+
+  Future<void> _remember(
+    AcademicCenterOption center, {
+    required bool reportFailure,
+  }) async {
+    try {
+      await widget.controller.rememberAcademicCenter(center);
+    } on Exception {
+      if (!mounted || !reportFailure) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Não foi possível guardar o CA selecionado.'),
+        ),
+      );
+    }
+  }
+
+  String? get _initials {
+    final center = _center;
+    if (center == null) return null;
+    if (center.acronym case final acronym? when acronym.trim().isNotEmpty) {
+      return acronym.toUpperCase();
+    }
+    return center.name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .take(2)
+        .map((word) => word.characters.first)
+        .join()
+        .toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final initials = _initials;
+    return widget.builder(
+      _center,
+      Padding(
+        padding: const EdgeInsetsDirectional.only(end: 8),
+        child: IconButton(
+          tooltip: _center == null
+              ? 'Selecionar Centro Acadêmico'
+              : 'Trocar Centro Acadêmico. Atual: ${_center!.name}',
+          onPressed: widget.state.isBusy ? null : _select,
+          icon: CircleAvatar(
+            radius: 18,
+            backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+            foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
+            child: initials == null
+                ? const Icon(Icons.apartment, size: 18)
+                : Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(initials),
+                    ),
+                  ),
+          ),
+        ),
+      ),
+      _restoring,
+    );
+  }
+}

@@ -1,20 +1,261 @@
 //! Contratos JSON (DTOs) do módulo de Centros Acadêmicos.
 //!
-//! Define as estruturas de requisição e resposta para configuração inicial
-//! e consulta do mandato de gestão do Centro Acadêmico.
+//! Os DTOs de catálogo e criação ligam o seletor e o formulário de CA aos
+//! serviços de aplicação. Os DTOs de mandatos e enquetes representam os dados
+//! públicos depois do cadastro, durante a gestão do CA.
 
-use crate::modules::ca::domain::entities::Mandate;
-use crate::modules::ca::domain::entities::MandateMember;
-use crate::modules::ca::domain::entities::PollOptionResult;
-use crate::modules::ca::domain::entities::PollResults;
-use crate::modules::ca::domain::entities::PollVote;
-use crate::modules::ca::domain::entities::StudentPoll;
-use chrono::DateTime;
-use chrono::NaiveDate;
-use chrono::Utc;
-use serde::Deserialize;
-use serde::Serialize;
+use std::collections::HashSet;
+
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::modules::ca::{
+    application::{
+        AcademicCenterSummary, InitialMemberOption,
+        commands::{ConfigureInitialAcademicCenterCommand, InitialRole, InitialRoleDefinition},
+        services::academic_centers::CreationOptions,
+    },
+    domain::{
+        entities::{
+            Mandate, MandateMember, Permission, PollOptionResult, PollResults, PollVote,
+            StudentPoll,
+        },
+        ids::{AcademicCenterId, AccountId, CourseId, RoleTemplateId},
+    },
+};
+
+/// Filtros opcionais extraídos da query de listagem dos CAs ativos.
+#[derive(Debug, Deserialize)]
+pub(super) struct ListAcademicCentersParams {
+    /// Trecho do nome ou da sigla.
+    pub(super) search: Option<String>,
+    /// Máximo de resultados na página.
+    pub(super) limit: Option<u32>,
+    /// Número da página. A primeira página é 1.
+    pub(super) page: Option<u32>,
+}
+
+/// CA exibido no seletor, com indicação de curso quando calculada.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct AcademicCenterSummaryResponse {
+    /// Identificador do CA usado como contexto.
+    id: Uuid,
+    /// Nome oficial exibido no seletor.
+    name: String,
+    /// Sigla, quando cadastrada.
+    acronym: Option<String>,
+    /// Se o CA representa o curso verificado, quando a consulta calcula essa relação.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    represents_course: Option<bool>,
+}
+
+impl From<AcademicCenterSummary> for AcademicCenterSummaryResponse {
+    /// Preserva o resumo retornado pelo catálogo sem expor a entidade completa.
+    fn from(summary: AcademicCenterSummary) -> Self {
+        Self {
+            id: summary.id,
+            name: summary.name,
+            acronym: summary.acronym,
+            represents_course: summary.represents_course,
+        }
+    }
+}
+
+/// Dados do formulário de CA, sem instituição ou autoria declaradas pelo cliente.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct CreateAcademicCenterRequest {
+    /// Nome oficial informado no cadastro.
+    name: String,
+    /// Sigla opcional.
+    acronym: Option<String>,
+    /// Descrição institucional opcional. O valor omitido é vazio.
+    #[serde(default)]
+    description: String,
+    /// Cursos escolhidos no catálogo da instituição.
+    course_ids: Vec<CourseId>,
+    /// Cargos solicitados e integrantes indicados para a gestão inicial.
+    initial_management: Vec<InitialRoleRequest>,
+}
+
+impl From<CreateAcademicCenterRequest> for ConfigureInitialAcademicCenterCommand {
+    /// Transfere os dados JSON para o caso de uso. A validação do contexto fica no serviço.
+    fn from(request: CreateAcademicCenterRequest) -> Self {
+        Self {
+            name: request.name,
+            acronym: request.acronym,
+            description: request.description,
+            course_ids: request.course_ids,
+            initial_management: request
+                .initial_management
+                .into_iter()
+                .map(InitialRole::from)
+                .collect(),
+        }
+    }
+}
+
+/// Define um cargo e indica os UUIDs das contas que o ocuparão.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InitialRoleRequest {
+    /// Modelo padrão ou definição de um cargo personalizado.
+    definition: InitialRoleDefinitionRequest,
+    /// UUIDs das contas que receberão o cargo.
+    user_ids: Vec<AccountId>,
+}
+
+/// A propriedade JSON `kind` distingue um modelo padrão de um cargo personalizado.
+#[derive(Debug, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum InitialRoleDefinitionRequest {
+    /// Cria um cargo usando o nome e as permissões do modelo.
+    Template {
+        /// Modelo oferecido nas opções de cadastro.
+        template_id: RoleTemplateId,
+    },
+    /// Cria um cargo específico da nova gestão.
+    Custom {
+        /// Nome escolhido para o cargo.
+        name: String,
+        /// Permissões de gestão escolhidas para o cargo.
+        permissions: HashSet<Permission>,
+    },
+}
+
+impl From<InitialRoleRequest> for InitialRole {
+    /// Converte a variante do JSON e preserva as contas a vincular.
+    fn from(request: InitialRoleRequest) -> Self {
+        let definition = match request.definition {
+            InitialRoleDefinitionRequest::Template { template_id } => {
+                InitialRoleDefinition::Template { template_id }
+            }
+            InitialRoleDefinitionRequest::Custom { name, permissions } => {
+                InitialRoleDefinition::Custom { name, permissions }
+            }
+        };
+
+        Self {
+            definition,
+            user_ids: request.user_ids,
+        }
+    }
+}
+
+/// Identificador definitivo do CA após a confirmação da transação.
+#[derive(Debug, Serialize)]
+pub(super) struct CreateAcademicCenterResponse {
+    /// UUID retornado pelo PostgreSQL ao criar o CA.
+    pub(super) id: AcademicCenterId,
+}
+
+/// Opções de catálogo e gestão para um cadastro de CA.
+#[derive(Debug, Serialize)]
+pub(super) struct CreationOptionsResponse {
+    /// Cursos que o CA pode representar.
+    courses: Vec<CourseOptionResponse>,
+    /// Cargos padrão e exigências de preenchimento.
+    templates: Vec<RoleTemplateResponse>,
+    /// Permissões exibidas ao criar cargos personalizados.
+    permissions: Vec<RolePermissionResponse>,
+}
+
+/// Curso ofertado que pode ser selecionado no formulário.
+#[derive(Debug, Serialize)]
+struct CourseOptionResponse {
+    /// UUID enviado na seleção dos cursos.
+    id: CourseId,
+    /// Nome de exibição do curso no CApp.
+    name: String,
+}
+
+/// Modelo de cargo e sinalização de vínculo obrigatório no cadastro.
+#[derive(Debug, Serialize)]
+struct RoleTemplateResponse {
+    /// UUID do modelo usado na requisição de criação.
+    id: RoleTemplateId,
+    /// Nome do cargo na gestão inicial.
+    name: &'static str,
+    /// Se o cargo exige pelo menos um integrante.
+    required: bool,
+}
+
+/// Permissão atribuível a um cargo personalizado e seu nome de exibição.
+#[derive(Debug, Serialize)]
+struct RolePermissionResponse {
+    /// Código JSON aceito na requisição para o cargo personalizado.
+    id: Permission,
+    /// Descrição da capacidade concedida.
+    name: &'static str,
+}
+
+impl From<CreationOptions> for CreationOptionsResponse {
+    /// Serializa IDs e textos públicos, usando a mesma permissão aceita pelo POST.
+    fn from(options: CreationOptions) -> Self {
+        Self {
+            courses: options
+                .courses
+                .into_iter()
+                .map(|course| CourseOptionResponse {
+                    id: course.id,
+                    name: course.name,
+                })
+                .collect(),
+            templates: options
+                .templates
+                .into_iter()
+                .map(|template| RoleTemplateResponse {
+                    id: template.id,
+                    name: template.name,
+                    required: template.required,
+                })
+                .collect(),
+            permissions: options
+                .permissions
+                .into_iter()
+                .map(|permission| RolePermissionResponse {
+                    id: permission,
+                    name: permission.description(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Filtro por apelido para a busca de integrantes da gestão.
+#[derive(Debug, Deserialize)]
+pub(super) struct InitialMembersParams {
+    /// Trecho do apelido. A ausência do termo equivale a uma busca vazia.
+    #[serde(default)]
+    pub(super) search: String,
+}
+
+/// Identifica uma conta pelo UUID interno e pelo apelido público.
+#[derive(Debug, Serialize)]
+pub(super) struct InitialMemberResponse {
+    /// UUID da conta interna para uso na atribuição do cargo.
+    id: AccountId,
+    /// Apelido público exibido nos resultados da busca.
+    nickname: String,
+}
+
+impl From<InitialMemberOption> for InitialMemberResponse {
+    /// Publica o apelido e o identificador que o formulário usa no POST.
+    fn from(member: InitialMemberOption) -> Self {
+        Self {
+            id: member.id,
+            nickname: member.nickname,
+        }
+    }
+}
+
 /// Corpo da requisição de configuração inicial do mandato da gestão.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

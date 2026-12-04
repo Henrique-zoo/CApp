@@ -22,9 +22,8 @@ use crate::modules::identity::{
     domain::{
         UserStatus,
         entities::{
-            institution::Institution,
-            institutional_verification::InstitutionalVerification,
-            user::{ProfileCompletion, User},
+            institution::Institution, institutional_verification::InstitutionalVerification,
+            user::User,
         },
     },
 };
@@ -196,8 +195,6 @@ async fn missing_microsoft_identity_stops_before_graph() {
 
     verifier.expect_verify().times(1).returning(|_| {
         Ok(VerifiedIdentity {
-            email: None,
-            sign_in_provider: None,
             firebase_uid: FIREBASE_UID.into(),
             microsoft_object_id: None,
         })
@@ -228,8 +225,6 @@ async fn malformed_microsoft_identity_is_rejected() {
 
     verifier.expect_verify().times(1).returning(|_| {
         Ok(VerifiedIdentity {
-            email: None,
-            sign_in_provider: None,
             firebase_uid: FIREBASE_UID.into(),
             microsoft_object_id: Some("not-a-uuid".into()),
         })
@@ -387,7 +382,7 @@ async fn positive_membership_cannot_authorize_when_evidence_was_not_saved() {
 
 /// Verifica a autenticação com evidência positiva, compatível e ainda vigente.
 ///
-/// Exige uma consulta pelo UID Firebase e confere UID e instituição retornados.
+/// Exige uma consulta pelo UID Firebase e confere o UUID interno, o UID e a instituição.
 /// O caso de uso não recebe diretório Microsoft; nenhuma nova consulta ao Graph
 /// ou gravação de evidência é necessária.
 #[tokio::test]
@@ -405,6 +400,7 @@ async fn valid_persisted_evidence_allows_later_requests_without_graph() {
         .expect("verificação positiva válida deve liberar acesso");
 
     assert_eq!(authenticated.firebase_uid, FIREBASE_UID);
+    assert_eq!(authenticated.user_id, USER_ID);
     assert_eq!(authenticated.institution_id, institution_id());
 }
 
@@ -724,8 +720,6 @@ async fn request_authentication_rejects_missing_linked_microsoft_id() {
 
     verifier.expect_verify().times(1).returning(|_| {
         Ok(VerifiedIdentity {
-            email: None,
-            sign_in_provider: None,
             firebase_uid: FIREBASE_UID.into(),
             microsoft_object_id: None,
         })
@@ -993,17 +987,8 @@ async fn graph_email_is_transient_and_only_suggested_for_incomplete_accounts() {
             let mut user = User::provisioned(Uuid::nil(), uid.into(), Utc::now());
 
             if complete {
-                user.complete_profile(
-                    ProfileCompletion {
-                        nickname: "Pessoa".into(),
-                        current_semester: 4,
-                        institution_entry_semester: "2024.1".into(),
-                        name: None,
-                    },
-                    "escolhido@example.test",
-                    Utc::now(),
-                )
-                .unwrap();
+                user.complete_profile(None, "Pessoa".into(), 4, "2024.1".into(), None, Utc::now())
+                    .unwrap();
             }
 
             Ok(user)
@@ -1025,7 +1010,7 @@ async fn graph_email_is_transient_and_only_suggested_for_incomplete_accounts() {
         assert_eq!(result.suggested_email.as_deref(), expected);
 
         if complete {
-            assert_eq!(result.user.email(), Some("escolhido@example.test"));
+            assert_eq!(result.user.email(), None);
         }
     }
 }

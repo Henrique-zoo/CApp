@@ -1,17 +1,21 @@
-//! Publica links e PDFs e recupera apenas conteúdos publicados no contexto.
+//! Coordena a publicação e o acesso ao acervo acadêmico de um CA.
+//!
+//! As leituras autorizam a conta no contexto antes de devolver metadados ou
+//! bytes. A escrita recebe o conteúdo já separado pelo adaptador HTTP, valida
+//! texto, disciplinas, link ou PDF e delega a confirmação ao repositório.
+//! O armazenamento privado é uma porta própria, usada somente para arquivos.
 
 use chrono::Utc;
 use sha2::{Digest, Sha256};
 use url::Url;
 use uuid::Uuid;
 
-use crate::modules::materials::domain::entities::{
-    StudyMaterial, StudyMaterialContent, StudyMaterialStatus,
-};
-
 use super::ports::{
     MaterialAccount, MaterialCenter, MaterialDiscipline, MaterialFile, MaterialRepository,
     MaterialStorage, Publication, PublishedMaterial,
+};
+use crate::modules::materials::domain::entities::{
+    StudyMaterial, StudyMaterialContent, StudyMaterialStatus,
 };
 
 /// Limite de bytes do PDF, antes do encapsulamento multipart.
@@ -82,7 +86,12 @@ pub struct PublishedPage {
 pub async fn centers(
     repository: &impl MaterialRepository,
     account: MaterialAccount,
+    ca_id: Option<Uuid>,
 ) -> Result<Vec<MaterialCenter>, MaterialError> {
+    if let Some(ca_id) = ca_id {
+        return Ok(vec![repository.center(account, ca_id).await?]);
+    }
+
     repository.centers(account).await
 }
 
@@ -153,7 +162,22 @@ pub async fn authorize_publication(
     }
 }
 
-/// Valida, disponibiliza o conteúdo e publica em nome da conta autenticada.
+/// Valida o conteúdo e publica em nome de `account` no contexto `ca_id`.
+///
+/// `input` reúne metadados e disciplina e `upload` carrega o link ou o PDF.
+/// Para arquivos, a aplicação valida o PDF e grava o conteúdo por digest no
+/// storage antes de avançar para a transação de metadados. Uma falha de
+/// persistência após essa etapa pode deixar um arquivo sem publicação.
+///
+/// # Retorno
+///
+/// Publicação confirmada, indicando se a chave `request_id` gerou uma entrada
+/// nova ou recuperou uma publicação anterior.
+///
+/// # Erros
+///
+/// Propaga falta de permissão, disciplina ou conteúdo inválidos, conflito de
+/// idempotência e falhas do storage ou PostgreSQL.
 pub async fn publish(
     repository: &impl MaterialRepository,
     storage: Option<&dyn MaterialStorage>,
@@ -241,7 +265,11 @@ pub async fn change_discipline(
         .await
 }
 
-/// Recupera os bytes após verificar contexto e publicação.
+/// Lê os metadados e os bytes de um PDF publicado no CA identificado.
+///
+/// Autoriza o acesso antes de abrir o arquivo. Link, CA ou material
+/// indisponível são tratados pelo fluxo de consulta. Para um PDF, storage
+/// ausente, erro de leitura ou conteúdo inconsistente impedem o download.
 pub async fn download(
     repository: &impl MaterialRepository,
     storage: Option<&dyn MaterialStorage>,

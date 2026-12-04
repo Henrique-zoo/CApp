@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::modules::identity::{
     application::{
+        commands::ProfileCompletion,
         ports::{InstitutionalAffiliation, InstitutionalProfile},
         services::authentication::{InstitutionalAuthResult, InstitutionalVerificationResult},
     },
@@ -215,8 +216,8 @@ where
 /// Conta interna sem credenciais ou identificadores dos provedores.
 ///
 /// Os campos acadêmicos e de entrada podem ser nulos enquanto a conta está
-/// incompleta. O e-mail é o endereço da credencial interna confirmado pelo backend;
-/// não há curso declarado nem segundo contato institucional neste contrato.
+/// incompleta. O e-mail, quando disponível, preserva o endereço interno
+/// registrado anteriormente. Os métodos de entrada são gerenciados pelo Firebase.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct UserResponse {
@@ -227,6 +228,7 @@ pub(super) struct UserResponse {
     email: Option<String>,
     current_semester: Option<i32>,
     institution_entry_semester: Option<String>,
+    favorite_academic_center_id: Option<Uuid>,
     status: &'static str,
 }
 
@@ -244,6 +246,7 @@ impl From<User> for UserResponse {
             email: user.email().map(str::to_owned),
             current_semester: user.current_semester(),
             institution_entry_semester: user.institution_entry_semester().map(str::to_owned),
+            favorite_academic_center_id: user.favorite_academic_center_id(),
             status: match user.status() {
                 UserStatus::Incomplete => "incomplete",
                 UserStatus::Active => "active",
@@ -269,9 +272,24 @@ pub(super) struct AccountSessionResponse {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct CompleteProfileRequest {
-    /// Aceitos apenas se o atributo correspondente estiver ausente na evidência.
+    /// Aceito apenas se o nome estiver ausente na evidência.
     pub name: Option<String>,
     pub nickname: String,
     pub current_semester: i32,
     pub institution_entry_semester: String,
+    /// CA ativo da instituição, se o usuário escolher um favorito.
+    pub favorite_academic_center_id: Option<Uuid>,
+}
+
+impl From<CompleteProfileRequest> for ProfileCompletion {
+    /// Move os valores recebidos para o comando de conclusão do perfil.
+    fn from(dto: CompleteProfileRequest) -> Self {
+        Self {
+            name: dto.name,
+            nickname: dto.nickname,
+            current_semester: dto.current_semester,
+            institution_entry_semester: dto.institution_entry_semester,
+            favorite_academic_center_id: dto.favorite_academic_center_id,
+        }
+    }
 }

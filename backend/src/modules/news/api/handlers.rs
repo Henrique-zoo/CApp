@@ -39,7 +39,7 @@ async fn authenticate_actor(
 
     crate::modules::identity::api::extractors::AuthenticatedAccount::authenticate(headers, state)
         .await
-        .map(|account| account.account_id)
+        .map(|account| account.account_id())
         .map_err(|error| {
             (
                 error.into_response().status(),

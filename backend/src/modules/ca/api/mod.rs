@@ -1,21 +1,47 @@
 //! Camada HTTP do módulo de Centros Acadêmicos.
 //!
 //! [`dto`] contém os contratos de entrada e saída JSON;
-//! [`handlers`] adapta as requisições HTTP aos casos de uso de Centro Acadêmico e mandato.
+//! [`handlers`] adapta as requisições aos casos de uso de catálogo, mandatos
+//! e consultas estudantis.
 
-pub use crate::api::auth::ActiveCaContext;
-pub use crate::api::auth::AuthorizationErrorResponse;
-pub use crate::api::auth::RequirePermission;
-pub use crate::api::auth::require_permission_middleware;
+use axum::{
+    Router,
+    routing::{get, post},
+};
+
 use crate::api::state::AppState;
-use axum::Router;
-use axum::routing::get;
-use axum::routing::post;
+
 pub mod dto;
+mod error;
 pub mod handlers;
-/// Monta o roteador Axum com os endpoints de Centros Acadêmicos e mandatos de gestão.
+
+/// Monta o grupo de rotas para catálogo, cadastro, mandatos e enquetes.
+///
+/// Os endpoints `creation-options` e `creation-members` alimentam o formulário.
+/// `POST /academic-centers` registra o CA e a composição inicial juntos. Os
+/// cargos personalizados enviados nesse endpoint pertencem ao CA criado.
+///
+/// As rotas individuais recebem o identificador do CA no caminho. O router
+/// global fornece [`AppState`] e aplica o App Check. Cada handler adota o
+/// extrator de conta ou identidade institucional adequado à operação.
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route(
+            "/academic-centers/creation-options",
+            get(handlers::creation_options),
+        )
+        .route(
+            "/academic-centers/creation-members",
+            get(handlers::find_initial_members),
+        )
+        .route(
+            "/academic-centers",
+            get(handlers::list_academic_centers).post(handlers::create_academic_center),
+        )
+        .route(
+            "/academic-centers/{id}",
+            get(handlers::get_active_academic_center),
+        )
         .route(
             "/academic-centers/{id}/mandates",
             post(handlers::configure_initial_mandate).get(handlers::list_mandates),

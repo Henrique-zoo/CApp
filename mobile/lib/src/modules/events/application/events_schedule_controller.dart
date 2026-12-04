@@ -50,6 +50,19 @@ final class EventsScheduleController extends ChangeNotifier {
   bool _isSavingEvent = false;
   EventQueryException? _error;
   int _loadGeneration = 0;
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _loadGeneration++;
+    super.dispose();
+  }
 
   /// Centros Acadêmicos disponíveis para seleção na agenda.
   List<AcademicCenterContext> get academicCenters => _academicCenters;

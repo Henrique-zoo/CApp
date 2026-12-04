@@ -10,6 +10,12 @@ use cucumber::{given, then, when};
 use super::pending_step;
 use crate::support::AppWorld;
 
+/// Pendente: catálogo de cursos da instituição que o estudante pode selecionar no cadastro.
+#[given(regex = r#"^que a instituição do estudante possui os seguintes cursos cadastrados:$"#)]
+fn given_cursos_da_instituicao_do_estudante(_world: &mut AppWorld) {
+    pending_step("que a instituição do estudante possui os seguintes cursos cadastrados:");
+}
+
 /// Pendente: que encerrei minha sessão no aplicativo.
 #[given(regex = r#"^que encerrei minha sessão no aplicativo$"#)]
 fn given_que_encerrei_minha_sessao_no_aplicativo(_world: &mut AppWorld) {
@@ -57,6 +63,12 @@ fn then_o_ca_deve_possuir_a_descricao_institucional_informada(_world: &mut AppWo
     pending_step("o CA deve possuir a descrição institucional informada");
 }
 
+/// Pendente: verifica se o cadastro vinculou todos e somente os cursos selecionados.
+#[then(regex = r#"^o CA deve representar exatamente os cursos selecionados$"#)]
+fn then_o_ca_deve_representar_os_cursos_selecionados(_world: &mut AppWorld) {
+    pending_step("o CA deve representar exatamente os cursos selecionados");
+}
+
 /// Pendente: o CA deve possuir a sigla {string}.
 #[then(regex = r#"^o CA deve possuir a sigla "([^"]*)"$"#)]
 fn then_o_ca_deve_possuir_a_sigla_valor(_world: &mut AppWorld, _value_1: String) {
@@ -99,6 +111,16 @@ fn then_o_cadastro_deve_ser_recusado_informando_que_o_nome_oficial_e_obrigatorio
     _world: &mut AppWorld,
 ) {
     pending_step("o cadastro deve ser recusado informando que o nome oficial é obrigatório");
+}
+
+/// Pendente: confere a mensagem de validação para a ausência de cursos representados.
+#[then(
+    regex = r#"^o cadastro deve ser recusado informando que pelo menos um curso deve ser selecionado$"#
+)]
+fn then_o_cadastro_deve_exigir_pelo_menos_um_curso(_world: &mut AppWorld) {
+    pending_step(
+        "o cadastro deve ser recusado informando que pelo menos um curso deve ser selecionado",
+    );
 }
 
 /// Pendente: o cadastro deve ser recusado informando que o usuário não foi encontrado.
@@ -174,10 +196,22 @@ fn when_nao_informa_uma_sigla_para_o_novo_ca(_world: &mut AppWorld) {
     pending_step("não informa uma sigla para o novo CA");
 }
 
+/// Pendente: seleciona na tabela os cursos que o novo CA deve representar.
+#[when(regex = r#"^seleciona os seguintes cursos para o novo CA:$"#)]
+fn when_seleciona_os_cursos_para_o_novo_ca(_world: &mut AppWorld) {
+    pending_step("seleciona os seguintes cursos para o novo CA:");
+}
+
 /// Pendente: tenta cadastrar o CA {string}.
 #[when(regex = r#"^tenta cadastrar o CA "([^"]*)"$"#)]
 fn when_tenta_cadastrar_o_ca_valor(_world: &mut AppWorld, _value_1: String) {
     pending_step("tenta cadastrar o CA {string}");
+}
+
+/// Pendente: tenta cadastrar o CA com os demais dados válidos e a seleção de cursos vazia.
+#[when(regex = r#"^tenta cadastrar o CA "([^"]*)" sem selecionar cursos$"#)]
+fn when_tenta_cadastrar_ca_sem_cursos(_world: &mut AppWorld, _acronym: String) {
+    pending_step("tenta cadastrar o CA {string} sem selecionar cursos");
 }
 
 /// Pendente: tenta cadastrar um CA com a sigla {string} sem informar o nome oficial.

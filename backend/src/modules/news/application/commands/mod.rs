@@ -16,6 +16,34 @@ use crate::modules::news::{
     domain::{NewsArticle, NewsStatus},
 };
 
+/// Dados de uma notícia nova e decisão sobre seu primeiro estado editorial.
+#[derive(Debug)]
+pub struct CreateNewsArticleCommand {
+    /// Conta autenticada que será registrada como autora.
+    pub author_id: Uuid,
+    /// Instituição confirmada da conta que está criando a notícia.
+    pub institution_id: Uuid,
+    /// CA ativo selecionado para receber a notícia.
+    pub ca_id: Uuid,
+    /// Título informado no formulário.
+    pub title: String,
+    /// Conteúdo informado no formulário.
+    pub body: String,
+    /// Estado pretendido após validar a autorização e o conteúdo.
+    pub destination: NewNewsStatus,
+}
+
+/// Estados que uma notícia pode assumir na primeira gravação.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewNewsStatus {
+    /// Guarda a notícia para submissão posterior.
+    Draft,
+    /// Envia a notícia à gestão para homologação.
+    PendingReview,
+    /// Publica imediatamente quando a conta tem a permissão correspondente.
+    Published,
+}
+
 /// Comando para publicar um artigo de notícia existente.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublishNewsArticleCommand {

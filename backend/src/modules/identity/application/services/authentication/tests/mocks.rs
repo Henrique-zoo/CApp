@@ -45,7 +45,7 @@ mock! {
 
     #[async_trait::async_trait]
     impl UserRepository for Repositories {
-        async fn update_profile(&self, user: &User) -> Result<bool, UserRepositoryError>;
+        async fn update_profile(&self, user: &User, new_favorite: Option<Uuid>) -> Result<Option<User>, UserRepositoryError>;
         async fn provision(&self, uid: &str) -> Result<User, UserRepositoryError>;
         async fn get_by_firebase_uid(&self, uid: &str) -> Result<Option<User>, UserRepositoryError>;
     }

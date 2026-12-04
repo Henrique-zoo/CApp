@@ -22,7 +22,8 @@
 ///
 /// ## Área principal atual
 ///
-/// A área pronta começa em Início, com rodapé para alternar entre Início e Conta.
+/// A área pronta começa em Início. O cabeçalho permite trocar o Centro
+/// Acadêmico que orienta a navegação entre as abas do rodapé.
 /// A página Conta apresenta o perfil. Um aviso persistente de acesso limitado
 /// acompanha todas as abas quando não há grupo e curso institucionais confirmados.
 /// Falha exclusiva de persistência acrescenta um aviso e preserva a entrada na
@@ -53,6 +54,12 @@ import 'session_gate.dart';
 import 'theme.dart';
 import 'main_page.dart';
 
+/// Fornece a área principal com a conta atual e a ação de saída da sessão.
+typedef SignedInWorkspaceBuilder = Widget Function(
+  SessionSignedIn state,
+  Future<void> Function(AccountSignOutMode) onSignOut,
+);
+
 /// Apresenta a interface correspondente à situação atual da sessão.
 ///
 /// Recebe controladores já iniciados. Não cria adaptadores, inicia serviços
@@ -70,12 +77,11 @@ class CApp extends StatelessWidget {
     required this.sessionController,
     required this.backendReadinessController,
     this.electionHome,
-    this.eventsHome,
     this.eventsHomeBuilder,
     this.materialsBuilder,
-    this.demandsHome,
     this.demandsHomeBuilder,
     this.faqHome,
+    this.workspaceBuilder,
   });
 
   /// Fonte do estado e das operações de entrada.
@@ -87,9 +93,6 @@ class CApp extends StatelessWidget {
   /// Conteúdo eleitoral apresentado no Início após o login institucional.
   final Widget? electionHome;
 
-  /// Agenda de eventos publicados apresentada na aba Eventos.
-  final Widget? eventsHome;
-
   /// Construtor opcional da aba Eventos com acesso ao estado autenticado da sessão.
   final Widget Function(BuildContext context, SessionSignedIn state)?
   eventsHomeBuilder;
@@ -97,15 +100,15 @@ class CApp extends StatelessWidget {
   /// Entrada do módulo de materiais vinculada à conta da sessão.
   final Widget Function(UuidValue)? materialsBuilder;
 
-  /// Conteúdo de demandas apresentado diretamente na aba Demandas.
-  final Widget? demandsHome;
-
   /// Construtor opcional da aba Demandas com acesso ao estado da sessão atual.
   final Widget Function(BuildContext context, SessionSignedIn state)?
   demandsHomeBuilder;
 
   /// Conteúdo de FAQ apresentado na aba FAQ.
   final Widget? faqHome;
+
+  /// Composição da navegação com o contexto acadêmico da sessão.
+  final SignedInWorkspaceBuilder? workspaceBuilder;
 
   /// Solicita saída apenas para uma conta conhecida e sem outra operação.
   ///
@@ -182,18 +185,20 @@ class CApp extends StatelessWidget {
           TemporaryWarning(
             warningId: warning,
             message: warning == null ? null : sessionFailureMessage(state),
-            child: MainPage(
-              state: state,
-              electionHome: electionHome,
-              eventsHome: eventsHomeBuilder?.call(context, state) ?? eventsHome,
-              materialsHome: student && accountId != null
-                  ? materialsBuilder?.call(accountId)
-                  : null,
-              demandsHome:
-                  demandsHomeBuilder?.call(context, state) ?? demandsHome,
-              faqHome: faqHome,
-              onSignOut: (mode) => _signOut(mode: mode),
-            ),
+            child:
+                workspaceBuilder?.call(state, (mode) => _signOut(mode: mode)) ??
+                MainPage(
+                  state: state,
+                  internalEmail: sessionController.internalEmail,
+                  electionHome: electionHome,
+                  eventsHomeBuilder: eventsHomeBuilder,
+                  demandsHomeBuilder: demandsHomeBuilder,
+                  materialsHome: student && accountId != null
+                      ? materialsBuilder?.call(accountId)
+                      : null,
+                  faqHome: faqHome,
+                  onSignOut: (mode) => _signOut(mode: mode),
+                ),
           ),
         );
       },
@@ -222,7 +227,8 @@ class CApp extends StatelessWidget {
   Widget _buildApplication(Widget home) {
     return MaterialApp(
       title: 'CApp',
-      theme: createDarkTheme(),
+      theme: createLightTheme(),
+      darkTheme: createDarkTheme(),
       builder: (context, child) => BackendReadinessNotice(
         controller: backendReadinessController,
         child: child!,

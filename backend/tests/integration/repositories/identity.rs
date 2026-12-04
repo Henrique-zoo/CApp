@@ -102,6 +102,13 @@ async fn legacy_evidence_migration(pool: &PgPool) {
             .unwrap();
 
     sqlx::raw_sql(include_str!(
+        "../../../migrations/20261019213000_create_academic_center_table.sql"
+    ))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+    sqlx::raw_sql(include_str!(
         "../../../migrations/20261111210000_provision_internal_users.sql"
     ))
     .execute(&mut *tx)
@@ -226,7 +233,7 @@ async fn legacy_evidence_migration(pool: &PgPool) {
 
 /// Provisionamento concorrente preserva UID, ID, status e os dados do perfil.
 async fn user_provisioning(pool: &PgPool, repo: &PgDatabase) {
-    use backend::modules::identity::domain::{UserStatus, entities::user::ProfileCompletion};
+    use backend::modules::identity::domain::UserStatus;
 
     let uid = Uuid::new_v4().to_string();
     let (a, b) = tokio::join!(repo.provision(&uid), repo.provision(&uid));
@@ -235,36 +242,61 @@ async fn user_provisioning(pool: &PgPool, repo: &PgDatabase) {
     assert_eq!(user.id(), b.unwrap().id());
     assert_eq!(user.status(), UserStatus::Incomplete);
 
+    assert_eq!(user.favorite_academic_center_id(), None);
+
+    let institution = fixture(pool, true).await.institution_id();
+    let favorite: Uuid = sqlx::query_scalar(
+        "INSERT INTO academic_center (institution_id, name) VALUES ($1, 'CA de teste') RETURNING id",
+    )
+    .bind(institution)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+
     let mut stale_copy = repo.provision(&uid).await.unwrap();
 
     user.complete_profile(
-        ProfileCompletion {
-            nickname: " Apelido ".into(),
-            current_semester: 3,
-            institution_entry_semester: "2024.1".into(),
-            name: Some("Nome declarado".into()),
-        },
-        "pessoal@example.test",
+        Some("Nome declarado".into()),
+        " Apelido ".into(),
+        3,
+        "2024.1".into(),
+        Some(favorite),
         Utc::now(),
     )
     .unwrap();
 
-    assert!(repo.update_profile(&user).await.unwrap());
+    assert!(
+        repo.update_profile(&user, Some(favorite))
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(repo.provision(&uid).await.unwrap().email(), None);
+
+    sqlx::query("UPDATE app_user SET email = $2 WHERE id = $1")
+        .bind(user.id())
+        .bind("pessoal@example.test")
+        .execute(pool)
+        .await
+        .unwrap();
 
     stale_copy
         .complete_profile(
-            ProfileCompletion {
-                nickname: "Apelido".into(),
-                current_semester: 3,
-                institution_entry_semester: "2024.1".into(),
-                name: Some("Nome declarado".into()),
-            },
-            "pessoal@example.test",
+            Some("Nome declarado".into()),
+            "Apelido".into(),
+            3,
+            "2024.1".into(),
+            None,
             Utc::now() + Duration::seconds(1),
         )
         .unwrap();
 
-    assert!(repo.update_profile(&stale_copy).await.unwrap());
+    let updated = repo
+        .update_profile(&stale_copy, None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated.favorite_academic_center_id(), Some(favorite));
 
     let completed_at: chrono::DateTime<Utc> =
         sqlx::query_scalar("SELECT profile_completed_at FROM app_user WHERE id=$1")
@@ -284,6 +316,7 @@ async fn user_provisioning(pool: &PgPool, repo: &PgDatabase) {
     assert_eq!(restored.nickname(), Some("Apelido"));
     assert_eq!(restored.name(), Some("Nome declarado"));
     assert_eq!(restored.email(), Some("pessoal@example.test"));
+    assert_eq!(restored.favorite_academic_center_id(), Some(favorite));
     assert_eq!(restored.current_semester(), Some(3));
     assert_eq!(restored.institution_entry_semester(), Some("2024.1"));
 
@@ -293,10 +326,23 @@ async fn user_provisioning(pool: &PgPool, repo: &PgDatabase) {
         .await
         .unwrap();
 
-    assert!(!repo.update_profile(&user).await.unwrap());
+    assert!(repo.update_profile(&user, None).await.unwrap().is_none());
     assert_eq!(
         repo.provision(&uid).await.unwrap().status(),
         UserStatus::Inactive
+    );
+
+    sqlx::query("DELETE FROM academic_center WHERE id = $1")
+        .bind(favorite)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.provision(&uid)
+            .await
+            .unwrap()
+            .favorite_academic_center_id(),
+        None
     );
 
     for invalid in [String::new(), "a".repeat(129)] {
@@ -724,7 +770,10 @@ async fn invalid_evidence_is_rejected(pool: &PgPool, repo: &PgDatabase) {
     );
 }
 
-/// Unicidade do tenant, campos não vazios e cascata da instituição são aplicados pelo banco.
+/// O banco preserva o catálogo e remove a evidência quando a instituição é excluída.
+///
+/// Uma oferta registrada pela confirmação de estudante impede a exclusão da
+/// instituição. Depois de remover a oferta, a evidência é excluída em cascata.
 async fn institution_constraints_and_cascade(pool: &PgPool, repo: &PgDatabase) {
     let v = fixture(pool, true).await;
 
@@ -752,6 +801,23 @@ async fn institution_constraints_and_cascade(pool: &PgPool, repo: &PgDatabase) {
             Some("23514")
         );
     }
+
+    let offered_course = sqlx::query("DELETE FROM institution WHERE id=$1")
+        .bind(v.institution_id())
+        .execute(pool)
+        .await
+        .unwrap_err();
+
+    assert_eq!(
+        offered_course.as_database_error().unwrap().constraint(),
+        Some("institution_course_institution_id_fkey")
+    );
+
+    sqlx::query("DELETE FROM institution_course WHERE institution_id=$1")
+        .bind(v.institution_id())
+        .execute(pool)
+        .await
+        .unwrap();
 
     sqlx::query("DELETE FROM institution WHERE id=$1")
         .bind(v.institution_id())

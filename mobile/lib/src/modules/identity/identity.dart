@@ -72,5 +72,6 @@ export 'application/models/internal_user.dart'
         isValidInstitutionEntrySemester;
 export 'application/models/saved_account.dart'
     show SavedAccount, AccountSignOutMode;
+export 'application/ports/account_gateway.dart' show AcademicCenterOption;
 export 'application/error/account_password_required_exception.dart'
     show AccountPasswordRequiredException;

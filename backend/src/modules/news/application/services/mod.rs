@@ -11,9 +11,9 @@ use crate::modules::news::{
     application::{
         NewsApplicationError,
         commands::{
-            ArchiveNewsArticleCommand, ArchiveNewsArticleUseCase, PublishNewsArticleCommand,
-            PublishNewsArticleUseCase, SubmitForReviewNewsArticleCommand,
-            SubmitForReviewNewsArticleUseCase,
+            ArchiveNewsArticleCommand, ArchiveNewsArticleUseCase, CreateNewsArticleCommand,
+            NewNewsStatus, PublishNewsArticleCommand, PublishNewsArticleUseCase,
+            SubmitForReviewNewsArticleCommand, SubmitForReviewNewsArticleUseCase,
         },
         ports::{NewsAuthorizationPort, NewsRepositoryPort},
         queries::{
@@ -124,28 +124,53 @@ where
             .await
     }
 
-    /// Cria o rascunho e publica diretamente quando a operação foi autorizada.
+    /// Grava uma notícia no estado editorial solicitado em `command`.
+    ///
+    /// A conta pode enviar propostas a um CA ativo de sua instituição.
+    /// Publicar imediatamente também exige permissão editorial. O estado e
+    /// a data de publicação são gravados junto com o título, conteúdo e autor.
+    ///
+    /// # Erros
+    ///
+    /// Recusa CA fora do contexto, publicação sem permissão e conteúdo inválido.
+    /// Propaga falhas de autorização e persistência.
     pub async fn create(
         &self,
-        user_id: Uuid,
-        ca_id: Uuid,
-        title: String,
-        body: String,
-        direct: bool,
+        command: CreateNewsArticleCommand,
     ) -> Result<NewsArticle, NewsApplicationError> {
-        if !self.authorization.can_publish_news(user_id, ca_id).await? {
+        let CreateNewsArticleCommand {
+            author_id,
+            institution_id,
+            ca_id,
+            title,
+            body,
+            destination,
+        } = command;
+        let direct = destination == NewNewsStatus::Published;
+
+        if !self
+            .authorization
+            .can_create_news(author_id, institution_id, ca_id, direct)
+            .await?
+        {
             return Err(NewsApplicationError::Forbidden {
-                user_id,
+                user_id: author_id,
                 ca_id,
-                operation: "create",
+                operation: if direct { "publish_direct" } else { "create" },
             });
         }
+
         let now = chrono::Utc::now();
-        let mut article = NewsArticle::new(Uuid::new_v4(), ca_id, user_id, title, body, now)?;
-        if direct {
-            article.publish(now)?;
+        let mut article = NewsArticle::new(Uuid::new_v4(), ca_id, author_id, title, body, now)?;
+
+        match destination {
+            NewNewsStatus::Draft => {}
+            NewNewsStatus::PendingReview => article.submit_for_review()?,
+            NewNewsStatus::Published => article.publish(now)?,
         }
+
         self.repository.save(&article).await?;
+
         Ok(article)
     }
 

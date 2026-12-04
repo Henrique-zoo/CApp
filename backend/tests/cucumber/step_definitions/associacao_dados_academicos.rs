@@ -1,153 +1,172 @@
-//! Curso e situação acadêmica confirmados orientam o contexto e as regras de acesso do estudante.
+//! Verifica a associação do curso e a confirmação de vínculo pelo Graph.
 //!
-//! Estes registros ligam os cenários ao runner enquanto a automação real está
-//! pendente. Cada passo chama `pending_step` e falha explicitamente se executado.
-//! Não prepara estado nem simula resultados do produto. As expressões reutilizadas
-//! por outras funcionalidades ficam no módulo compartilhado, com registro único.
+//! Os passos exercitam a API e a evidência persistida. A falta de curso ou
+//! de vínculo é avaliada pelo backend a partir das respostas do provedor.
 
 use cucumber::{given, then, when};
 
-use super::pending_step;
-use crate::support::AppWorld;
+use axum::http::StatusCode;
+use serde_json::json;
 
-/// Pendente: a instituição disponibiliza o curso e a situação acadêmica do estudante.
+use crate::support::{
+    AppWorld,
+    identity::{COURSE, EMAIL, identity},
+};
+
 #[given(regex = r#"^a instituição disponibiliza o curso e a situação acadêmica do estudante$"#)]
-fn given_a_instituicao_disponibiliza_o_curso_e_a_situacao_academica_do_estudante(
-    _world: &mut AppWorld,
-) {
-    pending_step("a instituição disponibiliza o curso e a situação acadêmica do estudante");
+async fn academic_data_available(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    scenario.course = Some(json!(COURSE));
+    scenario.member = true;
 }
 
-/// Pendente: a instituição não disponibiliza a informação {string} do estudante.
 #[given(regex = r#"^a instituição não disponibiliza a informação "([^"]*)" do estudante$"#)]
-fn given_a_instituicao_nao_disponibiliza_a_informacao_valor_do_estudante(
-    _world: &mut AppWorld,
-    _value_1: String,
-) {
-    pending_step("a instituição não disponibiliza a informação {string} do estudante");
+async fn missing_academic_data(world: &mut AppWorld, field: String) {
+    let scenario = identity(world).await;
+    match field.as_str() {
+        "curso" => scenario.course = None,
+        "situação acadêmica" => scenario.member = false,
+        _ => panic!("dado acadêmico desconhecido: {field}"),
+    }
 }
 
-/// Pendente: a instituição não disponibiliza os dados acadêmicos necessários para identificar seu contexto.
 #[given(
     regex = r#"^a instituição não disponibiliza os dados acadêmicos necessários para identificar seu contexto$"#
 )]
-fn given_a_instituicao_nao_disponibiliza_os_dados_academicos_necessarios_para_identificar_seu_contexto(
-    _world: &mut AppWorld,
-) {
-    pending_step(
-        "a instituição não disponibiliza os dados acadêmicos necessários para identificar seu contexto",
+async fn no_academic_data(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    scenario.course = None;
+    scenario.member = false;
+}
+
+#[given(regex = r#"^não foi possível obter os dados acadêmicos da instituição$"#)]
+async fn institutional_provider_unavailable(world: &mut AppWorld) {
+    identity(world).await.graph_available = false;
+}
+
+#[given(regex = r#"^que o estudante possui uma identidade institucional autenticada$"#)]
+async fn authenticated_student(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    scenario.register_institution("Universidade BDD").await;
+    scenario.authenticate("microsoft.com", EMAIL, false);
+}
+
+#[then(regex = r#"^a informação "([^"]*)" não é apresentada como confirmada$"#)]
+async fn missing_field_is_not_confirmed(world: &mut AppWorld, field: String) {
+    let scenario = identity(world).await;
+    let affiliation = &scenario.success()["verification"]["profile"]["affiliation"];
+    match field.as_str() {
+        "curso" => assert!(affiliation.get("courseName").is_none()),
+        "situação acadêmica" => assert_eq!(affiliation["type"], "nonStudent"),
+        _ => panic!("dado acadêmico desconhecido: {field}"),
+    }
+}
+
+#[then(regex = r#"^a situação acadêmica do estudante fica associada ao seu perfil$"#)]
+async fn membership_is_confirmed(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert_eq!(
+        scenario.success()["verification"]["profile"]["affiliation"]["type"],
+        "student"
+    );
+    assert_eq!(
+        scenario.verification().await.unwrap()["student_membership_confirmed"],
+        true
     );
 }
 
-/// Pendente: não foi possível obter os dados acadêmicos da instituição.
-#[given(regex = r#"^não foi possível obter os dados acadêmicos da instituição$"#)]
-fn given_nao_foi_possivel_obter_os_dados_academicos_da_instituicao(_world: &mut AppWorld) {
-    pending_step("não foi possível obter os dados acadêmicos da instituição");
-}
-
-/// Pendente: que o estudante possui uma identidade institucional autenticada.
-#[given(regex = r#"^que o estudante possui uma identidade institucional autenticada$"#)]
-fn given_que_o_estudante_possui_uma_identidade_institucional_autenticada(_world: &mut AppWorld) {
-    pending_step("que o estudante possui uma identidade institucional autenticada");
-}
-
-/// Pendente: a informação {string} não é apresentada como confirmada.
-#[then(regex = r#"^a informação "([^"]*)" não é apresentada como confirmada$"#)]
-fn then_a_informacao_valor_nao_e_apresentada_como_confirmada(
-    _world: &mut AppWorld,
-    _value_1: String,
-) {
-    pending_step("a informação {string} não é apresentada como confirmada");
-}
-
-/// Pendente: a situação acadêmica do estudante fica associada ao seu perfil.
-#[then(regex = r#"^a situação acadêmica do estudante fica associada ao seu perfil$"#)]
-fn then_a_situacao_academica_do_estudante_fica_associada_ao_seu_perfil(_world: &mut AppWorld) {
-    pending_step("a situação acadêmica do estudante fica associada ao seu perfil");
-}
-
-/// Pendente: as informações acadêmicas não obtidas permanecem indisponíveis para as regras de acesso.
 #[then(
     regex = r#"^as informações acadêmicas não obtidas permanecem indisponíveis para as regras de acesso$"#
 )]
-fn then_as_informacoes_academicas_nao_obtidas_permanecem_indisponiveis_para_as_regras_de_acesso(
-    _world: &mut AppWorld,
-) {
-    pending_step(
-        "as informações acadêmicas não obtidas permanecem indisponíveis para as regras de acesso",
-    );
+async fn failed_association_cannot_restore_account(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    scenario.restore().await;
+    assert_eq!(scenario.last.0, StatusCode::NOT_FOUND);
+    assert_eq!(scenario.last.1["error"]["code"], "account_not_provisioned");
 }
 
-/// Pendente: as regras de acesso não tratam os dados ausentes como informações acadêmicas confirmadas.
 #[then(
     regex = r#"^as regras de acesso não tratam os dados ausentes como informações acadêmicas confirmadas$"#
 )]
-fn then_as_regras_de_acesso_nao_tratam_os_dados_ausentes_como_informacoes_academicas_confirmadas(
-    _world: &mut AppWorld,
-) {
-    pending_step(
-        "as regras de acesso não tratam os dados ausentes como informações acadêmicas confirmadas",
+async fn missing_academic_data_remains_unconfirmed(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    scenario.restore().await;
+    assert_eq!(
+        scenario.success()["verification"]["profile"]["affiliation"],
+        json!({"type": "nonStudent"})
     );
 }
 
-/// Pendente: essas informações ficam disponíveis para as regras de acesso do aplicativo.
 #[then(regex = r#"^essas informações ficam disponíveis para as regras de acesso do aplicativo$"#)]
-fn then_essas_informacoes_ficam_disponiveis_para_as_regras_de_acesso_do_aplicativo(
-    _world: &mut AppWorld,
-) {
-    pending_step("essas informações ficam disponíveis para as regras de acesso do aplicativo");
+async fn restored_session_includes_academic_data(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    let verification = scenario.success()["verification"].clone();
+    scenario.restore().await;
+    assert_eq!(
+        scenario.success()["verification"]["profile"],
+        verification["profile"]
+    );
 }
 
-/// Pendente: o curso do estudante fica associado ao seu perfil.
 #[then(regex = r#"^o curso do estudante fica associado ao seu perfil$"#)]
-fn then_o_curso_do_estudante_fica_associado_ao_seu_perfil(_world: &mut AppWorld) {
-    pending_step("o curso do estudante fica associado ao seu perfil");
+async fn course_is_associated(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert_eq!(
+        scenario.success()["verification"]["profile"]["affiliation"]["courseName"],
+        COURSE
+    );
+    assert_eq!(
+        scenario.verification().await.unwrap()["course_name"],
+        COURSE
+    );
 }
 
-/// Pendente: o perfil não apresenta esses dados como se estivessem confirmados.
 #[then(regex = r#"^o perfil não apresenta esses dados como se estivessem confirmados$"#)]
-fn then_o_perfil_nao_apresenta_esses_dados_como_se_estivessem_confirmados(_world: &mut AppWorld) {
-    pending_step("o perfil não apresenta esses dados como se estivessem confirmados");
+async fn missing_course_is_not_confirmed(world: &mut AppWorld) {
+    let affiliation = &identity(world).await.success()["verification"]["profile"]["affiliation"];
+    assert!(affiliation.get("courseName").is_none());
 }
 
-/// Pendente: o sistema não associa dados acadêmicos que não foram recuperados.
 #[then(regex = r#"^o sistema não associa dados acadêmicos que não foram recuperados$"#)]
-fn then_o_sistema_nao_associa_dados_academicos_que_nao_foram_recuperados(_world: &mut AppWorld) {
-    pending_step("o sistema não associa dados acadêmicos que não foram recuperados");
+async fn missing_course_is_not_persisted(world: &mut AppWorld) {
+    assert!(identity(world).await.verification().await.unwrap()["course_name"].is_null());
 }
 
-/// Pendente: o sistema não confirma uma associação que não foi concluída.
 #[then(regex = r#"^o sistema não confirma uma associação que não foi concluída$"#)]
-fn then_o_sistema_nao_confirma_uma_associacao_que_nao_foi_concluida(_world: &mut AppWorld) {
-    pending_step("o sistema não confirma uma associação que não foi concluída");
+async fn failed_verification_is_not_persisted(world: &mut AppWorld) {
+    let scenario = identity(world).await;
+    assert_eq!(scenario.last.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        scenario.last.1["error"]["code"],
+        "authentication_provider_unavailable"
+    );
+    assert!(scenario.verification().await.is_none());
 }
 
-/// Pendente: o sistema não considera completo o contexto acadêmico do estudante.
 #[then(regex = r#"^o sistema não considera completo o contexto acadêmico do estudante$"#)]
-fn then_o_sistema_nao_considera_completo_o_contexto_academico_do_estudante(_world: &mut AppWorld) {
-    pending_step("o sistema não considera completo o contexto acadêmico do estudante");
+async fn academic_context_is_incomplete(world: &mut AppWorld) {
+    assert_eq!(
+        identity(world).await.verification().await.unwrap()["student_membership_confirmed"],
+        false
+    );
 }
 
-/// Pendente: o sistema obtém os dados acadêmicos do estudante.
 #[when(regex = r#"^o sistema obtém os dados acadêmicos do estudante$"#)]
-fn when_o_sistema_obtem_os_dados_academicos_do_estudante(_world: &mut AppWorld) {
-    pending_step("o sistema obtém os dados acadêmicos do estudante");
+async fn verify_academic_data(world: &mut AppWorld) {
+    identity(world).await.verify().await;
 }
 
-/// Pendente: o sistema tenta associar os dados acadêmicos ao perfil.
 #[when(regex = r#"^o sistema tenta associar os dados acadêmicos ao perfil$"#)]
-fn when_o_sistema_tenta_associar_os_dados_academicos_ao_perfil(_world: &mut AppWorld) {
-    pending_step("o sistema tenta associar os dados acadêmicos ao perfil");
+async fn verify_partial_academic_data(world: &mut AppWorld) {
+    identity(world).await.verify().await;
 }
 
-/// Pendente: o sistema tenta concluir a associação dos dados acadêmicos.
 #[when(regex = r#"^o sistema tenta concluir a associação dos dados acadêmicos$"#)]
-fn when_o_sistema_tenta_concluir_a_associacao_dos_dados_academicos(_world: &mut AppWorld) {
-    pending_step("o sistema tenta concluir a associação dos dados acadêmicos");
+async fn verify_with_unavailable_provider(world: &mut AppWorld) {
+    identity(world).await.verify().await;
 }
 
-/// Pendente: o sistema tenta obter os dados acadêmicos do estudante.
 #[when(regex = r#"^o sistema tenta obter os dados acadêmicos do estudante$"#)]
-fn when_o_sistema_tenta_obter_os_dados_academicos_do_estudante(_world: &mut AppWorld) {
-    pending_step("o sistema tenta obter os dados acadêmicos do estudante");
+async fn verify_without_academic_data(world: &mut AppWorld) {
+    identity(world).await.verify().await;
 }

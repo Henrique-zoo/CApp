@@ -172,12 +172,6 @@ pub struct VerifiedIdentity {
     /// É diferente do UID Firebase e deve ser confrontado com a identidade
     /// retornada pelo Microsoft Graph.
     pub microsoft_object_id: Option<String>,
-
-    /// E-mail e método de entrada extraídos do JWT verificado, nunca do JSON cliente.
-    pub email: Option<String>,
-
-    /// Provedor que autenticou a sessão que originou o JWT.
-    pub sign_in_provider: Option<String>,
 }
 
 /// Validação técnica de uma credencial de identidade.
@@ -239,13 +233,16 @@ pub trait UserRepository: Send + Sync {
 
     /// Persiste apenas o perfil validado; recusa conta desativada concorrentemente.
     ///
-    /// `user` deve ter passado pelas verificações de origem da aplicação e pelas
-    /// invariantes de [`User::complete_profile`]. Retorna `true` quando a escrita
-    /// é aceita e `false` quando a atualização condicional não encontra uma conta
-    /// elegível. A primeira data de conclusão e a identidade devem ser preservadas.
-    /// Falhas de infraestrutura retornam [`UserRepositoryError`]; não podem ser
-    /// confundidas com uma recusa de estado nem com atualização bem-sucedida.
-    async fn update_profile(&self, user: &User) -> Result<bool, UserRepositoryError>;
+    /// `user` contém os dados validados por [`User::complete_profile`].
+    /// `new_favorite` é a escolha validada deste pedido. Sua ausência preserva
+    /// o favorito gravado, inclusive se ele mudou após a leitura da conta.
+    /// Retorna a conta persistida ou `None` se a atualização condicional
+    /// recusar a conta. Falhas de persistência retornam [`UserRepositoryError`].
+    async fn update_profile(
+        &self,
+        user: &User,
+        new_favorite: Option<Uuid>,
+    ) -> Result<Option<User>, UserRepositoryError>;
 
     /// Recupera a conta pelo UID confiável, sem provisionar ou autenticar.
     ///

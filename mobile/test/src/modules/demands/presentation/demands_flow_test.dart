@@ -338,7 +338,7 @@ void main() {
         CApp(
           sessionController: h.controller,
           backendReadinessController: readiness,
-          demandsHome: DemandsHome(controller: controller),
+          demandsHomeBuilder: (_, _) => DemandsHome(controller: controller),
         ),
       );
       await tester.pumpAndSettle();

@@ -42,6 +42,7 @@ final class InternalUserResponse {
     required this.currentSemester,
     required this.institutionEntrySemester,
     this.name,
+    this.favoriteAcademicCenterId,
   });
 
   /// UUID interno da conta, distinto dos identificadores dos provedores.
@@ -65,6 +66,9 @@ final class InternalUserResponse {
   /// Complemento de nome declarado para uma ausência do Graph; pode ser omitido.
   final String? name;
 
+  /// Centro Acadêmico favorito devolvido pela conta, quando disponível.
+  final UuidValue? favoriteAcademicCenterId;
+
   /// Interpreta a fotografia HTTP e conserva ausências permitidas pelo contrato.
   ///
   /// [json] deve conter UUID, estado e as propriedades de apelido, e-mail, período
@@ -85,7 +89,7 @@ final class InternalUserResponse {
   /// assert(dto.nickname == null);
   /// ```
   factory InternalUserResponse.fromJson(Map<String, dynamic> json) {
-    for (final key in ['name']) {
+    for (final key in ['name', 'favoriteAcademicCenterId']) {
       if (json[key] != null && json[key] is! String) {
         throw FormatException('Complemento de perfil incompatível: $key');
       }
@@ -101,6 +105,7 @@ final class InternalUserResponse {
     final id = json['id'];
     final status = json['status'];
     final semester = json['currentSemester'];
+    final favorite = json['favoriteAcademicCenterId'] as String?;
 
     if (id is! String ||
         !['incomplete', 'active', 'inactive'].contains(status) ||
@@ -117,6 +122,9 @@ final class InternalUserResponse {
       currentSemester: semester as int?,
       institutionEntrySemester: json['institutionEntrySemester'] as String?,
       name: json['name'] as String?,
+      favoriteAcademicCenterId: favorite == null
+          ? null
+          : UuidValue.withFormatValidation(favorite),
     );
   }
 }

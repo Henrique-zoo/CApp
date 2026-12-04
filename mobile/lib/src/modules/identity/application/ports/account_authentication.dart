@@ -19,7 +19,7 @@ abstract interface class AccountAuthentication {
     required String password,
   });
 
-  /// Vincula password ao UID atual e confirma a credencial antes de retornar.
+  /// Vincula e-mail e senha ao UID da sessão atual.
   Future<void> setUpPassword({required String email, required String password});
 
   Future<void> sendPasswordReset(String email);

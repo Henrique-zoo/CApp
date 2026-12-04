@@ -17,9 +17,10 @@
 /// credencial, conta inativa e resposta incompatível não são substituídas por
 /// uma permissão do cache. O backend autoriza suas operações independentemente.
 ///
-/// Perfil incompleto ou ausência da credencial interna seleciona profileRequired.
-/// completeProfile vincula e confirma a senha no mesmo UID, envia os dados
-/// acadêmicos e só publica prontidão após o backend aceitar a ativação. A senha
+/// Perfil incompleto seleciona profileRequired. Os métodos de entrada são opcionais.
+/// completeProfile envia os dados acadêmicos com a sessão atual e libera a área
+/// principal quando o backend ativa o perfil. Quando o usuário escolhe cadastrar
+/// e-mail e senha, o vínculo é feito no mesmo UID antes do envio do perfil. A senha
 /// é transitória e não participa de estados ou persistência.
 ///
 /// A opção Microsoft autentica no Firebase antes de consultar AccountGateway.
@@ -318,7 +319,9 @@ final class SessionController {
 
   bool get hasInternalPassword => _accountAuthentication.hasPassword;
 
-  String? get internalEmail => _accountAuthentication.currentEmail;
+  /// E-mail da credencial vinculada à conta da sessão atual.
+  String? get internalEmail =>
+      hasInternalPassword ? _accountAuthentication.currentEmail : null;
 
   Future<void> selectAccount(String uid, {String? password}) => _enterInternal(
     () => _accountAuthentication.selectAccount(uid, password: password),
@@ -515,11 +518,115 @@ final class SessionController {
     await _restoreCache(firebaseUid: uid, revision: revision);
   }
 
-  /// Vincula a senha ao UID atual e conclui o perfil somente após o backend aceitar.
+  /// Busca uma página de CAs da instituição confirmada na sessão atual.
+  Future<List<AcademicCenterOption>> listAcademicCenters(
+    String search, {
+    required int page,
+    required int limit,
+  }) async {
+    _requireReadyForOperation(requiresAuthentication: true);
+
+    final uid = _authSession.currentUserId!;
+    final revision = _revision;
+    final centers = await _accountGateway.listAcademicCenters(
+      search,
+      page: page,
+      limit: limit,
+    );
+
+    if (!_isCurrent(uid, revision)) {
+      throw const SessionIdentityChangedException();
+    }
+
+    return centers;
+  }
+
+  /// Retoma o último CA disponível da conta e usa o favorito como primeira escolha.
+  ///
+  /// A consulta pelo UUID confirma disponibilidade mesmo fora da primeira página.
+  /// Em falha de comunicação, uma seleção já conhecida da mesma instituição
+  /// pode continuar visível. Cada operação no CA mantém sua própria autorização.
+  Future<AcademicCenterOption?> restoreAcademicCenter() async {
+    final state = _workspaceSession();
+    final uid = state.firebaseUid;
+    final revision = _revision;
+    final institution = state.verification!.institution.id;
+
+    SavedAcademicCenter? cached;
+    try {
+      cached = await _withStore(
+        () => _accountProfileStore.loadAcademicCenter(uid),
+      );
+    } on Exception {
+      // Uma falha no armazenamento local não impede a consulta do favorito.
+    }
+    _ensureCurrentAcademicCenterAccount(uid, revision);
+
+    final saved = cached?.institutionId == institution ? cached?.center : null;
+    final favorite = state.user?.favoriteAcademicCenterId;
+    final candidates = {?saved?.id, ?favorite};
+
+    for (final id in candidates) {
+      AcademicCenterOption? center;
+      try {
+        center = await _accountGateway.getAcademicCenter(id);
+      } on IdentityException catch (error) {
+        _ensureCurrentAcademicCenterAccount(uid, revision);
+        if (saved?.id == id &&
+            (error.kind == IdentityFailureKind.communicationFailed ||
+                error.kind == IdentityFailureKind.serviceUnavailable)) {
+          return saved;
+        }
+        rethrow;
+      }
+      _ensureCurrentAcademicCenterAccount(uid, revision);
+      if (center != null) return center;
+    }
+
+    return null;
+  }
+
+  /// Guarda a escolha de navegação da conta atual, separada do favorito no servidor.
+  Future<void> rememberAcademicCenter(AcademicCenterOption center) async {
+    final state = _workspaceSession();
+    final uid = state.firebaseUid;
+    final revision = _revision;
+    final institution = state.verification!.institution.id;
+
+    await _withStore(() async {
+      _ensureCurrentAcademicCenterAccount(uid, revision);
+      await _accountProfileStore.saveAcademicCenter(uid, (
+        institutionId: institution,
+        center: center,
+      ));
+    });
+    _ensureCurrentAcademicCenterAccount(uid, revision);
+  }
+
+  SessionSignedIn _workspaceSession() {
+    if (_state.isBusy) {
+      throw const SessionIdentityChangedException();
+    }
+    _requireReadyForOperation(requiresAuthentication: true);
+    final state = _state as SessionSignedIn;
+    if (state.access != SessionAccess.ready || state.verification == null) {
+      throw const SessionIdentityChangedException();
+    }
+    return state;
+  }
+
+  void _ensureCurrentAcademicCenterAccount(String uid, int revision) {
+    if (!_isCurrent(uid, revision)) {
+      throw const SessionIdentityChangedException();
+    }
+  }
+
+  /// Conclui o perfil na sessão atual. Quando fornecidas, [credentials] são
+  /// vinculadas ao mesmo UID antes de enviar o perfil e podem ser omitidas na
+  /// próxima tentativa se o vínculo falhar.
   Future<void> completeProfile({
-    required String email,
-    required String password,
     required ProfileCompletion profile,
+    ({String email, String password})? credentials,
   }) async {
     _requireReadyForOperation(requiresAuthentication: true);
 
@@ -539,13 +646,15 @@ final class SessionController {
     );
 
     try {
-      await _accountAuthentication.setUpPassword(
-        email: email,
-        password: password,
-      );
+      if (credentials != null) {
+        await _accountAuthentication.setUpPassword(
+          email: credentials.email,
+          password: credentials.password,
+        );
 
-      if (!_isCurrent(previous.firebaseUid, revision)) {
-        throw const SessionIdentityChangedException();
+        if (!_isCurrent(previous.firebaseUid, revision)) {
+          throw const SessionIdentityChangedException();
+        }
       }
 
       final user = await _accountGateway.completeProfile(profile);
@@ -1404,10 +1513,9 @@ final class SessionController {
         access: next.operation == SessionOperation.restoringCache
             ? SessionAccess.restoring
             : next.hasUnexpiredVerificationAt(_now())
-            ? ((_users[next.firebaseUid]?.status != InternalUserStatus.active ||
-                      !(_accountAuthentication.hasPassword))
-                  ? SessionAccess.profileRequired
-                  : SessionAccess.ready)
+            ? (_users[next.firebaseUid]?.status == InternalUserStatus.active
+                  ? SessionAccess.ready
+                  : SessionAccess.profileRequired)
             : SessionAccess.entryRequired,
       );
     }

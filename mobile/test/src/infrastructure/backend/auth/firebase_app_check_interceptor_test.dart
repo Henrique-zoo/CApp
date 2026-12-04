@@ -57,6 +57,7 @@ void main() {
         nickname: 'Pessoa',
         currentSemester: 4,
         institutionEntrySemester: '2023.2',
+        favoriteAcademicCenterId: '00000000-0000-0000-0000-000000000030',
       );
 
       expect(appCalls, 3);

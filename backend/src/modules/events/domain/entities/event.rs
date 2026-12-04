@@ -13,21 +13,21 @@
 //! Todos os campos das entidades e objetos de valor são privados para garantir que
 //! nenhuma construção ou mutação contorne as invariantes de domínio.
 
-use chrono::DateTime;
-use chrono::Utc;
-use serde::Deserialize;
-use serde::Serialize;
+use std::{fmt, str::FromStr};
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
-use std::fmt;
-use std::str::FromStr;
 use thiserror::Error;
 use uuid::Uuid;
+
 /// Comprimento máximo permitido (em caracteres) para o título de um evento.
 pub const MAX_EVENT_TITLE_LENGTH: usize = 200;
 /// Comprimento máximo permitido (em caracteres) para a descrição de um evento.
 pub const MAX_EVENT_DESCRIPTION_LENGTH: usize = 5000;
 /// Comprimento máximo permitido (em caracteres) para o local de um evento.
 pub const MAX_EVENT_LOCATION_LENGTH: usize = 300;
+
 /// Erros de validação e regras de negócio do domínio de eventos.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum EventDomainError {

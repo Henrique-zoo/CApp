@@ -9,12 +9,15 @@ use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use crate::modules::faq::{
-    application::{
-        error::FaqRepositoryError,
-        ports::{CaManagementAccess, FaqFilter, FaqRepository},
+use crate::modules::{
+    ca::{domain::entities::Permission, infrastructure::repository::has_management_permission},
+    faq::{
+        application::{
+            error::FaqRepositoryError,
+            ports::{CaManagementAccess, FaqFilter, FaqRepository},
+        },
+        domain::entities::faq_entry::{FaqEntry, FaqError},
     },
-    domain::entities::faq_entry::{FaqEntry, FaqError},
 };
 
 /// Linha de banco de dados para mapeamento relacional de entradas de FAQ.
@@ -242,7 +245,7 @@ impl FaqRepository for PostgresFaqRepository {
         user_id: Uuid,
     ) -> Result<CaManagementAccess, FaqRepositoryError> {
         let ca_row = sqlx::query(
-            "SELECT id, status, created_by_id \
+            "SELECT status \
              FROM academic_center WHERE id = $1",
         )
         .bind(academic_center_id)
@@ -258,11 +261,17 @@ impl FaqRepository for PostgresFaqRepository {
         };
 
         let status: String = ca.get("status");
-        let created_by_id: Option<Uuid> = ca.get("created_by_id");
 
         let ca_exists = true;
         let ca_active = status == "active";
-        let is_ca_manager = created_by_id.is_some_and(|creator| creator == user_id);
+        let is_ca_manager = has_management_permission(
+            &self.pool,
+            academic_center_id,
+            user_id,
+            Permission::ManageFaq,
+        )
+        .await
+        .map_err(|error| FaqRepositoryError::Database(error.to_string()))?;
 
         Ok(CaManagementAccess::new(ca_exists, ca_active, is_ca_manager))
     }

@@ -9,7 +9,10 @@ use backend::modules::{
         infrastructure::PostgresEventRepository,
     },
     news::{
-        application::services::NewsApplicationService,
+        application::{
+            commands::{CreateNewsArticleCommand, NewNewsStatus},
+            services::NewsApplicationService,
+        },
         infrastructure::{PgNewsRepository, StaticRoleNewsAuthorization},
     },
 };
@@ -87,7 +90,14 @@ async fn edited_news_leaves_the_feed_until_approved_again() {
         Arc::new(authorization),
     );
     let article = service
-        .create(actor, ca, "Primeira versão".into(), "Conteúdo".into(), true)
+        .create(CreateNewsArticleCommand {
+            author_id: actor,
+            institution_id: Uuid::new_v4(),
+            ca_id: ca,
+            title: "Primeira versão".into(),
+            body: "Conteúdo".into(),
+            destination: NewNewsStatus::Published,
+        })
         .await
         .unwrap();
     assert_eq!(

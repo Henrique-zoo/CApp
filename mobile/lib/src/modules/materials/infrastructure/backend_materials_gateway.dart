@@ -7,9 +7,14 @@ import '../../../infrastructure/backend/materials/materials_api.dart';
 import '../application/materials.dart';
 
 final class BackendMaterialsGateway implements MaterialsGateway {
-  const BackendMaterialsGateway(this._api, this._guard);
+  const BackendMaterialsGateway(
+    this._api,
+    this._guard, {
+    this.academicCenterId,
+  });
   final MaterialsApi _api;
   final void Function() _guard;
+  final String? academicCenterId;
 
   Future<T> _request<T>(Future<T> Function() operation) async {
     _guard();
@@ -53,7 +58,10 @@ final class BackendMaterialsGateway implements MaterialsGateway {
   @override
   Future<List<MaterialCenter>> centers() => _request(
     () async => [
-      for (final item in await _api.centers(_guard))
+      for (final item in await _api.centers(
+        _guard,
+        academicCenterId: academicCenterId,
+      ))
         (
           id: item['id'] as String,
           name: item['name'] as String,

@@ -36,11 +36,15 @@ pub const VERIFICATION_TTL_DAYS: i64 = 120;
 
 /// Identidade autorizada por uma confirmação institucional ainda válida.
 ///
-/// Não contém credenciais nem depende de um usuário interno provisionado.
+/// O UID vem do token Firebase validado. O UUID da conta interna e os dados
+/// do vínculo vêm da confirmação institucional persistida para a mesma conta.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthenticatedIdentity {
     /// UID autenticado no Firebase.
     pub firebase_uid: String,
+
+    /// UUID da conta CApp à qual pertence a confirmação institucional.
+    pub user_id: Uuid,
 
     /// Instituição cuja elegibilidade foi confirmada.
     pub institution_id: Uuid,
@@ -275,7 +279,7 @@ pub async fn verify_institutional_identity(
 ///
 /// # Retorno
 ///
-/// UID Firebase e instituição autenticados para a requisição.
+/// UUID da conta CApp, UID Firebase, instituição e vínculo confirmado.
 /// Confronta novamente o objeto vinculado e verifica a expiração após a consulta,
 /// sem atualizar o registro ou prorrogar seu prazo. Não consulta o Graph nem cria
 /// usuário interno. A identidade retornada não concede permissões administrativas.
@@ -292,15 +296,16 @@ pub async fn verify_institutional_identity(
 /// ```no_run
 /// use backend::modules::identity::application::{
 ///     error::AuthenticationError,
-///     ports::{IdentityTokenVerifier, InstitutionalVerificationRepository, UserRepository},
+///     ports::{IdentityTokenVerifier, InstitutionalVerificationRepository},
 ///     services::authentication::authenticate_institutional_request,
 /// };
+/// use uuid::Uuid;
 ///
 /// async fn authorize<V: IdentityTokenVerifier, R: InstitutionalVerificationRepository>(
 ///     verifier: &V, repository: &R, token: &str,
-/// ) -> Result<String, AuthenticationError> {
+/// ) -> Result<Uuid, AuthenticationError> {
 ///     let identity = authenticate_institutional_request(verifier, repository, token).await?;
-///     Ok(identity.firebase_uid)
+///     Ok(identity.user_id)
 /// }
 /// ```
 pub async fn authenticate_institutional_request(
@@ -325,6 +330,7 @@ pub async fn authenticate_institutional_request(
 
     Ok(AuthenticatedIdentity {
         firebase_uid: identity.firebase_uid,
+        user_id: verification.user_id(),
         institution_id: verification.institution_id(),
         student_membership_confirmed: verification.student_membership_confirmed(),
         course_name: verification.course_name().map(ToString::to_string),

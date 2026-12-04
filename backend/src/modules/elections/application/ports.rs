@@ -11,6 +11,7 @@ use std::pin::Pin;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use tokio_stream::Stream;
+use uuid::Uuid;
 
 use super::{
     administration::{AdministrationState, BoardCancellation},
@@ -26,6 +27,7 @@ use super::{
         RegistrationProof, RegistrationStatus, RegistrationWindow, VerifiedRegistrationKey,
         VoterIdentity,
     },
+    services::catalog::ElectionSummary,
     tally::{PendingServerShare, ShareSubmission, StoredShare, TallyEvidence, TallyState},
     verification::BallotVerificationContext,
 };
@@ -36,8 +38,21 @@ use crate::modules::elections::domain::{
         election::ElectionPeriod,
         vote::VoteKey,
     },
-    identifiers::{AccountId, AuthorityId, ElectionId},
+    identifiers::{AcademicCenterId, AccountId, AuthorityId, ElectionId},
 };
+
+/// Leitura das eleições que a conta pode descobrir no CA selecionado.
+#[async_trait::async_trait]
+pub trait ElectionCatalogRepository: Send + Sync {
+    /// Filtra por CA ativo da instituição e limita a visibilidade de preparações
+    /// à conta autenticada que possui uma designação de autoridade.
+    async fn list_visible(
+        &self,
+        center: AcademicCenterId,
+        institution: Uuid,
+        firebase_uid: &str,
+    ) -> Result<Vec<ElectionSummary>, BoardError>;
+}
 
 /// Sequência de fragmentos de uma única exportação JSON do quadro público.
 /// Cada erro indica que a exportação foi interrompida antes de terminar.

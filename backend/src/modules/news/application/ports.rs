@@ -98,10 +98,23 @@ pub trait NewsRepositoryPort: Send + Sync {
 
 /// Contrato para validações de autorização institucional nos Centros Acadêmicos.
 ///
-/// Assegura que apenas usuários com papéis ativos na gestão do CA correspondente
-/// possam aprovar/publicar, arquivar ou submeter conteúdos institucionais.
+/// Confere o CA de destino ao criar uma proposta e verifica as permissões
+/// de gestão para publicação direta, homologação e arquivamento.
 #[async_trait]
 pub trait NewsAuthorizationPort: Send + Sync {
+    /// Confere o acesso de `user_id` ao CA ativo da instituição informada.
+    ///
+    /// Quando `direct` é verdadeiro, exige também permissão de publicação
+    /// direta. A instituição vem da conta autenticada. Uma falha de leitura
+    /// das permissões ou do CA é retornada pelo contrato de autorização.
+    async fn can_create_news(
+        &self,
+        user_id: Uuid,
+        institution_id: Uuid,
+        ca_id: Uuid,
+        direct: bool,
+    ) -> Result<bool, NewsAuthorizationError>;
+
     /// Verifica se o usuário tem autorização para homologar e publicar notícias no CA informado.
     async fn can_publish_news(
         &self,

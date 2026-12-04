@@ -1,16 +1,14 @@
 //! Contratos HTTP (DTOs) de entrada e saída para os endpoints de eventos.
 
-use crate::modules::events::domain::Event;
-use crate::modules::events::domain::EventDomainError;
-use crate::modules::events::domain::EventPublicationStatus;
-use crate::modules::events::domain::EventRegistration;
-use crate::modules::events::domain::EventRegistrationPolicy;
-use crate::modules::events::domain::RegistrationStatus;
-use chrono::DateTime;
-use chrono::Utc;
-use serde::Deserialize;
-use serde::Serialize;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::modules::events::domain::{
+    Event, EventDomainError, EventPublicationStatus, EventRegistration, EventRegistrationPolicy,
+    RegistrationStatus,
+};
+
 /// Dados do formulário para criação de um novo evento (rascunho ou publicação direta).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateEventRequest {

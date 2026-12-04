@@ -10,6 +10,8 @@ pub const MICROSOFT_TOKEN: &str = "microsoft-token-de-teste";
 
 pub const FIREBASE_UID: &str = "firebase-user-123";
 
+pub const USER_ID: Uuid = Uuid::from_u128(0x659a86ec_8ece_4c39_8116_7cd08a906308);
+
 pub const MICROSOFT_OBJECT_ID: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 
 const TENANT_ID: &str = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff";
@@ -36,8 +38,6 @@ pub fn institution_id() -> Uuid {
 
 pub fn valid_identity() -> VerifiedIdentity {
     VerifiedIdentity {
-        email: None,
-        sign_in_provider: None,
         firebase_uid: FIREBASE_UID.into(),
         microsoft_object_id: Some(MICROSOFT_OBJECT_ID.into()),
     }
@@ -57,7 +57,7 @@ pub fn evidence(confirmed: bool, validity: Duration) -> InstitutionalVerificatio
     };
 
     InstitutionalVerification::new(
-        Uuid::nil(),
+        USER_ID,
         None,
         course_name,
         institution_id(),

@@ -1,9 +1,14 @@
-//! Autenticação HTTP com Firebase e confirmação institucional persistida.
+//! Extratores de autenticação para as rotas que dependem da identidade da conta.
 //!
-//! O parser Bearer é reutilizado pela rota de verificação. O extractor de identidade
-//! exige evidência vigente, inclusive de não estudantes, e pode proteger handlers,
-//! nunca pela operação que cria/renova a confirmação. Nenhuma rota atual exige o
-//! extractor; sua existência não instala proteção global no router.
+//! A leitura de Bearer delimita uma credencial para operações que autenticam no
+//! caso de uso, como o primeiro acesso. A conta provisionada atende às
+//! operações que aceitam a sessão Firebase após o vencimento institucional.
+//! A identidade institucional atende a fluxos que precisam do vínculo vigente,
+//! incluindo consultas permitidas a contas sem vínculo estudantil.
+//!
+//! Todos executam antes da leitura do corpo quando aparecem antes do extrator
+//! JSON. O App Check pertence ao middleware do router global. A permissão sobre
+//! um CA, uma eleição ou outro recurso continua sendo avaliada pelo caso de uso.
 
 use std::time::Duration;
 
@@ -19,18 +24,51 @@ use crate::{
         error::{ApiError, ApiResult},
         state::AppState,
     },
-    modules::identity::application::services::{self, authentication::AuthenticatedIdentity},
+    modules::identity::{
+        application::services::{self, authentication::AuthenticatedIdentity},
+        domain::entities::user::User,
+    },
 };
+
+/// Credencial Bearer a ser verificada pelo serviço de identidade.
+///
+/// Ao ser usado antes de um extrator de corpo, devolve 401 para um cabeçalho
+/// ausente ou malformado antes de iniciar a leitura do corpo. A verificação do
+/// token permanece no serviço que recebe essa credencial.
+pub(super) struct FirebaseBearerToken(pub(super) String);
+
+impl<S: Send + Sync> FromRequestParts<S> for FirebaseBearerToken {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> ApiResult<Self> {
+        Ok(Self(firebase_bearer_token(&parts.headers)?.to_owned()))
+    }
+}
 
 /// Conta autenticada, disponível para operações que também podem ser exercidas
 /// após o vencimento da verificação institucional.
 pub(crate) struct AuthenticatedAccount {
-    pub account_id: Uuid,
+    /// Perfil interno obtido pelo UID do token depois de conferir o estado da conta.
+    pub(super) user: User,
+    /// Objeto Microsoft vinculado no token Firebase, quando presente como UUID.
     pub microsoft_object_id: Option<Uuid>,
 }
 
 impl AuthenticatedAccount {
-    /// Valida a credencial e delega a resolução da conta ao módulo de identidade.
+    /// Identifica a conta provisionada no CApp.
+    pub(crate) fn account_id(&self) -> Uuid {
+        self.user.id()
+    }
+
+    /// Valida a credencial e resolve a conta interna em `state`.
+    ///
+    /// Pode consultar as chaves do Firebase e o PostgreSQL. Retorna a conta
+    /// provisionada e o objeto Microsoft, quando disponível no token.
+    ///
+    /// # Erros
+    ///
+    /// Propaga rejeições de Bearer ou Firebase, falhas de consulta e erros
+    /// de estado da conta, como ausência de provisionamento ou desativação.
     pub(crate) async fn authenticate(headers: &HeaderMap, state: &AppState) -> ApiResult<Self> {
         let token = firebase_bearer_token(headers)?;
         let (user, identity) = tokio::time::timeout(
@@ -45,7 +83,7 @@ impl AuthenticatedAccount {
         .map_err(|_| ApiError::service_unavailable())??;
 
         Ok(Self {
-            account_id: user.id(),
+            user,
             microsoft_object_id: identity
                 .microsoft_object_id
                 .as_deref()
@@ -64,7 +102,8 @@ impl FromRequestParts<AppState> for AuthenticatedAccount {
 
 /// Identidade autenticada com confirmação institucional ainda válida.
 ///
-/// Exige somente `Authorization: Bearer <Firebase ID token>`.
+/// Para extrair a identidade, lê `Authorization: Bearer <Firebase ID token>`.
+/// O atestado do aplicativo é verificado separadamente no router global.
 /// Rejeições impedem a execução do handler. Usa o serviço de autenticação e uma
 /// consulta PostgreSQL; não consulta o Graph. O verificador Firebase pode buscar
 /// chaves públicas se seu cache precisar de atualização. A identidade extraída
@@ -78,6 +117,7 @@ pub(crate) struct AuthenticatedInstitutionalIdentity(
 
 #[allow(dead_code)]
 impl AuthenticatedInstitutionalIdentity {
+    /// Entrega a identidade validada ao serviço, preservando a autoria e a instituição.
     pub(crate) fn into_inner(self) -> AuthenticatedIdentity {
         self.0
     }

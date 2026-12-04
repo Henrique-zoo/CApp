@@ -2,11 +2,9 @@
 //!
 //! O Firebase autentica a requisição. A conta interna e a evidência persistida
 //! determinam o perfil e o prazo de sincronização; cache cliente não é evidência.
-//! Um perfil incompleto pode ser retomado, mas somente uma credencial password
-//! validada no mesmo UID permite concluir o cadastro. Nenhuma senha chega aqui.
+//! Um perfil incompleto pode ser retomado e concluído com a sessão existente.
 //! Um nome declarado preenche somente uma ausência do Graph no perfil interno,
-//! sem substituir os dados externos ou a evidência persistida. O e-mail escolhido
-//! vem do Firebase; o endereço de sugestão do Graph não é armazenado nem restaurado.
+//! preservando os dados externos e a evidência persistida.
 //!
 //! # Participação no fluxo
 //!
@@ -14,8 +12,9 @@
 //! institucional. Ela retorna o perfil incompleto para retomada do cadastro ou o
 //! perfil ativo para uso do aplicativo. A ausência de evidência vigente acompanha
 //! a conta como `None`, permitindo que a coordenação solicite sincronização.
-//! [`complete_profile`] recebe os dados acadêmicos depois de vincular e autenticar
-//! a credencial de senha no Firebase; só então valida e persiste a conclusão.
+//! [`complete_profile`] recebe a conta autenticada e os dados acadêmicos para
+//! validar e persistir a conclusão do perfil. O Firebase gerencia os métodos de
+//! entrada vinculados à conta.
 //!
 //! Os serviços recebem portas, não clientes HTTP ou conexões SQL. O verificador
 //! fornece a identidade confiável; os repositórios resolvem a conta e a evidência.
@@ -23,21 +22,27 @@
 //! módulo confere a origem dos dados, a propriedade da evidência e sua validade.
 //! Nenhuma operação emite tokens, recebe senha ou usa cache mobile como prova.
 
+use uuid::Uuid;
+
 use super::authentication::InstitutionalVerificationResult;
-use crate::modules::identity::{
-    application::{
-        error::AuthenticationError,
-        ports::{
-            IdentityTokenVerifier, InstitutionRepository, InstitutionalAffiliation,
-            InstitutionalProfile, InstitutionalVerificationRepository, UserRepository,
-            VerifiedIdentity,
-        },
+use crate::modules::{
+    ca::{
+        application::ports::AcademicCenterRepository,
+        domain::entities::academic_center::AcademicCenterStatus,
     },
-    domain::{
-        UserStatus,
-        entities::{
-            institutional_verification::InstitutionalVerification,
-            user::{ProfileCompletion, User},
+    identity::{
+        application::{
+            commands::ProfileCompletion,
+            error::AuthenticationError,
+            ports::{
+                IdentityTokenVerifier, InstitutionRepository, InstitutionalAffiliation,
+                InstitutionalProfile, InstitutionalVerificationRepository, UserRepository,
+                VerifiedIdentity,
+            },
+        },
+        domain::{
+            UserStatus,
+            entities::{institutional_verification::InstitutionalVerification, user::User},
         },
     },
 };
@@ -191,104 +196,83 @@ pub(crate) async fn authenticate_account(
 ///
 /// # Parâmetros
 ///
-/// - `verifier`: valida o token e identifica o provedor que autenticou a sessão.
-/// - `repositories`: recupera conta/evidência e grava o perfil validado.
-/// - `token`: Firebase ID token emitido após autenticação pelo provedor `password`
-///   da mesma conta institucional; não inclui prefixo `Bearer`.
+/// - `repositories`: recupera a evidência e o CA e grava o perfil validado.
+/// - `user`: conta resolvida pelo UID de um token Firebase verificado.
+/// - `microsoft_object_id`: identificador do vínculo Microsoft nesse mesmo token.
 /// - `data`: apelido, período atual, ingresso e eventual nome declarado para uma
-///   ausência do Graph. A credencial e a senha já foram tratadas no Firebase.
+///   ausência do Graph, além do CA favorito.
 ///
 /// # Validação, persistência e retorno
 ///
-/// O e-mail interno vem do JWT validado, não do formulário ou da sugestão Graph.
-/// Exige conta não desativada e evidência vigente do mesmo usuário e objeto
-/// Microsoft. A confirmação pode ser não estudantil: concluir o perfil não cria
-/// direitos de estudante nem modifica a evidência institucional.
+/// Exige conta disponível e evidência vigente do mesmo usuário e objeto
+/// Microsoft. A confirmação pode ser não estudantil. Os direitos acadêmicos
+/// continuam vinculados à evidência institucional.
 ///
 /// Após conferir a origem do nome declarado, delega as invariantes a
-/// [`User::complete_profile`] e solicita a escrita ao repositório. A porta deve
-/// recusar uma conta desativada concorrentemente. O retorno é a fotografia
-/// atualizada em memória após a confirmação da escrita, sem uma releitura SQL.
+/// [`User::complete_profile`]. Se houver escolha de CA, verifica se ele está
+/// ativo na mesma instituição. A porta grava o perfil e a eventual escolha
+/// junto com a ativação e devolve a conta persistida.
 /// Repetir a conclusão preserva os identificadores e a primeira data de conclusão.
 /// Não consulta o Graph, renova evidência ou modifica credenciais Firebase.
 ///
 /// # Erros
 ///
-/// - Propaga falhas do verificador e converte falhas dos repositórios em
-///   [`AuthenticationError::Internal`].
-/// - [`AuthenticationError::PasswordRequired`] se a sessão não foi autenticada
-///   por senha ou não contém e-mail não vazio.
-/// - [`AuthenticationError::InstitutionalVerificationRequired`] se falta conta
-///   ou evidência, ela expirou ou seu objeto Microsoft diverge do token.
-/// - [`AuthenticationError::InvalidMicrosoftId`] para vínculo Microsoft ausente
-///   ou malformado; [`AuthenticationError::IdentityMismatch`] para outro `user_id`.
-/// - [`AuthenticationError::InvalidProfile`] para dados inválidos ou tentativa
-///   de fornecer nome quando o Graph já o informou.
+/// - Converte falhas dos repositórios em [`AuthenticationError::Internal`].
+/// - [`AuthenticationError::InstitutionalVerificationRequired`] se a evidência
+///   está ausente, expirou ou seu objeto Microsoft diverge do token.
+/// - [`AuthenticationError::InvalidMicrosoftId`] para vínculo Microsoft ausente.
+/// - [`AuthenticationError::IdentityMismatch`] para outro `user_id` na evidência.
+/// - [`AuthenticationError::InvalidProfile`] para dados inválidos, CA fora do
+///   catálogo da instituição ou nome declarado já informado pelo Graph.
 /// - [`AuthenticationError::AccountInactive`] para conta desativada na leitura
 ///   ou recusa da atualização condicional pelo repositório.
 ///
 /// # Exemplos
 ///
-/// A senha é configurada no cliente antes desta chamada. O exemplo exige
-/// adaptadores e um token do provedor correto para ser executado:
+/// O exemplo recebe a conta e o vínculo já resolvidos na autenticação da sessão.
 ///
 /// ```no_run
+/// use uuid::Uuid;
+/// use backend::modules::ca::application::ports::AcademicCenterRepository;
 /// use backend::modules::identity::{
 ///     application::{
+///         commands::ProfileCompletion,
 ///         error::AuthenticationError,
-///         ports::{IdentityTokenVerifier, InstitutionalVerificationRepository, UserRepository},
+///         ports::{InstitutionalVerificationRepository, UserRepository},
 ///         services::accounts::complete_profile,
 ///     },
-///     domain::entities::user::{ProfileCompletion, User},
+///     domain::entities::user::User,
 /// };
 ///
-/// async fn finish<V, R>(verifier: &V, repositories: &R, password_id_token: &str)
+/// async fn finish<R>(repositories: &R, user: User, microsoft_object_id: Option<Uuid>)
 ///     -> Result<User, AuthenticationError>
 /// where
-///     V: IdentityTokenVerifier,
-///     R: UserRepository + InstitutionalVerificationRepository,
+///     R: UserRepository + InstitutionalVerificationRepository + AcademicCenterRepository,
 /// {
-///     complete_profile(verifier, repositories, password_id_token, ProfileCompletion {
+///     complete_profile(repositories, user, microsoft_object_id, ProfileCompletion {
 ///         nickname: "Pessoa".into(), current_semester: 4,
 ///         institution_entry_semester: "2024.1".into(), name: None,
+///         favorite_academic_center_id: None,
 ///     }).await
 /// }
 /// ```
 pub async fn complete_profile(
-    verifier: &impl IdentityTokenVerifier,
-    repositories: &(impl UserRepository + InstitutionalVerificationRepository),
-    token: &str,
+    repositories: &(
+         impl UserRepository + InstitutionalVerificationRepository + AcademicCenterRepository
+     ),
+    mut user: User,
+    microsoft_object_id: Option<Uuid>,
     data: ProfileCompletion,
 ) -> Result<User, AuthenticationError> {
-    let identity = verifier.verify(token).await?;
-
-    if identity.sign_in_provider.as_deref() != Some("password") {
-        return Err(AuthenticationError::PasswordRequired);
-    }
-
-    let email = identity
-        .email
-        .as_deref()
-        .filter(|email| !email.is_empty())
-        .ok_or(AuthenticationError::PasswordRequired)?;
-    let mut user = repositories
-        .get_by_firebase_uid(&identity.firebase_uid)
-        .await?
-        .ok_or(AuthenticationError::InstitutionalVerificationRequired)?;
-
     if user.status() == UserStatus::Inactive {
         return Err(AuthenticationError::AccountInactive);
     }
 
     let evidence = repositories
-        .find_valid_by_firebase_uid(&identity.firebase_uid)
+        .find_valid_by_user_id(user.id())
         .await?
         .ok_or(AuthenticationError::InstitutionalVerificationRequired)?;
-    let object_id = identity
-        .microsoft_object_id
-        .as_deref()
-        .and_then(|value| uuid::Uuid::parse_str(value).ok())
-        .ok_or(AuthenticationError::InvalidMicrosoftId)?;
+    let object_id = microsoft_object_id.ok_or(AuthenticationError::InvalidMicrosoftId)?;
 
     if evidence.microsoft_object_id() != object_id || evidence.expires_at() <= chrono::Utc::now() {
         return Err(AuthenticationError::InstitutionalVerificationRequired);
@@ -299,14 +283,32 @@ pub async fn complete_profile(
     }
 
     validate_supplements(&data, &evidence)?;
-    user.complete_profile(data, email, chrono::Utc::now())
-        .map_err(|_| AuthenticationError::InvalidProfile)?;
+    user.complete_profile(
+        data.name,
+        data.nickname,
+        data.current_semester,
+        data.institution_entry_semester,
+        data.favorite_academic_center_id,
+        chrono::Utc::now(),
+    )
+    .map_err(|_| AuthenticationError::InvalidProfile)?;
 
-    if !repositories.update_profile(&user).await? {
-        return Err(AuthenticationError::AccountInactive);
+    if let Some(id) = data.favorite_academic_center_id {
+        repositories
+            .find_by_id(id)
+            .await
+            .map_err(|_| AuthenticationError::Internal)?
+            .filter(|center| {
+                center.status() == AcademicCenterStatus::Active
+                    && center.institution_id() == evidence.institution_id()
+            })
+            .ok_or(AuthenticationError::InvalidProfile)?;
     }
 
-    Ok(user)
+    repositories
+        .update_profile(&user, data.favorite_academic_center_id)
+        .await?
+        .ok_or(AuthenticationError::AccountInactive)
 }
 
 /// Impede que o nome declarado substitua um atributo já informado pelo Graph.

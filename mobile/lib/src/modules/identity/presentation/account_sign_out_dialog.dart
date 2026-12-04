@@ -7,7 +7,7 @@
 ///
 /// Esquecer tem precedência: seleciona e bloqueia Exigir login. Ao desmarcar
 /// Esquecer conta, a proteção continua selecionada e pode ser editada novamente.
-/// Contas incompletas sem senha podem conservar a sessão ou ser esquecidas;
+/// Contas sem senha podem conservar a sessão ou ser esquecidas;
 /// exigir uma senha ainda inexistente não é uma operação válida nesse estado.
 library;
 

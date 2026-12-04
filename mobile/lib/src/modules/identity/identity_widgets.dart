@@ -25,5 +25,6 @@ export 'presentation/session_failure_message.dart' show sessionFailureMessage;
 
 export 'presentation/account_login_page.dart' show AccountLoginPage;
 export 'presentation/profile_completion_page.dart' show ProfileCompletionPage;
+export 'presentation/academic_center_picker.dart' show showAcademicCenterPicker;
 export 'presentation/limited_student_access_notice.dart'
     show LimitedStudentAccessNotice;

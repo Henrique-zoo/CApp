@@ -121,37 +121,6 @@ async fn should_load_and_validate_didactic_fixture_data() {
 }
 
 #[test]
-fn should_verify_migration_sql_foreign_keys_and_constraints() {
-    let migration_user_preference =
-        include_str!("../migrations/20261124230001_create_user_preference_table.sql");
-
-    // Verifica integridade referencial com chaves estrangeiras
-    assert!(
-        migration_user_preference
-            .contains("FOREIGN KEY (user_id) REFERENCES app_user(id) ON DELETE CASCADE"),
-        "Migration deve declarar chave estrangeira para app_user com ON DELETE CASCADE"
-    );
-    assert!(
-        migration_user_preference.contains(
-            "FOREIGN KEY (favorite_ca_id) REFERENCES academic_center(id) ON DELETE SET NULL"
-        ),
-        "Migration deve declarar chave estrangeira para academic_center com ON DELETE SET NULL"
-    );
-    assert!(
-        migration_user_preference.contains("user_id UUID PRIMARY KEY"),
-        "Migration deve definir user_id como PRIMARY KEY para garantir unicidade por usuário"
-    );
-    assert!(
-        migration_user_preference.contains("favorite_ca_id UUID NULL"),
-        "Migration deve permitir favorite_ca_id nulo para usuários sem preferência definida"
-    );
-    assert!(
-        migration_user_preference.contains("idx_user_preference_favorite_ca_id"),
-        "Migration deve criar índice para busca rápida por favorite_ca_id"
-    );
-}
-
-#[test]
 fn should_verify_api_bdd_fixture_contains_didactic_data() {
     let fixture_sql = include_str!("cucumber/fixtures/api_bdd.sql");
 

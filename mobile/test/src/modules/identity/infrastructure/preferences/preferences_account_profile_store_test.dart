@@ -12,6 +12,31 @@ import '../../../../../support/preferences_fake.dart';
 
 void main() {
   test(
+    'esquecer a conta remove seu CA ativo e preserva a outra conta',
+    () async {
+      final preferences = FakePreferences();
+      addTearDown(preferences.dispose);
+      final store = PreferencesAccountProfileStore(preferences);
+      final value = (
+        institutionId: testFavoriteAcademicCenterId,
+        center: (
+          id: testFavoriteAcademicCenterId,
+          name: 'CA de teste',
+          acronym: null as String?,
+          representsCourse: false,
+        ),
+      );
+
+      await store.saveAcademicCenter('a', value);
+      await store.saveAcademicCenter('b', value);
+      await store.removeUser('a');
+
+      expect(await store.loadAcademicCenter('a'), isNull);
+      expect(await store.loadAcademicCenter('b'), value);
+    },
+  );
+
+  test(
     'preserva complementos declarados, inclusive após restaurar o cache',
     () async {
       final preferences = FakePreferences();

@@ -5,6 +5,8 @@
 /// usados pelo backend para reconstituir a mensagem que o cliente assinou.
 library;
 
+import 'package:uuid/uuid.dart';
+
 /// Corpo de POST /elections/{id}/ballots do contrato SignedBallotSubmission.
 final class BallotSubmissionDto {
   const BallotSubmissionDto({
@@ -51,3 +53,11 @@ final class RecordedBallotDto {
   final Map<String, dynamic> receipt;
   final bool recovered;
 }
+
+/// Dados de uma eleição devolvida no catálogo de um Centro Acadêmico.
+typedef ElectionCatalogResponse = ({
+  UuidValue id,
+  DateTime startsAt,
+  DateTime endsAt,
+  String status,
+});

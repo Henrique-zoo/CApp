@@ -3,9 +3,8 @@
 use async_trait::async_trait;
 use uuid::Uuid;
 
-use crate::modules::materials::domain::entities::StudyMaterial;
-
 use super::services::MaterialError;
+use crate::modules::materials::domain::entities::StudyMaterial;
 
 /// Conta interna e objeto Microsoft comprovados pelo token.
 #[derive(Clone, Copy)]

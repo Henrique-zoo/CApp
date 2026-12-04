@@ -24,8 +24,6 @@ use crate::modules::identity::domain::entities::user::User;
 use crate::modules::identity::domain::entities::user_preference::UserPreference;
 use crate::modules::identity::domain::entities::user_preference::UserPreferenceError;
 use async_trait::async_trait;
-use chrono::DateTime;
-use chrono::Utc;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -180,11 +178,14 @@ impl InstitutionalVerificationRepository for PgDatabase {
     /// # Erros
     ///
     /// Falhas SQL, de conexão ou de restrição são registradas antes da conversão.
-    /// O resultado só confirma a escrita no banco, não uma transação com o provedor externo.
+    /// A escrita atualiza na mesma transação o catálogo de cursos ofertados
+    /// quando a evidência identifica um estudante e seu curso. Uma evidência
+    /// antiga não é usada para registrar um curso.
     async fn save(
         &self,
         verification: &InstitutionalVerification,
     ) -> Result<bool, InstitutionalVerificationRepositoryError> {
+        let mut transaction = self.pool.begin().await?;
         let result = sqlx::query(
             r#"
             INSERT INTO institutional_verification (
@@ -222,7 +223,7 @@ impl InstitutionalVerificationRepository for PgDatabase {
         .bind(verification.expires_at())
         .bind(verification.profile_name())
         .bind(verification.course_name())
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await
         .inspect_err(|error| {
             tracing::error!(
@@ -231,51 +232,109 @@ impl InstitutionalVerificationRepository for PgDatabase {
             );
         })?;
 
-        Ok(result.rows_affected() == 1)
+        let saved = result.rows_affected() == 1;
+
+        if saved
+            && verification.student_membership_confirmed()
+            && let Some(course) = verification.course_name()
+        {
+            register_offered_course(&mut transaction, verification.institution_id(), course)
+                .await
+                .inspect_err(|error| {
+                    tracing::error!(%error, "Falha ao registrar curso verificado no catálogo");
+                })?;
+        }
+
+        transaction.commit().await?;
+
+        Ok(saved)
     }
 }
+/// Registra um nome do Graph como oferta institucional ainda desconhecida.
+///
+/// A transação trava a linha da instituição antes de consultar a oferta. Duas
+/// verificações concorrentes para o mesmo curso reaproveitam o registro criado
+/// pela primeira. Se o nome de exibição já foi ajustado, ele é preservado.
+/// A FK da oferta e o curso são gravados ou revertidos junto com a evidência.
+async fn register_offered_course(
+    connection: &mut sqlx::PgConnection,
+    institution_id: Uuid,
+    graph_name: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT id FROM institution WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(institution_id)
+        .fetch_one(&mut *connection)
+        .await?;
+
+    sqlx::query(
+        r#"
+        WITH new_course AS (
+            INSERT INTO course (name)
+            SELECT $2::text
+            WHERE NOT EXISTS (
+                SELECT 1 FROM institution_course WHERE institution_id = $1 AND graph_name = $2
+            )
+            RETURNING id
+        )
+        INSERT INTO institution_course (institution_id, course_id, graph_name)
+        SELECT $1, id, $2 FROM new_course
+        "#,
+    )
+    .bind(institution_id)
+    .bind(graph_name)
+    .execute(connection)
+    .await?;
+
+    Ok(())
+}
+
 /// O UPSERT preserva o ID e o perfil existente; nunca reativa conta desativada.
 #[async_trait::async_trait]
 impl UserRepository for PgDatabase {
     /// Grava a fotografia validada do perfil usando ID e UID como condições.
     ///
     /// O serviço deve fornecer um [`User`] concluído. O UPDATE grava seus dados
-    /// internos e o estado ativo, mantém a primeira conclusão com `COALESCE` e
-    /// impede que `updated_at` retroceda. Identidade e criação não são alteradas.
+    /// internos, uma eventual escolha de CA e o estado ativo. Preserva a data
+    /// da primeira conclusão, o CA já gravado quando omitido, identidade e e-mail.
     /// A condição de estado recusa uma conta desativada depois da leitura do serviço.
     ///
-    /// Retorna `true` para uma linha atualizada e `false` se ID/UID não correspondem
-    /// a uma conta não desativada. Falhas SQL, de restrição ou conexão são registradas
-    /// e convertidas em [`UserRepositoryError::InternalServer`]. Não autentica,
-    /// consulta o Graph ou altera a evidência institucional.
-    async fn update_profile(&self, user: &User) -> Result<bool, UserRepositoryError> {
-        sqlx::query(
+    /// Retorna a linha atualizada ou `None` quando a condição não encontra a conta.
+    /// Registra falhas de persistência e converte para [`UserRepositoryError`].
+    async fn update_profile(
+        &self,
+        user: &User,
+        new_favorite: Option<Uuid>,
+    ) -> Result<Option<User>, UserRepositoryError> {
+        let row = sqlx::query_as::<_, UserRow>(
             r#"
             UPDATE app_user SET
-                nickname = $2, email = $3, current_semester = $4,
-                institution_entry_semester = $5, status = 'active',
-                profile_completed_at = COALESCE(profile_completed_at, $6),
-                updated_at = GREATEST(updated_at, $7),
-                name = $9
-            WHERE id = $1 AND status <> 'inactive' AND firebase_uid = $8
+                nickname = $2, current_semester = $3,
+                institution_entry_semester = $4, status = 'active',
+                profile_completed_at = COALESCE(profile_completed_at, $5),
+                updated_at = GREATEST(updated_at, $6),
+                name = $8,
+                favorite_academic_center_id = COALESCE($9, favorite_academic_center_id)
+            WHERE id = $1 AND status <> 'inactive' AND firebase_uid = $7
+            RETURNING *
             "#,
         )
         .bind(user.id())
         .bind(user.nickname())
-        .bind(user.email())
         .bind(user.current_semester())
         .bind(user.institution_entry_semester())
         .bind(user.profile_completed_at())
         .bind(user.updated_at())
         .bind(user.firebase_uid())
         .bind(user.name())
-        .execute(&self.pool)
+        .bind(new_favorite)
+        .fetch_optional(&self.pool)
         .await
-        .map(|result| result.rows_affected() == 1)
         .map_err(|error| {
             tracing::error!(%error, "Falha na conclusão do perfil");
             UserRepositoryError::InternalServer
-        })
+        })?;
+
+        row.map(UserRow::into_entity).transpose()
     }
 
     /// Obtém uma única conta por UID com INSERT/UPSERT atômico.
@@ -333,25 +392,14 @@ impl UserRepository for PgDatabase {
         row.map(UserRow::into_entity).transpose()
     }
 }
-/// Estrutura auxiliar de mapeamento de tupla SQLx para `user_preference`.
-#[derive(Debug, sqlx::FromRow)]
-struct UserPreferenceDbRow {
-    user_id: Uuid,
-    favorite_ca_id: Option<Uuid>,
-    updated_at: DateTime<Utc>,
-}
 /// Erros decorrentes de operações no repositório de preferências de usuário.
 #[derive(Debug, thiserror::Error)]
 pub enum UserPreferenceRepositoryError {
-    /// Falha na comunicação com o banco de dados ou execução de comando SQLx.
-    #[error("falha na camada de persistência: {0}")]
-    Database(#[from] sqlx::Error),
-
     /// Falha de integridade ou validação da entidade de domínio.
     #[error("violação de integridade da entidade: {0}")]
     Domain(#[from] UserPreferenceError),
 }
-/// Contrato assíncrono para operações de persistência de preferências do usuário.
+/// Armazenamento das preferências no cenário didático de seleção de contexto.
 #[async_trait]
 pub trait UserPreferenceRepository: Send + Sync {
     /// Localiza a preferência persistida para o usuário informado.
@@ -418,68 +466,6 @@ impl UserPreferenceRepository for InMemoryUserPreferenceRepository {
     async fn delete(&self, user_id: Uuid) -> Result<bool, UserPreferenceRepositoryError> {
         let mut lock = self.storage.write().await;
         Ok(lock.remove(&user_id).is_some())
-    }
-}
-/// Implementação PostgreSQL de [`UserPreferenceRepository`] utilizando SQLx.
-#[derive(Debug, Clone)]
-pub struct PgUserPreferenceRepository {
-    pool: sqlx::PgPool,
-}
-impl PgUserPreferenceRepository {
-    /// Cria uma nova instância vinculada ao pool de conexões PostgreSQL.
-    pub fn new(pool: sqlx::PgPool) -> Self {
-        Self { pool }
-    }
-
-    /// Retorna uma referência ao pool configurado.
-    pub fn pool(&self) -> &sqlx::PgPool {
-        &self.pool
-    }
-}
-#[async_trait]
-impl UserPreferenceRepository for PgUserPreferenceRepository {
-    async fn find_by_user_id(
-        &self,
-        user_id: Uuid,
-    ) -> Result<Option<UserPreference>, UserPreferenceRepositoryError> {
-        let row = sqlx::query_as::<_, UserPreferenceDbRow>(
-            "SELECT user_id, favorite_ca_id, updated_at FROM user_preference WHERE user_id = $1",
-        )
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        row.map(|r| UserPreference::with_timestamp(r.user_id, r.favorite_ca_id, r.updated_at))
-            .transpose()
-            .map_err(UserPreferenceRepositoryError::Domain)
-    }
-
-    async fn save(&self, preference: &UserPreference) -> Result<(), UserPreferenceRepositoryError> {
-        sqlx::query(
-            r#"
-            INSERT INTO user_preference (user_id, favorite_ca_id, updated_at)
-            VALUES ($1, $2, $3)
-            ON CONFLICT (user_id) DO UPDATE
-            SET favorite_ca_id = EXCLUDED.favorite_ca_id,
-                updated_at = EXCLUDED.updated_at
-            "#,
-        )
-        .bind(preference.user_id())
-        .bind(preference.favorite_ca_id())
-        .bind(preference.updated_at())
-        .execute(&self.pool)
-        .await?;
-
-        Ok(())
-    }
-
-    async fn delete(&self, user_id: Uuid) -> Result<bool, UserPreferenceRepositoryError> {
-        let result = sqlx::query("DELETE FROM user_preference WHERE user_id = $1")
-            .bind(user_id)
-            .execute(&self.pool)
-            .await?;
-
-        Ok(result.rows_affected() > 0)
     }
 }
 #[cfg(test)]
@@ -663,6 +649,7 @@ struct UserRow {
     email: Option<String>,
     current_semester: Option<i32>,
     institution_entry_semester: Option<String>,
+    favorite_academic_center_id: Option<Uuid>,
     status: PgUserStatus,
     profile_completed_at: Option<chrono::DateTime<chrono::Utc>>,
     created_at: chrono::DateTime<chrono::Utc>,
@@ -679,6 +666,7 @@ impl UserRow {
             self.email,
             self.current_semester,
             self.institution_entry_semester,
+            self.favorite_academic_center_id,
             self.status.into(),
             self.profile_completed_at,
             self.created_at,

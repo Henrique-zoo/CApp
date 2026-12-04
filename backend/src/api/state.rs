@@ -10,6 +10,7 @@ use std::sync::Arc;
 use crate::{
     infrastructure::database::PgDatabase,
     modules::{
+        ca::application::services::AuthorizationService,
         elections::crypto_wire::ServerSigner,
         identity::infrastructure::{
             firebase::FirebaseTokenVerifier, microsoft::MicrosoftGraphClient,
@@ -67,8 +68,9 @@ impl Clients {
 /// As identidades autenticadas pertencem às requisições, não a este estado.
 #[derive(Clone)]
 pub struct AppState {
+    /// Sinal compartilhado pela prontidão e pela rotina de encerramento.
     shutting_down: Arc<std::sync::atomic::AtomicBool>,
-    /// Adaptador PostgreSQL compartilhado pelos repositórios de identidade e eleições.
+    /// Adaptador PostgreSQL compartilhado pelos módulos de negócio.
     ///
     /// Serviços recebem referências às traits implementadas por esse adaptador.
     /// Construir o estado não verifica a conectividade nem aplica migrations.
@@ -76,7 +78,7 @@ pub struct AppState {
 
     /// Clientes externos compartilhados, sem credenciais de usuários armazenadas.
     pub clients: Clients,
-    /// Serviço de autorização por mandato e Centro Acadêmico.
+    /// Resolve permissões efetivas pela composição dos cargos ativos no CA.
     pub authorization: Arc<dyn crate::modules::ca::application::ports::AuthorizationServicePort>,
     /// Armazenamento do ciclo editorial das notícias.
     pub news_repository: Arc<dyn NewsRepositoryPort>,
@@ -142,8 +144,10 @@ impl AppState {
     /// ```
     pub fn new(pg_database: PgDatabase, clients: Clients) -> Self {
         let news_repository = Arc::new(PgNewsRepository::new(pg_database.pool.clone()));
-        let authorization: Arc<dyn crate::modules::ca::application::ports::AuthorizationServicePort> =
-            Arc::new(crate::modules::ca::application::services::authorization_service::AuthorizationService::with_in_memory());
+        let roles = Arc::new(pg_database.clone());
+        let authorization: Arc<
+            dyn crate::modules::ca::application::ports::AuthorizationServicePort,
+        > = Arc::new(AuthorizationService::new(roles.clone(), roles));
         let news_authorization = Arc::new(AcademicCenterNewsAuthorization {
             db: pg_database.clone(),
             roles: authorization.clone(),
@@ -160,13 +164,19 @@ impl AppState {
         }
     }
 
-    /// Habilita as operações eleitorais que usam a chave de assinatura do servidor.
+    /// Configura o assinador das evidências produzidas pelo servidor na eleição.
+    ///
+    /// A instalação entrega uma instância já carregada. Os handlers clonam o
+    /// mesmo assinador ao publicar registros como recibos e checkpoints.
     pub fn with_election_signer(mut self, signer: Arc<ServerSigner>) -> Self {
         self.election_signer = Some(signer);
         self
     }
 
-    /// Compõe o serviço editorial com os adaptadores compartilhados.
+    /// Monta o serviço editorial com as portas compartilhadas pelas requisições.
+    ///
+    /// O repositório e o autorizador permanecem nas mesmas instâncias. Esta
+    /// fábrica só clona as referências e prepara os casos de uso de notícias.
     pub fn news_service(
         &self,
     ) -> NewsApplicationService<dyn NewsRepositoryPort, dyn NewsAuthorizationPort> {
@@ -182,13 +192,21 @@ impl AppState {
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// Marca o início do encerramento gracioso.
+    /// Sinaliza que a prontidão deve devolver 503 a partir deste instante.
+    ///
+    /// A rotina de encerramento usa esse sinal antes de drenar as conexões.
+    /// O fechamento do listener e do pool pertence à rotina que iniciou o
+    /// desligamento.
     pub fn mark_shutting_down(&self) {
         self.shutting_down
             .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// Habilita publicação e recuperação de PDFs.
+    /// Associa o armazenamento privado usado em publicação e download de PDFs.
+    ///
+    /// O adaptador é fornecido pela instalação. O módulo continua consultando
+    /// metadados no PostgreSQL e solicita o arquivo ao storage após autorizar
+    /// o acesso ao material.
     pub fn with_material_storage(mut self, storage: Arc<dyn MaterialStorage>) -> Self {
         self.material_storage = Some(storage);
         self

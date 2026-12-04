@@ -331,19 +331,29 @@ e sessão estão nos Dartdocs, principalmente:
 
 O primeiro acesso Microsoft provisiona uma conta `Incomplete`. Para concluir o
 cadastro, o usuário informa apelido, período atual do curso e semestre de ingresso
-na instituição, além de configurar e-mail e senha. O e-mail institucional é uma
-sugestão; outro endereço pode ser escolhido. A credencial é vinculada ao mesmo
-UID Firebase, e o backend ativa a conta após validar o perfil e a autenticação
-com senha. A verificação institucional devolve usuário e evidência juntos,
-dispensando outra consulta de restauração após a verificação.
+na instituição. A escolha do CA favorito é opcional e permite buscar entre os CAs
+ativos da instituição por nome ou sigla. Pode vincular e-mail e senha ao mesmo UID Firebase
+como forma opcional de entrada. O backend ativa a conta após validar o perfil e a
+confirmação institucional da sessão atual. A verificação devolve usuário e
+evidência juntos, dispensando outra consulta de restauração.
+
+O botão circular no cabeçalho abre o seletor de Centro Acadêmico. O painel e a
+busca em tela inteira carregam 20 resultados por página. **Carregar mais**
+acrescenta a página seguinte. Digitar outro termo reinicia a busca por nome ou
+sigla. No primeiro acesso à área principal,
+o app recupera o favorito quando houver. Sem favorito, a conta entra e o
+seletor fica disponível no cabeçalho. Nas próximas entradas, o app tenta retomar
+o último CA usado pela mesma conta. Se a seleção salva estiver indisponível, o app tenta o
+favorito. Trocar de CA atualiza Eventos, Materiais, Demandas, FAQ e a lista de
+eleições. Esquecer uma conta também remove a seleção local.
 
 Nome e curso confirmados pelo Microsoft Graph são preservados. Um nome ausente
 pode receber um complemento declarado, sem alterar a evidência institucional.
 O e-mail do Graph apenas sugere o endereço editável da segunda etapa do cadastro:
 a sugestão vive em memória, não integra o perfil nem a verificação, e é descartada
 na conclusão, saída ou troca de conta. A restauração não recupera essa sugestão.
-Somente o e-mail escolhido para a credencial interna é persistido; a aba Conta
-apresenta esse endereço e as sincronizações institucionais o preservam.
+O Firebase mantém a credencial de entrada vinculada à conta. A aba Conta apresenta
+o endereço de entrada obtido da sessão Firebase quando o método está disponível.
 O curso vem exclusivamente da instituição e não aceita preenchimento manual.
 Quando o grupo estudantil ou o curso não é confirmado, a conta continua com acesso
 limitado, sem direitos de estudante em nenhum CA. Um aviso explícito permanece
@@ -521,8 +531,10 @@ comando completo e os endereços para emulador, Android físico via USB e Wi-Fi.
 
 ### Eleição no Início
 
-Para apresentar a eleição no Android, execute o app com o backend eleitoral
-em HTTPS, os parâmetros MSAL do login existente e estes dois parâmetros:
+O Início lista as eleições do CA selecionado no cabeçalho. Toque na eleição
+para abrir a votação, a auditoria ou as operações de autoridade. Na demonstração
+Android, os parâmetros abaixo são opcionais e preenchem o hash da eleição
+correspondente.
 
 ~~~text
 --dart-define=ELECTION_ID=<uuid-da-eleicao>
@@ -531,7 +543,7 @@ em HTTPS, os parâmetros MSAL do login existente e estes dois parâmetros:
 
 Use o hash do manifesto divulgado pela comissão por um canal independente do
 backend. Ele permite ao app conferir as chapas e o calendário antes de mostrá-los.
-Sem uma eleição configurada, o Início exibe **Nenhuma eleição disponível**.
+O hash também pode ser informado ao abrir a eleição.
 
 Entre com a conta institucional. Se a eleição exigir cadastro prévio, use
 **Habilitar para votar** antes da abertura e vote no mesmo aparelho. Nas demais
@@ -615,9 +627,24 @@ e da regra são herdadas pelos cenários gerados. `@pending_backend` não impede
 a execução no aplicativo. Uma suíte em que todos os cenários estão pendentes
 continua registrando testes ignorados em vez de falhar por ausência de testes.
 
-A CI gera os cenários antes de `flutter analyze` e verifica os filtros com
-os testes de `test/`; executar os cenários de integração exige um dispositivo
-ou emulador Flutter disponível.
+A CI gera os cenários antes de `flutter analyze` e `flutter test`. A suíte
+completa em `integration_test/app_test.dart` pode ser executada em um dispositivo
+ou emulador Flutter.
+
+### Cenários de identidade
+
+O `flutter test` da CI inclui os cenários `@identity` que têm automação mobile.
+Eles montam o `CApp`, usam o controlador real de sessão e exercitam entrada,
+cadastro, navegação e saída com autenticação, API e cache controlados pelo teste.
+A confirmação institucional e a persistência no backend são verificadas pela
+[suíte Cucumber do backend](../backend/README.md#bdd).
+
+Para executar somente esse recorte, no diretório `mobile`:
+
+```bash
+dart run tool/generate_gherkin.dart
+flutter test --no-pub test/identity_bdd_test.dart
+```
 
 ### Cenários de materiais
 

@@ -15,8 +15,8 @@
 /// um objeto JSON e é desserializado em [InstitutionalAuthResponse].
 /// Corpos de respostas rejeitadas continuam disponíveis ao gateway.
 /// A restauração usa GET /auth/session e conserva a possibilidade de evidência
-/// nula. A conclusão usa PUT /users/me/profile depois da autenticação por senha;
-/// o e-mail escolhido vem do JWT no backend, não do corpo desse formulário.
+/// nula. No cadastro, GET /academic-centers fornece as opções para o CA favorito
+/// e PUT /users/me/profile grava a escolha com os demais dados do perfil.
 /// Todas as operações marcam a necessidade de Firebase Auth e App Check para
 /// os interceptors configurados no transporte.
 ///
@@ -115,6 +115,44 @@ final class IdentityApi {
   Future<AccountSessionResponse> restoreSession() async =>
       AccountSessionResponse.fromJson(await _accountRequest('/auth/session'));
 
+  /// Consulta uma página do catálogo autenticado de CAs ativos.
+  ///
+  /// [search] filtra por nome ou sigla. [page] começa em 1 e [limit] determina
+  /// o tamanho da página. O backend resolve a instituição da conta.
+  Future<List<Map<String, dynamic>>> listAcademicCenters(
+    String search, {
+    required int page,
+    required int limit,
+  }) async {
+    final response = await _dio.get<Object?>(
+      '/academic-centers',
+      queryParameters: {'search': search, 'page': page, 'limit': limit},
+      options: Options(
+        responseType: ResponseType.json,
+        validateStatus: (status) => status == 200,
+        receiveDataWhenStatusError: true,
+        extra: const {'firebaseAuth': true, 'firebaseAppCheck': true},
+      ),
+    );
+    final rows = response.data;
+    if (rows is! List || rows.any((row) => row is! Map<String, dynamic>)) {
+      throw const FormatException('Resposta de Centros Acadêmicos inválida');
+    }
+    return rows.cast<Map<String, dynamic>>();
+  }
+
+  /// Recupera o CA ativo da instituição pelo ID. HTTP 404 representa CA indisponível.
+  Future<Map<String, dynamic>?> getAcademicCenter(String id) async {
+    try {
+      return await _accountRequest(
+        '/academic-centers/${Uri.encodeComponent(id)}',
+      );
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
   /// Solicita a conclusão ou atualização do perfil por PUT /users/me/profile.
   ///
   /// [nickname] é o apelido escolhido, [currentSemester] é o período atual e
@@ -122,10 +160,9 @@ final class IdentityApi {
   /// só deve completar uma ausência do Graph; nulo omite a propriedade do JSON.
   /// Os valores são enviados sem normalização ou validação de domínio local.
   ///
-  /// A credencial de senha precisa ter sido vinculada/autenticada no mesmo UID
-  /// Firebase, e o backend exige confirmação institucional vigente. O transporte
-  /// obtém ID token e App Check pelos interceptors. Senha, UID, estado, curso e
-  /// e-mail não são incluídos no formulário; o servidor obtém o endereço do JWT.
+  /// O backend usa a conta autenticada e exige confirmação institucional vigente.
+  /// O transporte obtém ID token e App Check pelos interceptors. O formulário
+  /// contém apenas os dados necessários para concluir o perfil.
   ///
   /// Retorna [InternalUserResponse] para HTTP 200, que o gateway ainda deve
   /// converter para o modelo validado. [DioException] preserva falhas HTTP/rede;
@@ -136,6 +173,7 @@ final class IdentityApi {
     required String nickname,
     required int currentSemester,
     required String institutionEntrySemester,
+    String? favoriteAcademicCenterId,
     String? name,
   }) async => InternalUserResponse.fromJson(
     await _accountRequest(
@@ -144,6 +182,7 @@ final class IdentityApi {
         'nickname': nickname,
         'currentSemester': currentSemester,
         'institutionEntrySemester': institutionEntrySemester,
+        'favoriteAcademicCenterId': ?favoriteAcademicCenterId,
         'name': ?name,
       },
     ),

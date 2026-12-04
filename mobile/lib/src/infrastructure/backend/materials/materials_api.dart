@@ -25,11 +25,14 @@ final class MaterialsApi {
     },
   );
 
-  Future<List<dynamic>> centers(void Function() guard) async =>
-      (await _dio.get<List<dynamic>>(
-        '/materials/contexts',
-        options: _options(guard),
-      )).data!;
+  Future<List<dynamic>> centers(
+    void Function() guard, {
+    String? academicCenterId,
+  }) async => (await _dio.get<List<dynamic>>(
+    '/materials/contexts',
+    queryParameters: {'academicCenterId': ?academicCenterId},
+    options: _options(guard),
+  )).data!;
 
   Future<List<dynamic>> disciplines(String caId, void Function() guard) async =>
       (await _dio.get<List<dynamic>>(

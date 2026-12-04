@@ -2,8 +2,8 @@
 ///
 /// A restauração consulta usuário e prazo institucional no backend. Somente a
 /// sincronização institucional passa pela porta InstitutionalIdentityGateway.
-/// A conclusão envia os dados acadêmicos depois de configurar a credencial de
-/// senha. Separar essas operações da verificação permite reutilizar a evidência
+/// O cadastro consulta os CAs da instituição e envia a escolha do favorito com
+/// os dados acadêmicos. Separar essas operações da verificação permite reutilizar a evidência
 /// sem renovar o prazo ou depender de autorização Microsoft em cada entrada.
 ///
 /// A infraestrutura converte DTOs e falhas para o vocabulário do módulo. O
@@ -12,7 +12,17 @@
 /// operação ainda pertence à conta atual. A sugestão Graph não é restaurada aqui.
 library;
 
+import 'package:uuid/uuid_value.dart';
+
 import '../models/internal_user.dart';
+
+/// Centro Acadêmico ativo disponível para selecionar no cadastro.
+typedef AcademicCenterOption = ({
+  UuidValue id,
+  String name,
+  String? acronym,
+  bool representsCourse,
+});
 
 /// Saída da aplicação para ler e concluir a conta da autenticação Firebase atual.
 abstract interface class AccountGateway {
@@ -27,10 +37,22 @@ abstract interface class AccountGateway {
   /// para contornar uma recusa. Não recebe senha, decide navegação ou grava cache.
   Future<AccountSession> restoreSession();
 
-  /// Conclui ou atualiza o perfil da mesma conta que autenticou por senha.
+  /// Busca uma página de CAs ativos da instituição por nome ou sigla.
   ///
-  /// [profile] contém os dados do formulário; a credencial e o e-mail escolhido
-  /// já foram tratados no Firebase. O backend valida a evidência e o conteúdo,
+  /// [page] começa em 1 e [limit] indica a quantidade máxima de resultados.
+  Future<List<AcademicCenterOption>> listAcademicCenters(
+    String search, {
+    required int page,
+    required int limit,
+  });
+
+  /// Recupera um CA ativo da instituição pelo ID, inclusive fora da primeira página.
+  Future<AcademicCenterOption?> getAcademicCenter(UuidValue id);
+
+  /// Conclui ou atualiza o perfil da conta que autenticou a sessão atual.
+  ///
+  /// [profile] contém os dados do formulário e o CA favorito.
+  /// O backend valida a evidência e o conteúdo,
   /// recusando conta inativa e nome declarado que substitua um nome do Graph.
   ///
   /// Retorna a fotografia [InternalUser] após a escrita aceita. Falhas esperadas

@@ -21,8 +21,8 @@ use uuid::Uuid;
 /// Fotografia persistida da conta interna. Não é um contrato HTTP.
 ///
 /// Os campos privados expõem leitura por métodos e alteração pelo caminho de
-/// conclusão validado. O curso pertence à evidência institucional; o e-mail aqui
-/// é o escolhido para a credencial interna, nunca um segundo contato do Graph.
+/// conclusão validado. A conta guarda a preferência de navegação pelo CA favorito.
+/// O curso pertence à evidência institucional e as credenciais ao Firebase.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct User {
     id: Uuid,
@@ -32,31 +32,12 @@ pub struct User {
     email: Option<String>,
     current_semester: Option<i32>,
     institution_entry_semester: Option<String>,
+    favorite_academic_center_id: Option<Uuid>,
     status: UserStatus,
     profile_completed_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     last_login_at: Option<DateTime<Utc>>,
-}
-
-/// Dados exigidos para concluir o perfil; o semestre de ingresso usa AAAA.1/AAAA.2.
-///
-/// Este agrupamento transporta valores até [`User::complete_profile`]; criá-lo,
-/// inclusive com `Default`, não comprova validade. A origem da identidade e do
-/// e-mail é conferida na aplicação, não recebida como parte deste formulário.
-#[derive(Debug, Clone, Default)]
-pub struct ProfileCompletion {
-    /// Nome declarado quando o Graph não o informou; não constitui evidência.
-    pub name: Option<String>,
-
-    /// Apelido público obrigatório, aparado antes da persistência.
-    pub nickname: String,
-
-    /// Período atual do curso, maior ou igual a um.
-    pub current_semester: i32,
-
-    /// Semestre do primeiro ingresso na instituição, independente do período atual.
-    pub institution_entry_semester: String,
 }
 
 /// Uma alteração que não preservaria as regras da conta.
@@ -92,7 +73,7 @@ impl User {
         self.nickname.as_deref()
     }
 
-    /// E-mail da credencial interna confirmado pelo JWT Firebase.
+    /// E-mail interno guardado anteriormente no perfil, quando disponível.
     pub fn email(&self) -> Option<&str> {
         self.email.as_deref()
     }
@@ -110,6 +91,13 @@ impl User {
     /// Semestre de ingresso na instituição no formato AAAA.1 ou AAAA.2.
     pub fn institution_entry_semester(&self) -> Option<&str> {
         self.institution_entry_semester.as_deref()
+    }
+
+    /// Centro Acadêmico favorito usado como preferência de navegação.
+    ///
+    /// Pode estar ausente quando a conta ainda não escolheu um favorito ou o CA foi removido.
+    pub fn favorite_academic_center_id(&self) -> Option<Uuid> {
+        self.favorite_academic_center_id
     }
 
     /// Instante da primeira conclusão, preservado em atualizações posteriores.
@@ -136,20 +124,23 @@ impl User {
     ///
     /// # Parâmetros e pré-condições
     ///
-    /// - `data`: valores do formulário. Apelido e nome declarado são aparados;
-    ///   o ingresso deve ter exatamente o formato `AAAA.1` ou `AAAA.2`.
-    /// - `email`: endereço não vazio da credencial interna, já conferido no JWT
-    ///   Firebase pela aplicação. Não é aparado nem validado como endereço aqui.
+    /// - `name` e `nickname`: nome complementar opcional e apelido obrigatório.
+    ///   Ambos são aparados antes da gravação.
+    /// - `current_semester`: período atual do curso, a partir de um.
+    /// - `institution_entry_semester`: ingresso no formato `AAAA.1` ou `AAAA.2`.
+    /// - `favorite_academic_center_id`: nova escolha do CA favorito, se informada.
     /// - `now`: instante atribuído à alteração; não é obtido de um relógio global.
     ///
-    /// A aplicação deve confirmar a autenticação por senha, a evidência
-    /// institucional e que um nome declarado pode completar uma ausência do Graph.
+    /// A aplicação deve confirmar a identidade, a evidência institucional e que
+    /// um nome declarado pode completar uma ausência do Graph. Também verifica
+    /// que um CA escolhido está ativo e pertence à instituição confirmada.
     /// Este método verifica a estrutura do perfil, não essas condições externas.
     ///
     /// # Retorno e alteração de estado
     ///
     /// Em `Ok(())`, substitui os dados internos do perfil, normaliza nome opcional,
-    /// muda o estado para [`UserStatus::Active`] e atualiza `updated_at`. A primeira
+    /// muda o estado para [`UserStatus::Active`] e atualiza `updated_at`. Uma nova
+    /// escolha substitui o CA favorito. A primeira
     /// data de conclusão é preservada nas chamadas posteriores. ID, UID, criação
     /// e último login não mudam. A alteração ocorre somente em memória; o chamador
     /// precisa persistir a entidade pelo repositório.
@@ -157,7 +148,7 @@ impl User {
     /// # Erros
     ///
     /// Retorna [`InvalidProfile`] para conta inativa, apelido vazio após `trim`,
-    /// período menor que um, e-mail vazio ou ingresso fora do formato exigido.
+    /// período menor que um, ingresso fora do formato exigido ou UUID de CA nulo.
     /// Toda a validação precede as atribuições, deixando o objeto intacto em erro.
     /// O formato de ingresso não comprova matrícula, plausibilidade do ano ou
     /// correspondência entre tempo de ingresso e período atual do curso.
@@ -166,7 +157,7 @@ impl User {
     ///
     /// ```
     /// use backend::modules::identity::domain::{
-    ///     UserStatus, entities::user::{InvalidProfile, ProfileCompletion, User},
+    ///     UserStatus, entities::user::{InvalidProfile, User},
     /// };
     /// use chrono::Utc;
     /// use uuid::Uuid;
@@ -174,26 +165,28 @@ impl User {
     /// # fn main() -> Result<(), InvalidProfile> {
     /// let now = Utc::now();
     /// let mut user = User::provisioned(Uuid::new_v4(), "firebase-uid-exemplo".into(), now);
-    /// user.complete_profile(ProfileCompletion {
-    ///     nickname: " Pessoa ".into(), current_semester: 4,
-    ///     institution_entry_semester: "2024.1".into(), name: None,
-    /// }, "pessoa@example.test", now)?;
+    /// let favorite = Uuid::new_v4();
+    /// user.complete_profile(None, " Pessoa ".into(), 4, "2024.1".into(), Some(favorite), now)?;
     /// assert_eq!(user.nickname(), Some("Pessoa"));
+    /// assert_eq!(user.favorite_academic_center_id(), Some(favorite));
     /// assert_eq!(user.status(), UserStatus::Active);
     /// # Ok(())
     /// # }
     /// ```
     pub fn complete_profile(
         &mut self,
-        data: ProfileCompletion,
-        email: &str,
+        name: Option<String>,
+        nickname: String,
+        current_semester: i32,
+        institution_entry_semester: String,
+        favorite_academic_center_id: Option<Uuid>,
         now: DateTime<Utc>,
     ) -> Result<(), InvalidProfile> {
-        let term = data.institution_entry_semester.as_bytes();
+        let term = institution_entry_semester.as_bytes();
         if self.status == UserStatus::Inactive
-            || data.nickname.trim().is_empty()
-            || data.current_semester < 1
-            || email.is_empty()
+            || nickname.trim().is_empty()
+            || current_semester < 1
+            || favorite_academic_center_id.is_some_and(|id| id.is_nil())
             || term.len() != 6
             || !term[..4].iter().all(u8::is_ascii_digit)
             || term[4] != b'.'
@@ -202,11 +195,13 @@ impl User {
             return Err(InvalidProfile);
         }
 
-        self.nickname = Some(data.nickname.trim().into());
-        self.name = optional_text(data.name);
-        self.email = Some(email.into());
-        self.current_semester = Some(data.current_semester);
-        self.institution_entry_semester = Some(data.institution_entry_semester);
+        self.nickname = Some(nickname.trim().into());
+        self.name = optional_text(name);
+        self.current_semester = Some(current_semester);
+        self.institution_entry_semester = Some(institution_entry_semester);
+        if let Some(id) = favorite_academic_center_id {
+            self.favorite_academic_center_id = Some(id);
+        }
         self.status = UserStatus::Active;
 
         self.profile_completed_at.get_or_insert(now);
@@ -234,6 +229,7 @@ impl User {
             email: None,
             current_semester: None,
             institution_entry_semester: None,
+            favorite_academic_center_id: None,
             status: UserStatus::Incomplete,
             profile_completed_at: None,
             created_at: now,
@@ -252,6 +248,7 @@ impl User {
         email: Option<String>,
         current_semester: Option<i32>,
         institution_entry_semester: Option<String>,
+        favorite_academic_center_id: Option<Uuid>,
         status: UserStatus,
         profile_completed_at: Option<DateTime<Utc>>,
         created_at: DateTime<Utc>,
@@ -266,6 +263,7 @@ impl User {
             email,
             current_semester,
             institution_entry_semester,
+            favorite_academic_center_id,
             status,
             profile_completed_at,
             created_at,
@@ -289,14 +287,6 @@ fn optional_text(value: Option<String>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn data() -> ProfileCompletion {
-        ProfileCompletion {
-            nickname: " Apelido ".into(),
-            current_semester: 4,
-            institution_entry_semester: "2023.2".into(),
-            ..Default::default()
-        }
-    }
     #[test]
     fn completion_preserves_identity_and_first_completion_date() {
         let now = Utc::now();
@@ -305,19 +295,37 @@ mod tests {
 
         assert_eq!(user.status(), UserStatus::Incomplete);
 
-        user.complete_profile(data(), "pessoal@example.test", now)
-            .unwrap();
+        let favorite = Uuid::new_v4();
+        user.complete_profile(
+            None,
+            " Apelido ".into(),
+            4,
+            "2023.2".into(),
+            Some(favorite),
+            now,
+        )
+        .unwrap();
 
         assert_eq!(user.id(), id);
         assert_eq!(user.firebase_uid(), "firebase-uid");
         assert_eq!(user.nickname(), Some("Apelido"));
         assert_eq!(user.status(), UserStatus::Active);
 
-        user.complete_profile(data(), "novo@example.test", now + chrono::Duration::days(1))
-            .unwrap();
+        assert_eq!(user.favorite_academic_center_id(), Some(favorite));
+
+        user.complete_profile(
+            None,
+            "Apelido".into(),
+            4,
+            "2023.2".into(),
+            None,
+            now + chrono::Duration::days(1),
+        )
+        .unwrap();
 
         assert_eq!(user.profile_completed_at(), Some(now));
-        assert_eq!(user.email(), Some("novo@example.test"));
+        assert_eq!(user.favorite_academic_center_id(), Some(favorite));
+        assert_eq!(user.email(), None);
     }
     #[test]
     fn invalid_or_disabled_profiles_do_not_mutate_state() {
@@ -334,13 +342,11 @@ mod tests {
 
             assert!(
                 user.complete_profile(
-                    ProfileCompletion {
-                        nickname: nickname.into(),
-                        current_semester: semester,
-                        institution_entry_semester: entry.into(),
-                        ..Default::default()
-                    },
-                    "email@example.test",
+                    None,
+                    nickname.into(),
+                    semester,
+                    entry.into(),
+                    None,
                     Utc::now()
                 )
                 .is_err()
@@ -351,10 +357,23 @@ mod tests {
 
         let mut user = User::provisioned(Uuid::new_v4(), "uid".into(), Utc::now());
 
+        assert!(
+            user.complete_profile(
+                None,
+                "Apelido".into(),
+                4,
+                "2023.2".into(),
+                Some(Uuid::nil()),
+                Utc::now()
+            )
+            .is_err()
+        );
+        assert_eq!(user.favorite_academic_center_id(), None);
+
         user.status = UserStatus::Inactive;
 
         assert!(
-            user.complete_profile(data(), "email@example.test", Utc::now())
+            user.complete_profile(None, "Apelido".into(), 4, "2023.2".into(), None, Utc::now())
                 .is_err()
         );
         assert_eq!(user.status(), UserStatus::Inactive);
