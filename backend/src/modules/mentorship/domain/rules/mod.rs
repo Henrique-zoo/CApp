@@ -1,4 +1,9 @@
-//! Espaço reservado para regras do módulo de apadrinhamento.
+//! Regras do módulo de apadrinhamento, independentes de transporte e persistência.
 //!
-//! Ainda não define validações. As invariantes de negócio implementadas aqui
-//! deverão ser independentes dos mecanismos de transporte e persistência.
+//! [`ParticipationPolicy`] consolida limite de padrinhos por calouro, alcance
+//! entre cursos e elegibilidade de pares, compartilhada pelo pareamento manual e
+//! pelas estratégias automáticas.
+
+pub mod participation;
+
+pub use participation::ParticipationPolicy;

@@ -567,21 +567,218 @@ Inclui:
 - segredos de matching, guardados cifrados.
 
 O esquema PostgreSQL está na migration `20261129120000_create_mentorship_tables.sql`
-(seção 11 do [modelo relacional](../MODELO_ENTIDADE_RELACIONAMENTO.md)) e o
-domínio Rust em `src/modules/mentorship/domain`. API, casos de uso e repositório
-continuam reservados e os cenários de `features/apadrinhamento.feature` seguem
-pendentes do backend.
+(seção 11 do [modelo relacional](../MODELO_ENTIDADE_RELACIONAMENTO.md)), com a
+`academic_enrollment` mínima e a FK de `enrollment_id` em
+`20261130120000_create_academic_enrollment.sql`, e o domínio Rust em
+`src/modules/mentorship/domain`. A configuração do programa (§ 9.4 e § 9.6 do
+relatório), a inscrição e o gerenciamento de participantes (§ 9.1) e o pareamento
+manual (§ 9.2) têm casos de uso, repositório PostgreSQL e rotas HTTP. Critérios,
+execuções e segredos de matching seguem apenas como domínio e esquema, sem API.
+As regras de configuração, inscrição e pareamento manual de
+`features/apadrinhamento.feature` rodam contra o PostgreSQL real.
+
+### Configuração do programa (§ 9.4 e § 9.6)
+
+O gestor do CA define, por programa:
+
+- **estratégia ativa** (`matchingStrategy`): `manual`, `criteria`, `secrets` ou `neural`;
+- **padrinhos por calouro** (`mentorsPerMentee`, inteiro ≥ 1);
+- **alcance multicurso** (`allowOtherCourses`): se aceita veteranos de cursos não
+  representados pelo CA (§ 9.6, Código 51);
+- **vigência** (`startsAt` e `endsAt`, esta opcional).
+
+No MVP só `manual` é ativável. As demais estratégias existem no tipo, mas o
+serviço as recusa com 422 até haver implementação (matching por critérios,
+segredos e rede neural são pós-MVP). A resposta traz `enabledStrategies`, para o
+cliente desativar as opções indisponíveis sem duplicar a regra. Isso é uma
+decisão de produto a confirmar na revisão.
+
+| Método e caminho | Comportamento |
+| --- | --- |
+| `POST /ca/{ca_id}/mentorship/programs` | Cria o programa em rascunho (201). |
+| `GET /mentorship/programs/{id}/configuration` | Lê configuração e estado. |
+| `PUT /mentorship/programs/{id}/configuration` | Substitui a configuração e devolve o efeito da mudança. |
+| `POST /mentorship/programs/{id}/open` | Abre um programa em rascunho. |
+| `POST /mentorship/programs/{id}/close` | Encerra um programa aberto. |
+
+As rotas ficam no grupo protegido por App Check e exigem conta autenticada.
+Recusas usam o envelope `ApiError`: 401 sem credencial, 403 sem permissão, 404
+para programa ou CA inexistente, 400 para configuração inválida, 409 para
+transição incompatível com o estado e 422 para estratégia não habilitada.
+Os contratos JSON (camelCase, campos desconhecidos recusados) estão em
+`src/modules/mentorship/api/dto.rs`.
+
+### Inscrição e gerenciamento de participantes (§ 9.1)
+
+O próprio usuário declara o papel (`calouro` ou `veterano`) ao se inscrever; o
+servidor só valida a elegibilidade (verificação estudantil válida na instituição
+do CA e, para o veterano, curso dentro do alcance do programa, § 9.6).
+
+| Método e caminho | Quem | Comportamento |
+| --- | --- | --- |
+| `GET /ca/{ca_id}/mentorship/programs/open` | Estudante verificado | Programas do CA que aceitam inscrição agora (`{ "programs": [...] }`). |
+| `POST /mentorship/programs/{id}/participants` | Estudante verificado | Corpo `{ "role": "calouro" \| "veterano" }`; 201 com a inscrição e `Location: .../participants/me`. |
+| `GET /mentorship/programs/{id}/participants/me` | Inscrito | Própria inscrição, de qualquer situação; 404 `participant_not_found` se não inscrito. |
+| `DELETE /mentorship/programs/{id}/participants/me` | Inscrito | Sai do programa; 200 com a inscrição inativa. |
+| `GET /mentorship/programs/{id}/participants?role=&status=` | Gestor | Lista participantes (`{ "participants": [...] }`, com `displayName` e `courseName`). |
+| `DELETE /mentorship/programs/{id}/participants/{participant_id}` | Gestor | Retira um participante; 200 com a inscrição inativa. |
+
+Recusas, todas no envelope `ApiError`:
+
+- 403 `mentorship_not_eligible` com `details.reason` `not_verified_student` ou
+  `course_not_allowed`, para a interface orientar o usuário;
+- 403 `mentorship_forbidden` quando uma rota de gestão é chamada por quem não
+  pode gerir o programa;
+- 404 `mentorship_not_found` (programa) e `participant_not_found`;
+- 409 `already_enrolled` (inclusive após sair: a unicidade é por programa e
+  usuário), `enrollment_closed` (programa em rascunho, encerrado ou fora da
+  vigência) e `invalid_participant_state` (saída de quem já está inativo);
+- 400 `invalid_enrollment` (papel desconhecido, ausente ou campo extra no corpo)
+  e `invalid_participant_filter` (filtro ou valor desconhecido na consulta).
+
+Limitações do MVP: o papel não pode ser corrigido depois da inscrição (o banco o
+torna imutável); sair ou ser removido só desativa o participante e não encerra
+vínculos vigentes, que continuam vigentes até existir o encerramento de vínculos
+(fora do escopo do pareamento manual, § 9.2);
+`include_other_courses_in_quiz` fica `false`, pois pertence ao quiz (§ 9.7).
+
+Organização do módulo:
+
+- `domain/rules/participation.rs`: `ParticipationPolicy`, derivada do programa
+  e usada tanto no pareamento manual quanto no filtro de candidatos das
+  estratégias automáticas, para a regra não divergir. Padrinho e afilhado não
+  precisam ser do mesmo curso; o curso só importa na inscrição do veterano
+  (`can_enroll_mentor`).
+- `domain/entities/program.rs`: `draft`, `open`, `close`, `reconfigure` e
+  `configuration_snapshot`, a fotografia gravada em
+  `matching_run.configuration_snapshot` para que mudanças futuras não reescrevam
+  execuções passadas.
+- `application`: comandos, consultas, erros tipados, os serviços
+  `ProgramConfigurationService`, `ParticipantEnrollmentService` e
+  `ManualPairingService` e as portas `MentorshipProgramRepository`,
+  `MentorshipParticipantRepository`, `MentorshipMatchRepository`,
+  `OpenProgramCatalog`, `MentorshipAuthorization` e `ParticipantCourseLookup`.
+- `infrastructure`: repositórios `sqlx` sobre `mentorship_program`,
+  `mentorship_participant` e `mentorship_match`. Alterações em programa existente leem com
+  `SELECT ... FOR UPDATE`, de modo que configuração, abertura, encerramento e
+  confirmação de vínculos não corram entre si. A inscrição lê o programa com
+  `SELECT ... FOR SHARE`: serializa contra a reconfiguração (que usa
+  `FOR UPDATE`) sem serializar inscrições entre si; a corrida entre duas
+  inscrições do mesmo usuário é decidida por `uk_mentorship_participant_program_user`
+  e vira `already_enrolled`.
+
+**Mudanças não retroagem.** Com o programa aberto, reconfigurar vale para novas
+inscrições e novos vínculos:
+
+- reduzir `mentorsPerMentee` não encerra vínculos vigentes; só limita os novos;
+- desligar `allowOtherCourses` não remove participantes; veteranos já inscritos
+  com a preferência de outros cursos ficam marcados como incompatíveis;
+- trocar a estratégia não altera execuções já criadas.
+
+O `PUT` devolve `effect` (`strategyChanged`, `mentorsPerMenteeReduced`,
+`otherCoursesDisabled` e `requiresExistingReview`) para o gestor revisar o que
+já existe. Programa encerrado não pode ser reconfigurado.
+
+**Limitações provisórias**, cada uma isolada atrás de uma porta:
+
+- **Autorização, não é RBAC.** Ainda não existem tabelas de cargos e permissões;
+  a permissão "Gerenciar o apadrinhamento" é aproximada em
+  `infrastructure/authorization.rs`: criar programa exige ter criado o CA, e
+  ler, configurar, abrir e encerrar exige ter criado o programa ou o CA. Um CA
+  sem `created_by_id` não autoriza ninguém a criar programas. Quando o RBAC
+  existir, basta outra implementação de `MentorshipAuthorization`; serviço, API
+  e testes de aplicação não mudam.
+- **Curso do participante.** `academic_enrollment` existe só na forma mínima
+  (`course_name`, sem a tabela `course`, `academic_status` nem vigência) e ainda
+  não há `represented_course`. Em `infrastructure/course_lookup.rs`, os cursos
+  representados vêm de `academic_center_course` do CA do programa e o curso do
+  participante vem de `institutional_verification.course_name`, aceito só com
+  verificação estudantil confirmada, não vencida, da instituição do CA e com
+  usuário não inativo. A inscrição faz upsert idempotente em
+  `academic_enrollment` (por `(user_id, institution_id, course_name)`) a partir
+  dessa verificação e do `institution_entry_semester` do usuário, e grava o `id`
+  em `mentorship_participant.enrollment_id`. Trocar `course_name` por
+  `course_id` é uma migration futura mais uma nova implementação de
+  `ParticipantCourseLookup`; `ParticipationPolicy` não muda.
+- **Autorização da gestão de participantes e do pareamento.** Listar e retirar
+  participantes e pareá-los usa a mesma regra provisória: criador do programa
+  ou do CA.
+
+Testes e rastreabilidade:
+
+- unidade (`cargo test --lib`): `ParticipationPolicy`, reconfiguração, estratégia
+  não suportada, limites de `mentors_per_mentee` e o
+  `ParticipantEnrollmentService` (papel, curso, verificação, estado do programa,
+  duplicidade, saída e permissão), o `ManualPairingService` (cada motivo de
+  recusa, permissão e caminho feliz), o mapeamento de erros e os DTOs;
+- integração: `tests/integration/repositories/mentorship_program.rs`
+  (repositório do programa, inclusive concorrência com `FOR UPDATE`),
+  `mentorship_participant.rs` (FK de `enrollment_id`, unicidade, upsert de
+  matrícula e concorrência de inscrições), `mentorship_pairing.rs` (inserção,
+  par repetido, capacidade com confirmações concorrentes, participante inativo e
+  listagem) e `tests/integration/http/mentorship.rs` (ciclo de inscrição,
+  pareamento e envelopes de erro);
+- BDD: regras de configuração e de inscrição em `features/apadrinhamento.feature`
+  (estratégia, padrinhos por calouro, alcance entre cursos, permissão, papel,
+  elegibilidade, saída, gestão de participantes e pareamento manual), com steps
+  em `tests/cucumber/step_definitions/apadrinhamento.rs`.
+
+Demonstração local: `seeds/mentorship_demo.sql` cria um CA da sua conta (e,
+com a variável opcional `program_name`, um programa já aberto) e imprime
+`MENTORSHIP_CA_ID` e `MENTORSHIP_PROGRAM_ID` para os `--dart-define` do app.
+
+### Pareamento manual (§ 9.2)
+
+A gestão escolhe um veterano e um calouro inscritos no programa e confirma o
+vínculo, gravado em `mentorship_match` com `confirmed_by_id` igual ao gestor,
+`suggestion_id` nulo e `starts_at` no instante da confirmação. As rotas ficam no
+mesmo grupo protegido e exigem a permissão de gestão.
+
+| Método e caminho | Comportamento |
+| --- | --- |
+| `POST /mentorship/programs/{id}/pairings` | Corpo `{ "mentorId", "menteeId" }` (ids de participantes; campos extras recusados); 201 com o vínculo e `Location` apontando para a listagem de pareamentos do programa. |
+| `GET /mentorship/programs/{id}/pairings?status=active\|ended` | Lista os vínculos (`{ "pairings": [...] }`, com nome e curso de padrinho e afilhado), ordenados por início. Sem `status`, traz todos. |
+
+Ordem das conferências: programa inexistente (404 `mentorship_not_found`),
+permissão (403 `mentorship_forbidden`), seleção completa, participantes do
+programa e regras do vínculo. Recusas, todas no envelope `ApiError`:
+
+- 400 `pairing_selection_incomplete` (falta padrinho ou afilhado),
+  `invalid_pairing_request` (corpo malformado, id inválido ou campo extra) e
+  `invalid_pairing_filter` (filtro ou valor desconhecido na consulta);
+- 404 `participant_not_found`: o padrinho ou o afilhado não está inscrito no
+  programa, o que cobre quem nunca se inscreveu;
+- 409 `pairing_conflict`, com `details.reason` `program_not_accepting_pairings`
+  (rascunho, encerrado ou fora da vigência), `already_paired` (par com vínculo
+  vigente), `mentor_capacity_reached` (afilhado já tem `mentorsPerMentee`
+  padrinhos vigentes) ou `inactive_participant` (um deles já saiu);
+- 422 `invalid_pairing`, com `details.reason` `same_participant` ou
+  `role_mismatch` (padrinho precisa ser veterano e afilhado, calouro).
+
+O serviço lê o programa com `SELECT ... FOR SHARE`, serializando contra
+reconfiguração e encerramento sem serializar pareamentos entre si. As conferências
+existem para explicar a recusa; a autoridade final é `MentorshipMatch::assign`
+e, em corrida, o banco: `uk_mentorship_match_active_pair` vira `already_paired` e
+o gatilho `validate_mentorship_match` vira `mentor_capacity_reached` ou
+`inactive_participant`. Nenhuma violação do banco chega como erro 500.
+
+Fora do escopo: encerrar vínculos, pareamento automático (critérios, segredos e
+rede neural) e o próprio participante consultar o seu vínculo.
+
+### Regras impostas pelo banco
 
 O banco impõe as regras que o domínio não consegue garantir sozinho: participantes
 e pares do mesmo programa (FKs compostas e gatilhos), padrinho `veterano` e afilhado
 `calouro` ativos, limite `mentors_per_mentee` mesmo com transações concorrentes e
 um único vínculo ativo por par.
 
-Duas chaves estrangeiras foram adiadas porque as tabelas de destino ainda não
-existem; as colunas já estão indexadas e uma migration futura `reference_...`
-deve criar as FKs, como em `20261119143000_reference_event_user_fks.sql`:
+`mentorship_participant.enrollment_id` referencia `academic_enrollment` desde
+`20261130120000_create_academic_enrollment.sql` (`ON DELETE RESTRICT`).
 
-- `mentorship_participant.enrollment_id` para `academic_enrollment` (tabela de outra task);
+Uma chave estrangeira segue adiada porque a tabela de destino ainda não existe;
+a coluna já está indexada e uma migration futura `reference_...` deve criar a FK,
+como em `20261119143000_reference_event_user_fks.sql`:
+
 - `matching_run.model_id` para `matching_model` (modelo neural, seção 13 do modelo; obrigatório somente na estratégia `neural`).
 
 `weight` (critérios) e `score` (sugestões) usam `double precision`, e não

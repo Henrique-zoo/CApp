@@ -6,11 +6,12 @@
 //! inscrições, sugestões e vínculos vigentes recebidos pelo método; disputa
 //! concorrente é imposta pelo banco (trigger da migration de apadrinhamento).
 
+use crate::modules::mentorship::domain::MentorshipMatchStatus;
 use crate::modules::mentorship::domain::entities::participant::MentorshipParticipant;
 use crate::modules::mentorship::domain::entities::program::MentorshipProgram;
 use crate::modules::mentorship::domain::entities::run::MatchingRun;
 use crate::modules::mentorship::domain::entities::suggestion::MatchingSuggestion;
-use crate::modules::mentorship::domain::{MentorshipMatchStatus, MentorshipParticipantRole};
+use crate::modules::mentorship::domain::rules::ParticipationPolicy;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
@@ -225,33 +226,9 @@ fn validate_new_match(
     if !program.accepts_match(starts_at) {
         return Err(InvalidMatch);
     }
-    if mentor.program_id() != program.id() || mentee.program_id() != program.id() {
-        return Err(InvalidMatch);
-    }
-    if mentor.id() == mentee.id() || mentor.user_id() == mentee.user_id() {
-        return Err(InvalidMatch);
-    }
-    if mentor.role() != MentorshipParticipantRole::Veterano
-        || mentee.role() != MentorshipParticipantRole::Calouro
-    {
-        return Err(InvalidMatch);
-    }
-    if !mentor.can_enter_new_match() || !mentee.can_enter_new_match() {
-        return Err(InvalidMatch);
-    }
-
-    if active_matches
-        .iter()
-        .any(|m| m.is_active() && m.mentor_id == mentor.id() && m.mentee_id == mentee.id())
-    {
-        return Err(InvalidMatch);
-    }
-
-    let active_for_mentee = active_matches
-        .iter()
-        .filter(|m| m.is_active() && m.mentee_id == mentee.id())
-        .count();
-    if active_for_mentee >= program.mentors_per_mentee() as usize {
+    // Elegibilidade, par único e limite de padrinhos: mesma política usada pelo
+    // filtro de candidatos das estratégias automáticas.
+    if !ParticipationPolicy::for_program(program).can_match(mentor, mentee, active_matches) {
         return Err(InvalidMatch);
     }
 
@@ -261,7 +238,6 @@ fn validate_new_match(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::mentorship::domain::entities::participant::EnrollmentDetails;
     use crate::modules::mentorship::domain::entities::program::ProgramConfig;
     use crate::modules::mentorship::domain::entities::run::MatchingRun;
     use crate::modules::mentorship::domain::{
@@ -302,11 +278,9 @@ mod tests {
             program,
             Uuid::new_v4(),
             Uuid::new_v4(),
-            EnrollmentDetails {
-                role,
-                include_other_courses_in_quiz: false,
-                joined_at: at(2026, 4, 1),
-            },
+            role,
+            false,
+            at(2026, 4, 1),
             &[],
         )
         .unwrap()

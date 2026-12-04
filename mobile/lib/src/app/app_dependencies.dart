@@ -71,6 +71,10 @@ import '../modules/identity/infrastructure/firebase/firebase_account_auth.dart';
 import '../modules/identity/infrastructure/preferences/account_registry.dart';
 import '../modules/identity/infrastructure/preferences/preferences_account_profile_store.dart';
 import '../modules/identity/infrastructure/preferences/preferences_session_store.dart';
+import '../modules/mentorship/infrastructure/backend/backend_pairing_gateway.dart';
+import '../modules/mentorship/infrastructure/backend/backend_participation_gateway.dart';
+import '../modules/mentorship/infrastructure/backend/backend_program_configuration_gateway.dart';
+import '../modules/mentorship/mentorship.dart';
 import '../modules/identity/infrastructure/microsoft/msal_client.dart';
 import '../modules/identity/infrastructure/microsoft/msal_microsoft_token_provider.dart';
 import '../modules/materials/infrastructure/backend_materials_gateway.dart';
@@ -130,6 +134,41 @@ final class AppDependencies {
     DeviceVoterKeys(),
     _currentAccount,
   );
+
+  /// Configuração do programa de apadrinhamento (§ 9.4).
+  ///
+  /// A autorização é decidida pelo servidor; o serviço só recusa localmente
+  /// valores claramente inválidos.
+  late final programConfiguration = ProgramConfigurationService(
+    BackendProgramConfigurationGateway(_backendApi.mentorship),
+  );
+
+  /// Inscrição e gerenciamento de participantes do apadrinhamento (§ 9.1).
+  ///
+  /// Elegibilidade, janela de inscrição e permissão de gestão são decididas
+  /// pelo servidor; o serviço apenas repassa e classifica as recusas.
+  late final participation = ParticipationService(
+    BackendParticipationGateway(_backendApi.mentorship),
+  );
+
+  /// Pareamento manual de padrinhos e afilhados (§ 9.2).
+  ///
+  /// Permissão de gestão, papéis, situação dos participantes e capacidade são
+  /// decididos pelo servidor; o serviço só recusa localmente a seleção
+  /// incompleta e classifica as recusas.
+  late final pairing = PairingService(
+    BackendPairingGateway(_backendApi.mentorship),
+  );
+
+  /// Entrada de desenvolvimento do apadrinhamento (`MENTORSHIP_DEV_SESSION`).
+  ///
+  /// Autentica a conta Firebase de teste por e-mail e senha, sem a verificação
+  /// institucional Microsoft. Só deve ser chamada pela entrada de teste de
+  /// `MentorshipDevApp`, que não existe em builds de release.
+  Future<void> signInMentorshipDev({
+    required String email,
+    required String password,
+  }) => _accountAuth.signInWithPassword(email: email, password: password);
 
   final classifyVotingFailure = classifyElectionFailure;
 

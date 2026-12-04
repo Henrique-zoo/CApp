@@ -82,6 +82,8 @@ class CApp extends StatelessWidget {
     this.demandsHomeBuilder,
     this.faqHome,
     this.workspaceBuilder,
+
+    this.mentorshipHome,
   });
 
   /// Fonte do estado e das operações de entrada.
@@ -109,6 +111,9 @@ class CApp extends StatelessWidget {
 
   /// Composição da navegação com o contexto acadêmico da sessão.
   final SignedInWorkspaceBuilder? workspaceBuilder;
+
+  /// Configuração do apadrinhamento (§ 9.4), apresentada em aba própria.
+  final Widget? mentorshipHome;
 
   /// Solicita saída apenas para uma conta conhecida e sem outra operação.
   ///
@@ -197,6 +202,7 @@ class CApp extends StatelessWidget {
                       ? materialsBuilder?.call(accountId)
                       : null,
                   faqHome: faqHome,
+                  mentorshipHome: mentorshipHome,
                   onSignOut: (mode) => _signOut(mode: mode),
                 ),
           ),

@@ -39,6 +39,7 @@ import 'elections/registration_api.dart';
 import 'events/events.dart';
 import 'identity/identity.dart';
 import 'materials/materials_api.dart';
+import 'mentorship/mentorship.dart';
 import 'monitoring/monitoring.dart';
 import 'news/news_api.dart';
 import 'tls/backend_trust_stub.dart'
@@ -153,6 +154,9 @@ final class BackendApi {
 
   /// Operações de consulta, busca e gestão do FAQ por Centro Acadêmico.
   late final FaqApi faq = FaqApi(_dio);
+
+  /// Configuração do programa de apadrinhamento (§ 9.4).
+  late final MentorshipApi mentorship = MentorshipApi(_dio);
 
   /// Verificações públicas de saúde e prontidão do backend.
   /// A composição consulta prontidão na abertura, sem bloquear login ou cache.

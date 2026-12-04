@@ -1,4 +1,15 @@
-//! Espaço reservado para serviços de aplicação do módulo de apadrinhamento.
+//! Serviços de aplicação do módulo de apadrinhamento.
 //!
-//! Ainda não possui serviços. Sua responsabilidade prevista é coordenar
-//! regras de domínio, persistência e integrações durante os casos de uso.
+//! [`program_configuration`] coordena regras de domínio, autorização e
+//! persistência nos casos de uso de configuração do programa (§ 9.4).
+//! [`participant_enrollment`] faz o mesmo para a inscrição, a saída e o
+//! gerenciamento de participantes (§ 9.1). [`manual_pairing`] forma e lista os
+//! vínculos de padrinho e afilhado definidos pela gestão (§ 9.2).
+
+pub mod manual_pairing;
+pub mod participant_enrollment;
+pub mod program_configuration;
+
+pub use manual_pairing::ManualPairingService;
+pub use participant_enrollment::ParticipantEnrollmentService;
+pub use program_configuration::{ConfiguredProgram, ProgramConfigurationService};

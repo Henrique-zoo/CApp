@@ -21,6 +21,7 @@ use crate::{
         faq::api as faq_api,
         identity::{api as identity_api, infrastructure::firebase::AppCheckVerifier},
         materials::api as materials_api,
+        mentorship::api as mentorship_api,
         news::api as news_api,
     },
 };
@@ -38,6 +39,17 @@ use crate::{
 /// | `GET /elections/{id}/registration/me` | Consulta chave e participação da conta autenticada. |
 /// | `PUT /elections/{id}/registration/me` | Cadastra a chave com uma prova assinada antes da votação. |
 /// | `POST /elections/{id}/ballots` | Confirma uma cédula cifrada e assinada ou recupera seu recibo. |
+/// | `POST /ca/{ca_id}/mentorship/programs` | Cria um programa de apadrinhamento em rascunho (§ 9.4). |
+/// | `GET /mentorship/programs/{id}/configuration` | Lê a configuração e o estado do programa. |
+/// | `PUT /mentorship/programs/{id}/configuration` | Substitui a configuração do programa. |
+/// | `POST /mentorship/programs/{id}/open` | Abre um programa em rascunho. |
+/// | `POST /mentorship/programs/{id}/close` | Encerra um programa aberto. |
+/// | `GET /ca/{ca_id}/mentorship/programs/open` | Lista os programas do CA abertos à inscrição (§ 9.1). |
+/// | `POST /mentorship/programs/{id}/participants` | Inscreve a conta no programa com o papel declarado. |
+/// | `GET /mentorship/programs/{id}/participants/me` | Consulta a inscrição da própria conta. |
+/// | `DELETE /mentorship/programs/{id}/participants/me` | A conta sai do programa. |
+/// | `GET /mentorship/programs/{id}/participants` | Lista os participantes do programa (gestor). |
+/// | `DELETE /mentorship/programs/{id}/participants/{participant_id}` | Gestor retira um participante. |
 /// | `GET /ready` | Executa `SELECT 1 AS ok` no pool; retorna HTTP 200 no sucesso e HTTP 503 em erro ou timeout. |
 /// | `GET /materials/contexts` | Lista os CAs disponíveis para a conta estudantil. |
 /// | `GET/POST /academic-centers/{ca_id}/materials` | Lista publicados ou publica no CA da rota. |
@@ -114,6 +126,7 @@ pub fn create_router(state: AppState, app_check: AppCheckVerifier) -> Router {
         .merge(demands_api::router())
         .merge(faq_api::router())
         .merge(materials_api::router())
+        .merge(mentorship_api::protected_routes())
         .route("/health", get(|| async { "O servidor está saudável." }))
         .route(
             "/ready",

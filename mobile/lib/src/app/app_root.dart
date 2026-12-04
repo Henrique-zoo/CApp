@@ -19,9 +19,10 @@ import '../modules/faq/faq.dart';
 import '../modules/faq/faq_widgets.dart';
 import '../modules/identity/identity.dart';
 import '../modules/identity/identity_widgets.dart';
-import '../modules/news/news_widgets.dart';
 import '../modules/materials/materials.dart';
 import '../modules/materials/materials_widgets.dart';
+import '../modules/mentorship/mentorship_widgets.dart';
+import '../modules/news/news_widgets.dart';
 import 'academic_center_workspace.dart';
 import 'app_dependencies.dart';
 import 'capp.dart';
@@ -40,6 +41,8 @@ class AppRoot extends StatefulWidget {
     this.isCaManager = false,
     this.canManageFaq = false,
     this.canManageEvents = false,
+    this.mentorshipProgramId = '',
+    this.mentorshipCaId = '',
   });
 
   final AppDependencies dependencies;
@@ -53,6 +56,12 @@ class AppRoot extends StatefulWidget {
   final bool isCaManager;
   final bool canManageFaq;
   final bool canManageEvents;
+
+  /// Programa de apadrinhamento configurado para a aba de gestão.
+  final String mentorshipProgramId;
+
+  /// CA configurado para a demonstração do apadrinhamento.
+  final String mentorshipCaId;
 
   @override
   State<AppRoot> createState() => _AppRootState();
@@ -98,11 +107,30 @@ class _AppRootState extends State<AppRoot> {
                   (widget.canManageEvents || widget.isCaManager),
               electionId: widget.electionId,
               manifestHash: widget.manifestHash,
+              mentorshipHome: _mentorshipHome(center),
               onSignOut: onSignOut,
             );
           },
         ),
       ),
+    );
+  }
+
+  /// Compõe a aba de apadrinhamento dentro do Centro Acadêmico selecionado.
+  Widget? _mentorshipHome(AcademicCenterOption? center) {
+    if (center == null) return null;
+
+    final id = center.id.uuid;
+    final configuredCenter = widget.mentorshipCaId.trim().toLowerCase();
+    final programId = widget.mentorshipProgramId.trim();
+    if (configuredCenter.isEmpty && programId.isEmpty) return null;
+    if (configuredCenter.isNotEmpty && configuredCenter != id) return null;
+
+    return ProgramConfigurationPage(
+      key: ValueKey((id, programId)),
+      service: widget.dependencies.programConfiguration,
+      caId: id,
+      programId: programId.isEmpty ? null : programId,
     );
   }
 
@@ -140,6 +168,7 @@ class _AcademicCenterTabs extends StatefulWidget {
     required this.canManageEvents,
     required this.electionId,
     required this.manifestHash,
+    required this.mentorshipHome,
     required this.onSignOut,
   });
 
@@ -153,6 +182,7 @@ class _AcademicCenterTabs extends StatefulWidget {
   final bool canManageEvents;
   final String electionId;
   final String manifestHash;
+  final Widget? mentorshipHome;
   final Future<void> Function(AccountSignOutMode) onSignOut;
 
   StudentAffiliation? get student {
@@ -304,6 +334,7 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
           ? null
           : _createAcademicCenter,
       onCreateNews: _createNews,
+      mentorshipHome: widget.mentorshipHome,
       electionHome: center == null
           ? unavailable
           : ElectionWorkspace(

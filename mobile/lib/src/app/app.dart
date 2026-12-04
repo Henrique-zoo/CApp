@@ -26,6 +26,7 @@ export 'capp.dart' show CApp;
 export 'main_page.dart' show MainPage;
 export 'app_dependencies.dart' show AppDependencies;
 export 'app_root.dart' show AppRoot;
+export 'mentorship_dev_app.dart' show MentorshipDevApp;
 export 'backend_readiness_controller.dart' show BackendReadinessController;
 export 'backend_readiness_state.dart'
     show

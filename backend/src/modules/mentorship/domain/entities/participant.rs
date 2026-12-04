@@ -28,16 +28,6 @@ pub struct MentorshipParticipant {
     left_at: Option<DateTime<Utc>>,
 }
 
-/// Papel, alcance do quiz e instante da inscrição solicitada.
-pub struct EnrollmentDetails {
-    /// Papel que o participante assume no programa.
-    pub role: MentorshipParticipantRole,
-    /// Se o veterano quer incluir outros cursos no quiz.
-    pub include_other_courses_in_quiz: bool,
-    /// Instante usado para verificar se o programa aceita esta inscrição.
-    pub joined_at: DateTime<Utc>,
-}
-
 /// Uma inscrição, saída ou preferência que não preservaria as regras do participante.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[error("Inscrição ou transição de participante inválida")]
@@ -105,15 +95,29 @@ impl MentorshipParticipant {
         self.is_active()
     }
 
+    /// Indica se a preferência de outros cursos ficou incompatível com a política.
+    ///
+    /// Verdadeiro quando a inscrição ativa marca `include_other_courses_in_quiz`
+    /// e `allow_other_courses` é falso, por exemplo depois que o programa deixou
+    /// de admitir outros cursos. A inscrição não é removida: a política só vale
+    /// para novas inscrições, e a preferência pode ser limpa com
+    /// [`Self::set_include_other_courses_in_quiz`].
+    pub fn conflicts_with_course_policy(&self, allow_other_courses: bool) -> bool {
+        self.is_active()
+            && self.role == MentorshipParticipantRole::Veterano
+            && self.include_other_courses_in_quiz
+            && !allow_other_courses
+    }
+
     /// Cria a inscrição ativa no programa, com papel e preferência validados.
     ///
     /// # Parâmetros e pré-condições
     ///
-    /// - `program` precisa aceitar inscrição em `details.joined_at` (aberto e dentro das
+    /// - `program` precisa aceitar inscrição em `joined_at` (aberto e dentro das
     ///   datas).
-    /// - `details.role` já é um papel reconhecido; a interpretação textual fica em
+    /// - `role` já é um papel reconhecido; a interpretação textual fica em
     ///   [`MentorshipParticipantRole::parse`].
-    /// - `details.include_other_courses_in_quiz`: calouro não marca verdadeiro; veterano
+    /// - `include_other_courses_in_quiz`: calouro não marca verdadeiro; veterano
     ///   só marca verdadeiro se `program.allow_other_courses()`. O padrão do
     ///   próprio curso é `false`.
     /// - `existing` traz inscrições já conhecidas (qualquer status) para conferir
@@ -126,20 +130,17 @@ impl MentorshipParticipant {
     /// Retorna [`InvalidParticipant`] se o programa não aceita inscrição, se a
     /// preferência viola o papel ou o alcance do programa, ou se já existe
     /// inscrição do mesmo usuário neste programa.
+    #[allow(clippy::too_many_arguments)]
     pub fn enroll(
         id: Uuid,
         program: &MentorshipProgram,
         user_id: Uuid,
         enrollment_id: Uuid,
-        details: EnrollmentDetails,
+        role: MentorshipParticipantRole,
+        include_other_courses_in_quiz: bool,
+        joined_at: DateTime<Utc>,
         existing: &[Self],
     ) -> Result<Self, InvalidParticipant> {
-        let EnrollmentDetails {
-            role,
-            include_other_courses_in_quiz,
-            joined_at,
-        } = details;
-
         if !program.accepts_enrollment(joined_at) {
             return Err(InvalidParticipant);
         }
@@ -279,11 +280,9 @@ mod tests {
             program,
             user_id,
             Uuid::new_v4(),
-            EnrollmentDetails {
-                role,
-                include_other_courses_in_quiz,
-                joined_at: at(2026, 4, 1),
-            },
+            role,
+            include_other_courses_in_quiz,
+            at(2026, 4, 1),
             existing,
         )
         .unwrap()
@@ -331,11 +330,9 @@ mod tests {
             &program,
             user_id,
             Uuid::new_v4(),
-            EnrollmentDetails {
-                role: MentorshipParticipantRole::Calouro,
-                include_other_courses_in_quiz: false,
-                joined_at: at(2026, 4, 1),
-            },
+            MentorshipParticipantRole::Calouro,
+            false,
+            at(2026, 4, 1),
             &[],
         );
         assert_eq!(draft_result.err(), Some(InvalidParticipant));
@@ -347,11 +344,9 @@ mod tests {
             &program,
             user_id,
             Uuid::new_v4(),
-            EnrollmentDetails {
-                role: MentorshipParticipantRole::Calouro,
-                include_other_courses_in_quiz: false,
-                joined_at: at(2026, 2, 28),
-            },
+            MentorshipParticipantRole::Calouro,
+            false,
+            at(2026, 2, 28),
             &[],
         );
         assert_eq!(before.err(), Some(InvalidParticipant));
@@ -361,11 +356,9 @@ mod tests {
             &program,
             user_id,
             Uuid::new_v4(),
-            EnrollmentDetails {
-                role: MentorshipParticipantRole::Calouro,
-                include_other_courses_in_quiz: false,
-                joined_at: at(2026, 4, 1),
-            },
+            MentorshipParticipantRole::Calouro,
+            false,
+            at(2026, 4, 1),
             &[],
         )
         .unwrap();
@@ -380,11 +373,9 @@ mod tests {
             &program,
             Uuid::new_v4(),
             Uuid::new_v4(),
-            EnrollmentDetails {
-                role: MentorshipParticipantRole::Veterano,
-                include_other_courses_in_quiz: false,
-                joined_at: at(2026, 7, 1),
-            },
+            MentorshipParticipantRole::Veterano,
+            false,
+            at(2026, 7, 1),
             &[],
         );
         assert_eq!(after_end.err(), Some(InvalidParticipant));
@@ -409,11 +400,9 @@ mod tests {
             &program_a,
             user_id,
             Uuid::new_v4(),
-            EnrollmentDetails {
-                role: MentorshipParticipantRole::Veterano,
-                include_other_courses_in_quiz: false,
-                joined_at: at(2026, 4, 1),
-            },
+            MentorshipParticipantRole::Veterano,
+            false,
+            at(2026, 4, 1),
             std::slice::from_ref(&first),
         );
         assert_eq!(duplicate.err(), Some(InvalidParticipant));
@@ -430,11 +419,9 @@ mod tests {
             &program_a,
             user_id,
             Uuid::new_v4(),
-            EnrollmentDetails {
-                role: MentorshipParticipantRole::Veterano,
-                include_other_courses_in_quiz: false,
-                joined_at: at(2026, 5, 2),
-            },
+            MentorshipParticipantRole::Veterano,
+            false,
+            at(2026, 5, 2),
             &[left],
         );
         assert_eq!(after_leave.err(), Some(InvalidParticipant));
@@ -462,11 +449,9 @@ mod tests {
                 &restricted,
                 user_id,
                 Uuid::new_v4(),
-                EnrollmentDetails {
-                    role: MentorshipParticipantRole::Calouro,
-                    include_other_courses_in_quiz: true,
-                    joined_at: at(2026, 4, 1),
-                },
+                MentorshipParticipantRole::Calouro,
+                true,
+                at(2026, 4, 1),
                 &[],
             )
             .err(),
@@ -479,11 +464,9 @@ mod tests {
                 &restricted,
                 user_id,
                 Uuid::new_v4(),
-                EnrollmentDetails {
-                    role: MentorshipParticipantRole::Veterano,
-                    include_other_courses_in_quiz: true,
-                    joined_at: at(2026, 4, 1),
-                },
+                MentorshipParticipantRole::Veterano,
+                true,
+                at(2026, 4, 1),
                 &[],
             )
             .err(),
@@ -536,5 +519,73 @@ mod tests {
                 .set_include_other_courses_in_quiz(false, true)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn disabling_other_courses_marks_existing_preference_without_removing_participant() {
+        let mut program = open_program(true);
+        let mut mentor = enroll_ok(
+            &program,
+            Uuid::new_v4(),
+            MentorshipParticipantRole::Veterano,
+            true,
+            &[],
+        );
+        let own_course_mentor = enroll_ok(
+            &program,
+            Uuid::new_v4(),
+            MentorshipParticipantRole::Veterano,
+            false,
+            &[],
+        );
+        let mentee = enroll_ok(
+            &program,
+            Uuid::new_v4(),
+            MentorshipParticipantRole::Calouro,
+            false,
+            &[],
+        );
+        assert!(!mentor.conflicts_with_course_policy(program.allow_other_courses()));
+
+        let effect = program.reconfigure(config(false)).unwrap();
+        assert!(effect.other_courses_disabled());
+
+        let allow = program.allow_other_courses();
+        assert!(mentor.is_active());
+        assert!(mentor.conflicts_with_course_policy(allow));
+        assert!(!own_course_mentor.conflicts_with_course_policy(allow));
+        assert!(!mentee.conflicts_with_course_policy(allow));
+
+        // Novas inscrições obedecem à política restrita.
+        assert_eq!(
+            MentorshipParticipant::enroll(
+                Uuid::new_v4(),
+                &program,
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                MentorshipParticipantRole::Veterano,
+                true,
+                at(2026, 4, 1),
+                &[],
+            )
+            .err(),
+            Some(InvalidParticipant)
+        );
+
+        mentor
+            .set_include_other_courses_in_quiz(false, allow)
+            .unwrap();
+        assert!(!mentor.conflicts_with_course_policy(allow));
+
+        // Inscrição encerrada é histórico e não conflita.
+        let mut left = enroll_ok(
+            &open_program(true),
+            Uuid::new_v4(),
+            MentorshipParticipantRole::Veterano,
+            true,
+            &[],
+        );
+        left.leave(at(2026, 5, 1)).unwrap();
+        assert!(!left.conflicts_with_course_policy(false));
     }
 }

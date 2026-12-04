@@ -26,6 +26,7 @@
 mod database;
 pub(crate) mod identity;
 pub(crate) mod materials;
+pub(crate) mod mentorship;
 pub(crate) mod results;
 pub(crate) mod scenario_filter;
 pub(crate) mod world;

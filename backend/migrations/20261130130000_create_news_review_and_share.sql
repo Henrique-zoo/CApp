@@ -1,4 +1,4 @@
--- Migration: 20261130120000_create_news_review_and_share.sql
+-- Migration: 20261130130000_create_news_review_and_share.sql
 -- Homologação por revisão e compartilhamento de notícias entre CAs,
 -- seguindo o padrão de event_review do Modelo Entidade-Relacionamento do CApp.
 

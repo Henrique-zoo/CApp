@@ -26,6 +26,14 @@
 /// e são obrigatórios na composição Android atual. A URI precisa corresponder
 /// ao registro Microsoft e ao filtro de redirecionamento do AndroidManifest.xml.
 ///
+/// MENTORSHIP_PROGRAM_ID (ou, para criar o programa, MENTORSHIP_CA_ID) habilita
+/// a aba de configuração do apadrinhamento; sem eles a aba não aparece. A
+/// permissão continua sendo decidida pelo servidor.
+///
+/// MENTORSHIP_DEV_SESSION=true substitui a sessão institucional por uma tela de
+/// login e-mail/senha para testar o apadrinhamento sem o Microsoft. Lança erro
+/// em release; ver [MentorshipDevApp].
+///
 /// AppRoot assume o encerramento dos recursos da composição. Falhas anteriores
 /// à montagem propagam ao chamador de main. A consulta inicial a /ready acontece
 /// em paralelo à sessão e apenas informa disponibilidade. Não consulta /health
@@ -33,6 +41,7 @@
 library;
 
 import 'package:capp/src/src.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/widgets.dart';
 
 import 'bootstrap.dart';
@@ -70,6 +79,27 @@ Future<void> main() async {
         )
         ..start();
 
+  const mentorshipProgramId = String.fromEnvironment('MENTORSHIP_PROGRAM_ID');
+  const mentorshipCaId = String.fromEnvironment('MENTORSHIP_CA_ID');
+
+  // Teste do apadrinhamento sem o login Microsoft. Nunca vale em release.
+  if (const bool.fromEnvironment('MENTORSHIP_DEV_SESSION')) {
+    if (kReleaseMode) {
+      throw StateError('MENTORSHIP_DEV_SESSION não pode ser usado em release.');
+    }
+    runApp(
+      MentorshipDevApp(
+        signIn: dependencies.signInMentorshipDev,
+        service: dependencies.programConfiguration,
+        participation: dependencies.participation,
+        pairing: dependencies.pairing,
+        programId: mentorshipProgramId.isEmpty ? null : mentorshipProgramId,
+        caId: mentorshipCaId.isEmpty ? null : mentorshipCaId,
+      ),
+    );
+    return;
+  }
+
   // Inicializa a interface Flutter.
   runApp(
     AppRoot(
@@ -81,6 +111,10 @@ Future<void> main() async {
       ),
       isCaManager: const bool.fromEnvironment('IS_CA_MANAGER'),
       canManageFaq: const bool.fromEnvironment('FAQ_CAN_MANAGE'),
+      mentorshipProgramId: const String.fromEnvironment(
+        'MENTORSHIP_PROGRAM_ID',
+      ),
+      mentorshipCaId: const String.fromEnvironment('MENTORSHIP_CA_ID'),
     ),
   );
 }

@@ -21,6 +21,7 @@ class MainPage extends StatefulWidget {
     this.demandsHomeBuilder,
     this.materialsHome,
     this.faqHome,
+    this.mentorshipHome,
     this.academicCenterAction,
     this.hasActiveAcademicCenter = true,
     this.onCreateAcademicCenter,
@@ -48,6 +49,9 @@ class MainPage extends StatefulWidget {
   /// Consulta e gestão do FAQ na aba FAQ.
   final Widget? faqHome;
 
+  /// Aba do programa de apadrinhamento quando configurada para o contexto.
+  final Widget? mentorshipHome;
+
   /// Ação global de seleção do Centro Acadêmico ativo.
   final Widget? academicCenterAction;
 
@@ -73,6 +77,12 @@ enum _Destination {
   materials('Materiais', 'Materiais', Icons.school_outlined, Icons.school),
   demands('Demandas', 'Demandas', Icons.forum_outlined, Icons.forum),
   faq('FAQ', 'FAQ', Icons.help_outline, Icons.help),
+  mentorship(
+    'Apadrinhamento',
+    'Apadrinhamento',
+    Icons.group_outlined,
+    Icons.group,
+  ),
   account('Conta', 'Conta', Icons.person_outline, Icons.person);
 
   const _Destination(this.title, this.label, this.icon, this.selectedIcon);
@@ -97,6 +107,7 @@ class _MainPageState extends State<MainPage> {
         if (widget.materialsHome != null) _Destination.materials,
         if (widget.demandsHomeBuilder != null) _Destination.demands,
         if (widget.faqHome != null) _Destination.faq,
+        if (widget.mentorshipHome != null) _Destination.mentorship,
       ],
       _Destination.account,
     ];
@@ -134,6 +145,7 @@ class _MainPageState extends State<MainPage> {
                     widget.demandsHomeBuilder!(tabContext, widget.state),
               ),
               _Destination.faq => widget.faqHome!,
+              _Destination.mentorship => widget.mentorshipHome!,
               _Destination.account => AccountPage(
                 state: widget.state,
                 onSignOut: widget.onSignOut,

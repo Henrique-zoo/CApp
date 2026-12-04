@@ -332,9 +332,9 @@ e sessão estão nos Dartdocs, principalmente:
 O primeiro acesso Microsoft provisiona uma conta `Incomplete`. Para concluir o
 cadastro, o usuário informa apelido, período atual do curso e semestre de ingresso
 na instituição. A escolha do CA favorito é opcional e permite buscar entre os CAs
-ativos da instituição por nome ou sigla. Pode vincular e-mail e senha ao mesmo UID Firebase
-como forma opcional de entrada. O backend ativa a conta após validar o perfil e a
-confirmação institucional da sessão atual. A verificação devolve usuário e
+ativos da instituição por nome ou sigla. Na segunda etapa, pode vincular e-mail
+e senha ao mesmo UID Firebase ou selecionar **Pular e concluir**. O backend
+ativa a conta após validar o perfil e a confirmação institucional da sessão atual. A verificação devolve usuário e
 evidência juntos, dispensando outra consulta de restauração.
 
 O botão circular no cabeçalho abre o seletor de Centro Acadêmico. O painel e a
