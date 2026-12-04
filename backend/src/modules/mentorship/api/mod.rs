@@ -3,9 +3,9 @@
 //!
 //! [`dto`] define os contratos JSON, [`handlers`] adapta as requisições ao
 //! [`ProgramConfigurationService`](super::application::services::ProgramConfigurationService),
-//! [`participant_handlers`] ao
+//! `participant_handlers` ao
 //! [`ParticipantEnrollmentService`](super::application::services::ParticipantEnrollmentService)
-//! e [`pairing_handlers`] ao
+//! e `pairing_handlers` ao
 //! [`ManualPairingService`](super::application::services::ManualPairingService).
 //! `error` traduz as recusas para o envelope `ApiError`.
 //!
