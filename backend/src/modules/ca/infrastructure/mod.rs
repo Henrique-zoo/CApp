@@ -7,6 +7,5 @@ pub mod repository;
 pub use repository::{
     AcademicCenterRow, ActiveContextSessionStore, InMemoryAcademicCenterRepository,
     InMemoryActiveContextSessionStore, InMemoryContextCenterRepository, InMemoryMandateRepository,
-    InMemoryPollRepository, MandateMemberRow, MandateRow, PollOptionRow, PollVoteRow,
-    StudentPollRow,
+    InMemoryPollRepository, PollOptionRow, PollVoteRow, StudentPollRow,
 };

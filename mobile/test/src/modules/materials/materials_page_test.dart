@@ -301,20 +301,25 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.school_outlined));
+      await tester.tap(find.byIcon(Icons.apartment_outlined));
       await tester.pumpAndSettle();
+      await _tap(tester, 'Materiais');
       await _tap(tester, _computing.name);
       await _tap(tester, _math.name);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.home_outlined));
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.school_outlined));
+      await tester.tap(find.byIcon(Icons.apartment_outlined));
       await tester.pumpAndSettle();
+      await _tap(tester, 'Materiais');
       expect(find.text('Apostila de Álgebra'), findsOneWidget);
 
       identity.auth.setUserId('user-b');
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.school_outlined));
+      await tester.tap(find.byIcon(Icons.apartment_outlined));
       await tester.pumpAndSettle();
+      await _tap(tester, 'Materiais');
       expect(find.text(_computing.name), findsOneWidget);
       expect(find.text('Apostila de Álgebra'), findsNothing);
     } finally {

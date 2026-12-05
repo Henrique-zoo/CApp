@@ -11,6 +11,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../presentation/presentation.dart';
+import '../application/event_models.dart'
+    show academicCenterVenue, academicCenterVenueLabel;
 import '../events.dart';
 import 'event_detail_page.dart';
 
@@ -66,7 +68,9 @@ class _EventFormPageState extends State<EventFormPage> {
     _descriptionController = TextEditingController(
       text: existing?.description ?? '',
     );
-    _locationController = TextEditingController(text: existing?.location ?? '');
+    _locationController = TextEditingController(
+      text: existing?.locationLabel ?? '',
+    );
     _maxCapacityController = TextEditingController(
       text: existing?.maxCapacity?.toString() ?? '',
     );
@@ -168,7 +172,10 @@ class _EventFormPageState extends State<EventFormPage> {
           CreateEventInput(
             title: _titleController.text.trim(),
             description: _descriptionController.text.trim(),
-            location: _locationController.text.trim(),
+            location:
+                _locationController.text.trim() == academicCenterVenueLabel
+                ? academicCenterVenue
+                : _locationController.text.trim(),
             startsAt: _startsAt,
             endsAt: _endsAt,
             publishDirectly: _publishDirectly,
@@ -182,7 +189,10 @@ class _EventFormPageState extends State<EventFormPage> {
           UpdateEventInput(
             title: _titleController.text.trim(),
             description: _descriptionController.text.trim(),
-            location: _locationController.text.trim(),
+            location:
+                _locationController.text.trim() == academicCenterVenueLabel
+                ? academicCenterVenue
+                : _locationController.text.trim(),
             startsAt: _startsAt,
             endsAt: _endsAt,
             requiresRegistration: _requiresRegistration,
@@ -325,12 +335,22 @@ class _EventFormPageState extends State<EventFormPage> {
                           controller: _locationController,
                           enabled: !isSaving,
                           textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: 'Local *',
+                            suffixIcon: IconButton(
+                              tooltip: academicCenterVenueLabel,
+                              icon: const Icon(Icons.apartment),
+                              onPressed: isSaving
+                                  ? null
+                                  : () {
+                                      _locationController.text =
+                                          academicCenterVenueLabel;
+                                    },
+                            ),
                             hintText:
                                 'Ex.: Auditório da Faculdade de Tecnologia',
-                            prefixIcon: Icon(Icons.place_outlined),
-                            border: OutlineInputBorder(),
+                            prefixIcon: const Icon(Icons.place_outlined),
+                            border: const OutlineInputBorder(),
                           ),
                           validator: EventFormValidator.validateLocation,
                         ),

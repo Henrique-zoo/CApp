@@ -100,14 +100,25 @@ class _AcademicCenterWorkspaceState extends State<AcademicCenterWorkspace> {
       return;
     }
 
-    ++_revision;
+    final revision = ++_revision;
     setState(() {
       _center = center;
       _restoring = false;
       _restoreFailed = false;
     });
 
-    await _remember(center, reportFailure: true);
+    try {
+      final current = await widget.controller.loadAcademicCenterContext(
+        center.id,
+      );
+      if (!mounted || revision != _revision) return;
+      if (current != null) setState(() => _center = current);
+    } on Exception {
+      // Mantém o contexto selecionado com os recursos públicos do catálogo.
+    }
+    if (mounted && revision == _revision) {
+      await _remember(center, reportFailure: true);
+    }
   }
 
   Future<void> _remember(

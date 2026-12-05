@@ -12,6 +12,7 @@ import '../application/error/demand_exception.dart';
 import '../application/models/create_demand_input.dart';
 import '../application/models/demand.dart';
 import '../application/models/demand_comment.dart';
+import '../application/models/demand_forum.dart';
 import '../application/models/demand_status_history_entry.dart';
 import 'demand_failure_message.dart';
 import 'demand_formatting.dart';
@@ -184,7 +185,8 @@ class _DemandDetailPageState extends State<DemandDetailPage> {
 
             final canComment =
                 !_commentsForbidden &&
-                (widget.controller.isCaManager ||
+                (demand.forum == DemandForum.physicalSpace ||
+                    widget.controller.isCaManager ||
                     widget.controller.currentUserId == demand.authorId);
 
             return RefreshIndicator(
@@ -210,16 +212,14 @@ class _DemandDetailPageState extends State<DemandDetailPage> {
                             onUpdateStatus: () => _openStatusUpdate(demand),
                           ),
                           const SizedBox(height: 20),
-                          _StatusHistorySection(
-                            history: demand.statusHistory,
+                          _DemandTimeline(
+                            demand: demand,
+                            comments: comments ?? const [],
                             currentUserId: widget.controller.currentUserId,
-                            isLoading:
-                                _loadingDetail && demand.statusHistory.isEmpty,
                           ),
                           const SizedBox(height: 20),
                           _CommentsSection(
                             comments: comments,
-                            currentUserId: widget.controller.currentUserId,
                             isLoading: _loadingComments && comments == null,
                             isForbidden: _commentsForbidden,
                             errorMessage: _commentsError,
@@ -337,75 +337,64 @@ class _DemandHeaderCard extends StatelessWidget {
   }
 }
 
-class _StatusHistorySection extends StatelessWidget {
-  const _StatusHistorySection({
-    required this.history,
+class _DemandTimeline extends StatelessWidget {
+  const _DemandTimeline({
+    required this.demand,
+    required this.comments,
     required this.currentUserId,
-    required this.isLoading,
   });
 
-  final List<DemandStatusHistoryEntry> history;
+  final Demand demand;
+  final List<DemandComment> comments;
   final UuidValue? currentUserId;
-  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final ordered = List<DemandStatusHistoryEntry>.of(history)
-      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final timeline =
+        <({DateTime at, int order, Widget tile})>[
+          (
+            at: demand.createdAt,
+            order: 0,
+            tile: ListTile(
+              leading: const Icon(Icons.add_circle_outline),
+              title: const Text('Demanda registrada'),
+              subtitle: Text(
+                '${formatDemandAuthor(demand.authorId, currentUserId)} · '
+                '${formatDemandDate(demand.createdAt, includeTime: true)}',
+              ),
+            ),
+          ),
+          for (final entry in demand.statusHistory)
+            if (entry.fromStatus != null)
+              (
+                at: entry.createdAt,
+                order: 1,
+                tile: _HistoryTimelineTile(
+                  entry: entry,
+                  currentUserId: currentUserId,
+                  isLast: true,
+                ),
+              ),
+          for (final comment in comments)
+            (
+              at: comment.createdAt,
+              order: 2,
+              tile: _CommentTile(
+                comment: comment,
+                currentUserId: currentUserId,
+              ),
+            ),
+        ]..sort((a, b) {
+          final date = a.at.compareTo(b.at);
+          return date == 0 ? a.order.compareTo(b.order) : date;
+        });
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Histórico de status',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 10),
-        if (isLoading)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else if (ordered.isEmpty)
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                'Nenhum registro de alteração de status disponível.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ),
-          )
-        else
-          Card(
-            margin: EdgeInsets.zero,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(
-                color: colors.outlineVariant.withValues(alpha: 0.45),
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  for (var i = 0; i < ordered.length; i++)
-                    _HistoryTimelineTile(
-                      entry: ordered[i],
-                      currentUserId: currentUserId,
-                      isLast: i == ordered.length - 1,
-                    ),
-                ],
-              ),
-            ),
-          ),
+        Text('Linha do tempo', style: Theme.of(context).textTheme.titleMedium),
+        for (final event in timeline)
+          Padding(padding: const EdgeInsets.only(top: 8), child: event.tile),
       ],
     );
   }
@@ -493,7 +482,6 @@ class _HistoryTimelineTile extends StatelessWidget {
 class _CommentsSection extends StatelessWidget {
   const _CommentsSection({
     required this.comments,
-    required this.currentUserId,
     required this.isLoading,
     required this.isForbidden,
     required this.errorMessage,
@@ -507,7 +495,6 @@ class _CommentsSection extends StatelessWidget {
   });
 
   final List<DemandComment>? comments;
-  final UuidValue? currentUserId;
   final bool isLoading;
   final bool isForbidden;
   final String? errorMessage;
@@ -522,13 +509,12 @@ class _CommentsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Comentários e interações',
+          'Comentários',
           style: theme.textTheme.titleMedium?.copyWith(
             fontWeight: FontWeight.w600,
           ),
@@ -555,31 +541,7 @@ class _CommentsSection extends StatelessWidget {
               child: const Text('Tentar novamente'),
             ),
           ),
-        ] else if (comments != null && comments!.isEmpty)
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                'Nenhum comentário publicado ainda.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ),
-          )
-        else if (comments != null)
-          Column(
-            children: [
-              for (var i = 0; i < comments!.length; i++) ...[
-                _CommentTile(
-                  comment: comments![i],
-                  currentUserId: currentUserId,
-                ),
-                if (i < comments!.length - 1) const SizedBox(height: 10),
-              ],
-            ],
-          ),
+        ],
         if (canComment) ...[
           const SizedBox(height: 16),
           Form(

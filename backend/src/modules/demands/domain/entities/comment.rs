@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::modules::demands::domain::{entities::DemandError, rules::validate_comment_content};
+use crate::modules::demands::domain::{entities::DemandError, rules};
 
 /// Papel do autor na interação com a demanda.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -85,7 +85,7 @@ impl DemandComment {
         created_at: DateTime<Utc>,
     ) -> Result<Self, DemandError> {
         let trimmed = content.trim();
-        validate_comment_content(trimmed)?;
+        rules::validate_comment_content(trimmed)?;
 
         Ok(Self {
             id,

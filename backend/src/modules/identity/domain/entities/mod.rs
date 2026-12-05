@@ -9,6 +9,8 @@
 pub mod institution;
 pub mod institutional_verification;
 pub mod user;
+use crate::shared::retention::PiiSanitizer;
+use crate::shared::retention::RetentionError;
 pub use crate::shared::retention::StudentRecord;
 pub use academic_data::*;
 pub use app_user::AppUser;
@@ -73,12 +75,12 @@ impl StudentIdentity {
         matricula: impl Into<String>,
         email: impl Into<String>,
         name: impl Into<String>,
-    ) -> Result<Self, crate::shared::retention::RetentionError> {
+    ) -> Result<Self, RetentionError> {
         let matricula = matricula.into();
         let email = email.into();
 
-        crate::shared::retention::PiiSanitizer::validate_matricula(&matricula)?;
-        crate::shared::retention::PiiSanitizer::validate_unb_email(&email)?;
+        PiiSanitizer::validate_matricula(&matricula)?;
+        PiiSanitizer::validate_unb_email(&email)?;
 
         Ok(Self {
             id,

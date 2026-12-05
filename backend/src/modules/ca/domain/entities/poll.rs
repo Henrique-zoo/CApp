@@ -8,9 +8,7 @@ use std::{collections::HashMap, error::Error, fmt, str::FromStr};
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use crate::modules::ca::domain::rules::{
-    validate_poll_description, validate_poll_options, validate_poll_period, validate_poll_title,
-};
+use crate::modules::ca::domain::rules;
 
 /// Situação do ciclo de vida da consulta/enquete estudantil.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -384,10 +382,10 @@ impl StudentPoll {
         target_audience: Option<String>,
         vote_modality: Option<String>,
     ) -> Result<Self, PollError> {
-        validate_poll_title(&title)?;
-        validate_poll_description(description.as_deref())?;
-        validate_poll_options(&raw_options)?;
-        validate_poll_period(starts_at, ends_at)?;
+        rules::validate_poll_title(&title)?;
+        rules::validate_poll_description(description.as_deref())?;
+        rules::validate_poll_options(&raw_options)?;
+        rules::validate_poll_period(starts_at, ends_at)?;
 
         let poll_id = Uuid::new_v4();
         let now = Utc::now();
@@ -448,9 +446,9 @@ impl StudentPoll {
         closed_by_id: Option<Uuid>,
         options: Vec<PollOption>,
     ) -> Result<Self, PollError> {
-        validate_poll_title(&title)?;
-        validate_poll_description(description.as_deref())?;
-        validate_poll_period(starts_at, ends_at)?;
+        rules::validate_poll_title(&title)?;
+        rules::validate_poll_description(description.as_deref())?;
+        rules::validate_poll_period(starts_at, ends_at)?;
 
         if updated_at < created_at {
             return Err(PollError::InconsistentTimestamps);

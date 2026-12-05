@@ -2,7 +2,7 @@
 
 use crate::{
     api::{
-        router::create_router,
+        router,
         state::{AppState, Clients},
     },
     infrastructure::database::PgDatabase,
@@ -59,7 +59,7 @@ async fn app() -> (axum::Router, MockServer) {
         ),
     );
 
-    (create_router(state, app_check), server)
+    (router::create_router(state, app_check), server)
 }
 
 fn token() -> String {

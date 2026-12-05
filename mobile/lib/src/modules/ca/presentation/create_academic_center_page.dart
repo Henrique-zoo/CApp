@@ -1,7 +1,9 @@
 /// Formulário de criação de CA oferecido no menu da conta.
 ///
 /// O catálogo fornece os cursos e cargos padrão. A busca por apelido associa
-/// contas reais à gestão. A página só encerra com o UUID após a gravação.
+/// contas reais à gestão. O período do primeiro mandato vem do formulário e
+/// pode começar antes da data de cadastro do CA. A página encerra com o UUID
+/// quando o servidor confirma a gravação.
 library;
 
 import 'package:flutter/material.dart';
@@ -27,6 +29,9 @@ class _CreateAcademicCenterPageState extends State<CreateAcademicCenterPage> {
   final _name = TextEditingController();
   final _acronym = TextEditingController();
   final _description = TextEditingController();
+  final _managementName = TextEditingController();
+  final _mandateStart = TextEditingController();
+  final _mandateEnd = TextEditingController();
   final _courses = <UuidValue>{};
   final _roles = <InitialRole>[];
   late Future<AcademicCenterCreationOptions> _options;
@@ -53,6 +58,9 @@ class _CreateAcademicCenterPageState extends State<CreateAcademicCenterPage> {
     _name.dispose();
     _acronym.dispose();
     _description.dispose();
+    _managementName.dispose();
+    _mandateStart.dispose();
+    _mandateEnd.dispose();
     super.dispose();
   }
 
@@ -73,6 +81,8 @@ class _CreateAcademicCenterPageState extends State<CreateAcademicCenterPage> {
   }
 
   Future<void> _addMember(InitialRole role) async {
+    if (role.members.length >= role.maxMembers) return;
+
     final member = await Navigator.of(context).push<InitialMember>(
       MaterialPageRoute(
         builder: (context) => _MemberSearchPage(
@@ -81,7 +91,9 @@ class _CreateAcademicCenterPageState extends State<CreateAcademicCenterPage> {
         ),
       ),
     );
-    if (!mounted || member == null) return;
+    if (!mounted || member == null || role.members.length >= role.maxMembers) {
+      return;
+    }
 
     setState(() => role.members.add(member));
   }
@@ -122,12 +134,16 @@ class _CreateAcademicCenterPageState extends State<CreateAcademicCenterPage> {
 
     try {
       final acronym = _acronym.text.trim();
+      final managementName = _managementName.text.trim();
       final id = await widget.gateway.create((
         name: _name.text.trim(),
         acronym: acronym.isEmpty ? null : acronym,
         description: _description.text.trim(),
         courseIds: _courses.toList(),
         initialManagement: List.of(_roles),
+        managementName: managementName.isEmpty ? null : managementName,
+        mandateStartDate: _mandateStart.text.trim(),
+        mandateEndDate: _mandateEnd.text.trim(),
       ));
       if (mounted) Navigator.of(context).pop(id);
     } on AcademicCenterCreationFailure catch (failure) {
@@ -141,6 +157,20 @@ class _CreateAcademicCenterPageState extends State<CreateAcademicCenterPage> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  DateTime? _mandateDate(String? value) {
+    final text = value?.trim();
+    if (text == null || text.length != 10) return null;
+
+    final date = DateTime.tryParse(text);
+    if (date == null ||
+        date.year < 1 ||
+        !date.toIso8601String().startsWith('${text}T')) {
+      return null;
+    }
+
+    return date;
   }
 
   @override
@@ -250,6 +280,52 @@ class _CreateAcademicCenterPageState extends State<CreateAcademicCenterPage> {
           ),
           const Divider(height: 32),
           Text('Gestão inicial', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 12),
+          TextFormField(
+            enabled: !_saving,
+            controller: _managementName,
+            maxLength: 120,
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.next,
+            decoration: const InputDecoration(
+              labelText: 'Nome da gestão (opcional)',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            enabled: !_saving,
+            controller: _mandateStart,
+            keyboardType: TextInputType.datetime,
+            textInputAction: TextInputAction.next,
+            decoration: const InputDecoration(
+              labelText: 'Início do mandato',
+              hintText: 'AAAA-MM-DD',
+            ),
+            validator: (value) => _mandateDate(value) == null
+                ? 'Informe a data no formato AAAA-MM-DD.'
+                : null,
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            enabled: !_saving,
+            controller: _mandateEnd,
+            keyboardType: TextInputType.datetime,
+            decoration: const InputDecoration(
+              labelText: 'Fim do mandato',
+              hintText: 'AAAA-MM-DD',
+            ),
+            validator: (value) {
+              final end = _mandateDate(value);
+              if (end == null) return 'Informe a data no formato AAAA-MM-DD.';
+
+              final start = _mandateDate(_mandateStart.text);
+              if (start != null && !end.isAfter(start)) {
+                return 'O fim do mandato deve ser posterior ao início.';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 12),
           for (final role in _roles) ...[
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -257,14 +333,21 @@ class _CreateAcademicCenterPageState extends State<CreateAcademicCenterPage> {
                 TemplateRole(:final template) => template.name,
                 CustomRole(:final name) => name,
               }),
-              subtitle: role is TemplateRole && role.template.required
-                  ? const Text('Obrigatório')
-                  : null,
+              subtitle: switch (role) {
+                TemplateRole(:final template) when template.required =>
+                  const Text('Obrigatório'),
+                CustomRole(:final maxMembers) => Text(
+                  '${role.members.length} de $maxMembers vagas preenchidas',
+                ),
+                _ => null,
+              },
               trailing: Wrap(
                 children: [
                   IconButton(
                     tooltip: 'Adicionar integrante',
-                    onPressed: _saving ? null : () => _addMember(role),
+                    onPressed: _saving || role.members.length >= role.maxMembers
+                        ? null
+                        : () => _addMember(role),
                     icon: const Icon(Icons.person_add_outlined),
                   ),
                   if (role is CustomRole)
@@ -505,51 +588,75 @@ class _CustomRolePage extends StatefulWidget {
 
 class _CustomRolePageState extends State<_CustomRolePage> {
   final _name = TextEditingController();
+  final _capacity = TextEditingController(text: '1');
   final _permissions = <RolePermission>{};
 
   @override
   void dispose() {
     _name.dispose();
+    _capacity.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Criar cargo')),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          TextField(
-            controller: _name,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(labelText: 'Nome do cargo'),
-          ),
-          const SizedBox(height: 16),
-          Text('Permissões', style: Theme.of(context).textTheme.titleMedium),
-          for (final permission in widget.permissions)
-            CheckboxListTile(
-              title: Text(permission.label),
-              contentPadding: EdgeInsets.zero,
-              value: _permissions.contains(permission),
-              onChanged: (checked) => setState(() {
-                if (checked == true) {
-                  _permissions.add(permission);
-                } else {
-                  _permissions.remove(permission);
-                }
-              }),
+  Widget build(BuildContext context) {
+    final maxMembers = int.tryParse(_capacity.text.trim());
+    final validCapacity =
+        maxMembers != null && maxMembers >= 1 && maxMembers <= 2147483647;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Criar cargo')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            TextField(
+              controller: _name,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: 'Nome do cargo'),
             ),
-          FilledButton(
-            onPressed: _name.text.trim().isEmpty
-                ? null
-                : () =>
-                      Navigator.of(context)
-                          .pop(CustomRole(_name.text.trim(), _permissions, [])),
-            child: const Text('Adicionar cargo'),
-          ),
-        ],
+            const SizedBox(height: 16),
+            TextField(
+              controller: _capacity,
+              keyboardType: TextInputType.number,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'Limite de integrantes',
+                errorText: validCapacity
+                    ? null
+                    : 'Informe um número inteiro positivo válido.',
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text('Permissões', style: Theme.of(context).textTheme.titleMedium),
+            for (final permission in widget.permissions)
+              CheckboxListTile(
+                title: Text(permission.label),
+                contentPadding: EdgeInsets.zero,
+                value: _permissions.contains(permission),
+                onChanged: (checked) => setState(() {
+                  if (checked == true) {
+                    _permissions.add(permission);
+                  } else {
+                    _permissions.remove(permission);
+                  }
+                }),
+              ),
+            FilledButton(
+              onPressed: _name.text.trim().isEmpty || !validCapacity
+                  ? null
+                  : () => Navigator.of(context).pop(
+                      CustomRole(
+                        _name.text.trim(),
+                        _permissions,
+                        maxMembers,
+                        [],
+                      ),
+                    ),
+              child: const Text('Adicionar cargo'),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

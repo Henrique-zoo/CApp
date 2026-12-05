@@ -42,10 +42,7 @@ use reqwest::{
 };
 use tokio::sync::{Mutex, RwLock};
 
-use crate::config::{
-    HttpConfig, is_permanent_client_error, is_retryable_error, is_retryable_status,
-    parse_retry_after,
-};
+use crate::config::{self, HttpConfig};
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 
@@ -214,15 +211,16 @@ impl JwksCache {
                 Ok(response) => {
                     let status = response.status();
 
-                    if is_permanent_client_error(status) {
+                    if config::is_permanent_client_error(status) {
                         return Err(unavailable(format!(
                             "JWKS endpoint retornou erro permanente do cliente: {status}"
                         )));
                     }
 
-                    if is_retryable_status(status) && retries < self.http_config.max_retries {
+                    if config::is_retryable_status(status) && retries < self.http_config.max_retries
+                    {
                         retries += 1;
-                        let retry_after = parse_retry_after(response.headers());
+                        let retry_after = config::parse_retry_after(response.headers());
                         let delay = self.http_config.compute_backoff(retries, retry_after);
                         tracing::warn!(
                             %status,
@@ -243,7 +241,8 @@ impl JwksCache {
                     break response;
                 }
                 Err(error) => {
-                    if is_retryable_error(&error) && retries < self.http_config.max_retries {
+                    if config::is_retryable_error(&error) && retries < self.http_config.max_retries
+                    {
                         retries += 1;
                         let delay = self.http_config.compute_backoff(retries, None);
                         tracing::warn!(

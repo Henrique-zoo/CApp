@@ -13,11 +13,18 @@ use axum::{
     body::Body,
     http::{HeaderValue, Request, StatusCode},
 };
-use backend::api::{
-    logging::JsonLogLayer,
-    request_id::{MAX_REQUEST_ID_LENGTH, REQUEST_ID_HEADER},
-    router::create_router,
-    state::AppState,
+use backend::{
+    api::{
+        logging::JsonLogLayer,
+        request_id::{MAX_REQUEST_ID_LENGTH, REQUEST_ID_HEADER},
+        router,
+        state::{AppState, Clients},
+    },
+    infrastructure::database::PgDatabase,
+    modules::identity::infrastructure::{
+        firebase::{AppCheckVerifier, FirebaseTokenVerifier},
+        microsoft::MicrosoftGraphClient,
+    },
 };
 use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
@@ -45,25 +52,19 @@ fn build_test_app() -> axum::Router {
         .connect_lazy("postgres://capp:capp@localhost:5432/capp")
         .expect("pool lazy para testes em memória");
     let state = AppState::new(
-        backend::infrastructure::database::PgDatabase::new(pool),
-        backend::api::state::Clients::new(
-            backend::modules::identity::infrastructure::firebase::FirebaseTokenVerifier::new(
-                "capp-qa".into(),
-                reqwest::Client::new(),
-            )
-            .unwrap(),
-            backend::modules::identity::infrastructure::microsoft::MicrosoftGraphClient::new(
-                reqwest::Client::new(),
-            ),
+        PgDatabase::new(pool),
+        Clients::new(
+            FirebaseTokenVerifier::new("capp-qa".into(), reqwest::Client::new()).unwrap(),
+            MicrosoftGraphClient::new(reqwest::Client::new()),
         ),
     );
-    let app_check = backend::modules::identity::infrastructure::firebase::AppCheckVerifier::new(
+    let app_check = AppCheckVerifier::new(
         "1234567890".into(),
         vec!["1:1234567890:android:capp".into()],
         reqwest::Client::new(),
     )
     .unwrap();
-    create_router(state, app_check)
+    router::create_router(state, app_check)
 }
 
 #[tokio::test]

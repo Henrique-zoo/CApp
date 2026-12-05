@@ -207,3 +207,18 @@ where
             .await
     }
 }
+
+/// Decisão de homologação sobre a revisão que o gestor consultou.
+#[derive(Debug)]
+pub struct ReviewEventCommand {
+    /// Evento sujeito à homologação.
+    pub event_id: Uuid,
+    /// Conta autenticada que tomou a decisão.
+    pub actor_id: Uuid,
+    /// Revisão exibida no momento da decisão.
+    pub revision: i32,
+    /// Indica aprovação. Uma recusa mantém o evento fora da agenda.
+    pub approved: bool,
+    /// Justificativa opcional do gestor.
+    pub reason: Option<String>,
+}

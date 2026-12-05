@@ -10,7 +10,7 @@ use std::sync::Arc;
 use crate::{
     infrastructure::database::PgDatabase,
     modules::{
-        ca::application::services::AuthorizationService,
+        ca::application::{ports::AuthorizationServicePort, services::AuthorizationService},
         elections::crypto_wire::ServerSigner,
         identity::infrastructure::{
             firebase::FirebaseTokenVerifier, microsoft::MicrosoftGraphClient,
@@ -79,7 +79,7 @@ pub struct AppState {
     /// Clientes externos compartilhados, sem credenciais de usuários armazenadas.
     pub clients: Clients,
     /// Resolve permissões efetivas pela composição dos cargos ativos no CA.
-    pub authorization: Arc<dyn crate::modules::ca::application::ports::AuthorizationServicePort>,
+    pub authorization: Arc<dyn AuthorizationServicePort>,
     /// Armazenamento do ciclo editorial das notícias.
     pub news_repository: Arc<dyn NewsRepositoryPort>,
     /// Autorizador das operações editoriais.
@@ -145,9 +145,8 @@ impl AppState {
     pub fn new(pg_database: PgDatabase, clients: Clients) -> Self {
         let news_repository = Arc::new(PgNewsRepository::new(pg_database.pool.clone()));
         let roles = Arc::new(pg_database.clone());
-        let authorization: Arc<
-            dyn crate::modules::ca::application::ports::AuthorizationServicePort,
-        > = Arc::new(AuthorizationService::new(roles.clone(), roles));
+        let authorization: Arc<dyn AuthorizationServicePort> =
+            Arc::new(AuthorizationService::new(roles.clone(), roles));
         let news_authorization = Arc::new(AcademicCenterNewsAuthorization {
             db: pg_database.clone(),
             roles: authorization.clone(),

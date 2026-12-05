@@ -4,6 +4,8 @@
 //! `Authorization: Bearer <uuid>` ou `X-User-Id`, desacoplando os handlers
 //! dos detalhes de transporte do token.
 
+use super::extractors::AuthenticatedAccount;
+use crate::api::state::AppState;
 use axum::{
     extract::{FromRequestParts, OptionalFromRequestParts},
     http::{StatusCode, header, request::Parts},
@@ -54,16 +56,13 @@ where
     type Rejection = AuthExtractionError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        if let Some(state) =
-            (state as &dyn std::any::Any).downcast_ref::<crate::api::state::AppState>()
-        {
+        if let Some(state) = (state as &dyn std::any::Any).downcast_ref::<AppState>() {
             if !parts.headers.contains_key(header::AUTHORIZATION) {
                 return Err(AuthExtractionError::MissingCredentials);
             }
-            let account =
-                super::extractors::AuthenticatedAccount::authenticate(&parts.headers, state)
-                    .await
-                    .map_err(|_| AuthExtractionError::InvalidCredentials)?;
+            let account = AuthenticatedAccount::authenticate(&parts.headers, state)
+                .await
+                .map_err(|_| AuthExtractionError::InvalidCredentials)?;
             return Ok(Self::new(account.account_id()));
         }
 

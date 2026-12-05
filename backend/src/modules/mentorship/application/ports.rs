@@ -1,10 +1,8 @@
 //! Contratos dos casos de uso de configuração, de inscrição e de pareamento
 //! manual com os adaptadores de infraestrutura.
 //!
-//! A autorização e a persistência são portas: o serviço não conhece SQL, HTTP
-//! nem a regra de permissão vigente. A implementação provisória da autorização
-//! (criador do programa ou gestor do CA) pode ser trocada pelo RBAC real sem
-//! alterar os casos de uso.
+//! As portas permitem que os casos de uso solicitem persistência e autorização
+//! sem depender de HTTP ou de como o CA mantém os seus cargos.
 
 use uuid::Uuid;
 
@@ -52,6 +50,12 @@ pub trait MentorshipProgramRepository: Send + Sync {
     ///
     /// [`ProgramError::NotFound`] se o CA não existe.
     async fn insert(&self, program: &MentorshipProgram) -> Result<(), ProgramError>;
+
+    /// Lista os programas cadastrados no CA para a tela de gestão.
+    async fn list_for_management(
+        &self,
+        ca_id: Uuid,
+    ) -> Result<Vec<MentorshipProgram>, ProgramError>;
 
     /// Lê o programa sem bloqueá-lo. `Ok(None)` indica que não existe.
     async fn find(&self, program_id: Uuid) -> Result<Option<MentorshipProgram>, ProgramError>;

@@ -6,6 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Gateway que não atende chamadas: a tela de teste só precisa ser montada.
 class _UnusedGateway implements ProgramConfigurationGateway {
+  @override
+  Future<List<MentorshipProgram>> listPrograms(String caId) async => [];
+
   // A primeira aba lê o programa ao abrir; a falha evita um carregamento
   // eterno quando o teste informa um programa.
   @override

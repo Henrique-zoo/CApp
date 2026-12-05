@@ -7,6 +7,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../application/news_creation.dart';
+import '../application/published_news.dart';
 
 /// Tela que seleciona o CA e registra uma notícia. Retorna true ao publicar e
 /// false ao enviar uma proposta para homologação. Voltar sem gravar retorna nulo.
@@ -15,9 +16,17 @@ class CreateNewsPage extends StatefulWidget {
     super.key,
     required this.gateway,
     required this.selectCenter,
+    this.activeCenter,
+    this.canPublishDirectly,
+    this.article,
+    this.onEdit,
   });
 
   final NewsCreationGateway gateway;
+  final NewsCenter? activeCenter;
+  final bool? canPublishDirectly;
+  final PublishedNews? article;
+  final Future<void> Function(String title, String body)? onEdit;
   final Future<NewsCenter?> Function(BuildContext) selectCenter;
 
   @override
@@ -26,9 +35,9 @@ class CreateNewsPage extends StatefulWidget {
 
 class _CreateNewsPageState extends State<CreateNewsPage> {
   final _form = GlobalKey<FormState>();
-  final _title = TextEditingController();
-  final _body = TextEditingController();
-  NewsCenter? _center;
+  late final _title = TextEditingController(text: widget.article?.title);
+  late final _body = TextEditingController(text: widget.article?.body);
+  late NewsCenter? _center = widget.activeCenter;
   bool _publish = false;
   bool _saving = false;
   String? _error;
@@ -48,7 +57,7 @@ class _CreateNewsPageState extends State<CreateNewsPage> {
   Future<void> _save() async {
     if (_saving || !_form.currentState!.validate()) return;
     final center = _center;
-    if (center == null) {
+    if (center == null && widget.onEdit == null) {
       setState(() => _error = 'Selecione o CA da notícia.');
       return;
     }
@@ -60,8 +69,13 @@ class _CreateNewsPageState extends State<CreateNewsPage> {
     });
 
     try {
+      if (widget.onEdit case final edit?) {
+        await edit(_title.text.trim(), _body.text.trim());
+        if (mounted) Navigator.of(context).pop(true);
+        return;
+      }
       await widget.gateway.create((
-        academicCenterId: center.id,
+        academicCenterId: center!.id,
         title: _title.text.trim(),
         body: _body.text.trim(),
         publishDirectly: _publish,
@@ -80,20 +94,27 @@ class _CreateNewsPageState extends State<CreateNewsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Criar notícia')),
+    appBar: AppBar(
+      title: Text(widget.onEdit == null ? 'Criar notícia' : 'Editar notícia'),
+    ),
     body: SafeArea(
       child: Form(
         key: _form,
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Centro Acadêmico'),
-              subtitle: Text(_center?.name ?? 'Selecione o CA da notícia'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _saving ? null : _selectCenter,
-            ),
+            if (widget.onEdit == null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Centro Acadêmico'),
+                subtitle: Text(_center?.name ?? 'Selecione o CA da notícia'),
+                trailing: widget.activeCenter == null
+                    ? const Icon(Icons.chevron_right)
+                    : null,
+                onTap: _saving || widget.activeCenter != null
+                    ? null
+                    : _selectCenter,
+              ),
             const SizedBox(height: 16),
             TextFormField(
               controller: _title,
@@ -119,14 +140,15 @@ class _CreateNewsPageState extends State<CreateNewsPage> {
                   value!.trim().isEmpty ? 'Escreva o texto da notícia.' : null,
             ),
             const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Publicar agora'),
-              value: _publish,
-              onChanged: _saving
-                  ? null
-                  : (value) => setState(() => _publish = value),
-            ),
+            if (widget.onEdit == null && widget.canPublishDirectly != false)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Publicar agora'),
+                value: _publish,
+                onChanged: _saving
+                    ? null
+                    : (value) => setState(() => _publish = value),
+              ),
             if (_error case final message?)
               Semantics(
                 liveRegion: true,
@@ -141,6 +163,8 @@ class _CreateNewsPageState extends State<CreateNewsPage> {
               child: Text(
                 _saving
                     ? 'Salvando…'
+                    : widget.onEdit != null
+                    ? 'Salvar alterações'
                     : _publish
                     ? 'Publicar'
                     : 'Enviar para homologação',

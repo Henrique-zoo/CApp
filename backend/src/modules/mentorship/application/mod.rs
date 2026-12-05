@@ -7,9 +7,7 @@
 //! [`ports`] declara as portas de persistência e de autorização, e [`error`] os
 //! erros tipados que a camada HTTP mapeia. Nada aqui depende de HTTP nem de SQL.
 //!
-//! A autorização é uma porta ([`ports::MentorshipAuthorization`]) para que a
-//! regra provisória (criador do programa ou gestor do CA) seja trocada pelo RBAC
-//! real sem reescrever os casos de uso.
+//! A porta [`ports::MentorshipAuthorization`] liga os casos de uso às permissões da gestão vigente do CA.
 
 pub mod commands;
 pub mod error;

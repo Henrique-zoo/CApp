@@ -28,6 +28,7 @@ use crate::{
                 InitialMembersParams, ListAcademicCentersParams,
             },
             application::services::academic_centers,
+            domain::entities::Permission,
         },
         identity::api::extractors::AuthenticatedInstitutionalIdentity,
     },
@@ -64,21 +65,22 @@ pub(in crate::modules::ca::api) async fn get_active_academic_center(
     Path(id): Path<Uuid>,
     account: AuthenticatedInstitutionalIdentity,
 ) -> ApiResult<impl IntoResponse> {
-    let center = academic_centers::get_active_academic_center(
-        &state.pg_database,
-        account.into_inner().institution_id,
-        id,
-    )
-    .await?
-    .map(AcademicCenterSummaryResponse::from)
-    .ok_or_else(|| {
-        ApiError::new(
-            StatusCode::NOT_FOUND,
-            "ca_not_found",
-            "Centro Acadêmico indisponível.",
-            None,
-        )
-    })?;
+    let center =
+        academic_centers::get_active_academic_center(&state.pg_database, &account.into_inner(), id)
+            .await?
+            .map(|(summary, permissions)| {
+                let mut response = AcademicCenterSummaryResponse::from(summary);
+                response.permissions = Some(permissions.iter().map(Permission::as_str).collect());
+                response
+            })
+            .ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::NOT_FOUND,
+                    "ca_not_found",
+                    "Centro Acadêmico indisponível.",
+                    None,
+                )
+            })?;
 
     Ok(Json(center))
 }

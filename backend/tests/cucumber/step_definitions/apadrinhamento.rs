@@ -22,10 +22,7 @@ use backend::modules::mentorship::{
 };
 use uuid::Uuid;
 
-use crate::support::{
-    AppWorld,
-    mentorship::{insert_center, insert_user},
-};
+use crate::support::{AppWorld, mentorship};
 
 /// Permissão que o modelo de acesso atribuirá aos gestores do apadrinhamento.
 const MANAGE_PERMISSION: &str = "Gerenciar o apadrinhamento";
@@ -86,7 +83,7 @@ async fn given_o_integrante_da_gestao_nao_possui_a_permissao_valor_nesse_ca(
 ) {
     assert_manage_permission(&permission);
     world.mentorship.program_id();
-    let member = insert_user(world.database_pool()).await;
+    let member = mentorship::insert_user(world.database_pool()).await;
     world.mentorship.actor = Some(member);
 }
 
@@ -99,8 +96,8 @@ async fn given_o_integrante_possui_a_permissao_valor_somente_em_outro_ca(
     assert_manage_permission(&permission);
     world.mentorship.program_id();
     let pool = world.database_pool().clone();
-    let member = insert_user(&pool).await;
-    insert_center(&pool, member).await;
+    let member = mentorship::insert_user(&pool).await;
+    mentorship::insert_center(&pool, member).await;
     world.mentorship.actor = Some(member);
 }
 
@@ -432,7 +429,7 @@ async fn given_existe_uma_pessoa_com_verificacao_estudantil_valida_no_curso(
 async fn given_existe_uma_pessoa_sem_verificacao_estudantil_valida(world: &mut AppWorld) {
     let pool = world.database_pool().clone();
     world.mentorship.program_id();
-    let person = insert_user(&pool).await;
+    let person = mentorship::insert_user(&pool).await;
     world.mentorship.candidate = Some(person);
 }
 

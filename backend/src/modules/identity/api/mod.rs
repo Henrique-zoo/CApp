@@ -22,7 +22,7 @@ pub use extractor::{AuthExtractionError, AuthenticatedUser};
 
 use crate::api::{
     state::AppState,
-    timeout::{JSON_REQUEST_TIMEOUT, with_json_timeout},
+    timeout::{self, JSON_REQUEST_TIMEOUT},
 };
 mod dto;
 pub mod error;
@@ -52,7 +52,7 @@ pub fn router() -> Router<AppState> {
             post(handlers::verify_institutional),
         );
 
-    with_json_timeout(routes, JSON_REQUEST_TIMEOUT)
+    timeout::with_json_timeout(routes, JSON_REQUEST_TIMEOUT)
 }
 pub mod extractor;
 #[cfg(test)]

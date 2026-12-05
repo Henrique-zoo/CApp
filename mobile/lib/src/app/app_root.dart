@@ -21,8 +21,10 @@ import '../modules/identity/identity.dart';
 import '../modules/identity/identity_widgets.dart';
 import '../modules/materials/materials.dart';
 import '../modules/materials/materials_widgets.dart';
+import '../modules/mentorship/mentorship.dart';
 import '../modules/mentorship/mentorship_widgets.dart';
 import '../modules/news/news_widgets.dart';
+import 'academic_center_home.dart';
 import 'academic_center_workspace.dart';
 import 'app_dependencies.dart';
 import 'capp.dart';
@@ -37,12 +39,6 @@ class AppRoot extends StatefulWidget {
     required this.dependencies,
     this.electionId = '',
     this.manifestHash = '',
-    this.managedAcademicCenterId = '',
-    this.isCaManager = false,
-    this.canManageFaq = false,
-    this.canManageEvents = false,
-    this.mentorshipProgramId = '',
-    this.mentorshipCaId = '',
   });
 
   final AppDependencies dependencies;
@@ -52,16 +48,10 @@ class AppRoot extends StatefulWidget {
   final String manifestHash;
 
   /// Restringe as opções de gestão de demonstração ao CA indicado.
-  final String managedAcademicCenterId;
-  final bool isCaManager;
-  final bool canManageFaq;
-  final bool canManageEvents;
 
-  /// Programa de apadrinhamento configurado para a aba de gestão.
-  final String mentorshipProgramId;
+  /// Programa de apadrinhamento usado na configuração da demonstração.
 
   /// CA configurado para a demonstração do apadrinhamento.
-  final String mentorshipCaId;
 
   @override
   State<AppRoot> createState() => _AppRootState();
@@ -90,47 +80,24 @@ class _AppRootState extends State<AppRoot> {
           state: state,
           controller: dependencies.sessionController,
           builder: (center, action, restoring) {
-            final managesCenter =
-                center?.id.uuid ==
-                widget.managedAcademicCenterId.trim().toLowerCase();
+            final permissions = center?.permissions ?? const <String>{};
             return _AcademicCenterTabs(
               dependencies: dependencies,
               state: state,
               center: center,
               action: action,
               restoring: restoring,
-              manager: managesCenter && widget.isCaManager,
-              canManageFaq:
-                  managesCenter && (widget.canManageFaq || widget.isCaManager),
-              canManageEvents:
-                  managesCenter &&
-                  (widget.canManageEvents || widget.isCaManager),
+              manager: permissions.contains('demands:manage'),
+              canManageFaq: permissions.contains('faq:manage'),
+              canManageEvents: permissions.contains('events:publish_direct'),
+              canApproveEvents: permissions.contains('events:approve'),
               electionId: widget.electionId,
               manifestHash: widget.manifestHash,
-              mentorshipHome: _mentorshipHome(center),
               onSignOut: onSignOut,
             );
           },
         ),
       ),
-    );
-  }
-
-  /// Compõe a aba de apadrinhamento dentro do Centro Acadêmico selecionado.
-  Widget? _mentorshipHome(AcademicCenterOption? center) {
-    if (center == null) return null;
-
-    final id = center.id.uuid;
-    final configuredCenter = widget.mentorshipCaId.trim().toLowerCase();
-    final programId = widget.mentorshipProgramId.trim();
-    if (configuredCenter.isEmpty && programId.isEmpty) return null;
-    if (configuredCenter.isNotEmpty && configuredCenter != id) return null;
-
-    return ProgramConfigurationPage(
-      key: ValueKey((id, programId)),
-      service: widget.dependencies.programConfiguration,
-      caId: id,
-      programId: programId.isEmpty ? null : programId,
     );
   }
 
@@ -166,9 +133,9 @@ class _AcademicCenterTabs extends StatefulWidget {
     required this.manager,
     required this.canManageFaq,
     required this.canManageEvents,
+    required this.canApproveEvents,
     required this.electionId,
     required this.manifestHash,
-    required this.mentorshipHome,
     required this.onSignOut,
   });
 
@@ -180,9 +147,9 @@ class _AcademicCenterTabs extends StatefulWidget {
   final bool manager;
   final bool canManageFaq;
   final bool canManageEvents;
+  final bool canApproveEvents;
   final String electionId;
   final String manifestHash;
-  final Widget? mentorshipHome;
   final Future<void> Function(AccountSignOutMode) onSignOut;
 
   StudentAffiliation? get student {
@@ -209,12 +176,13 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
   @override
   void didUpdateWidget(covariant _AcademicCenterTabs oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.center != widget.center ||
+    if (oldWidget.center?.id != widget.center?.id ||
         oldWidget.dependencies != widget.dependencies ||
         oldWidget.state.user?.id != widget.state.user?.id ||
         oldWidget.student?.courseName != widget.student?.courseName ||
         oldWidget.manager != widget.manager ||
         oldWidget.canManageEvents != widget.canManageEvents ||
+        oldWidget.canApproveEvents != widget.canApproveEvents ||
         oldWidget.canManageFaq != widget.canManageFaq) {
       _disposeControllers();
       _createControllers();
@@ -235,6 +203,7 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
       ],
       currentUserId: account,
       canManageEvents: widget.canManageEvents,
+      canApproveEvents: widget.canApproveEvents,
     );
     _demands = DemandsController(
       gateway: dependencies.demandsGateway,
@@ -275,6 +244,12 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
       MaterialPageRoute(
         builder: (context) => CreateNewsPage(
           gateway: widget.dependencies.newsCreation,
+          activeCenter: widget.center == null
+              ? null
+              : (id: widget.center!.id, name: widget.center!.name),
+          canPublishDirectly: widget.center?.permissions.contains(
+            'news:publish_direct',
+          ),
           selectCenter: (context) async {
             final center = await showAcademicCenterPicker(
               context,
@@ -298,6 +273,17 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
     );
   }
 
+  Future<List<OpenProgram>> _openPrograms(UuidValue centerId) async {
+    try {
+      return await widget.dependencies.participation.listOpenPrograms(
+        centerId.uuid,
+      );
+    } on ParticipationFailure catch (failure) {
+      if (failure.reason == ParticipationFailureReason.notEligible) return [];
+      rethrow;
+    }
+  }
+
   void _disposeControllers() {
     _events?.dispose();
     _demands?.dispose();
@@ -317,64 +303,128 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
   @override
   Widget build(BuildContext context) {
     final center = widget.center;
+    final dependencies = widget.dependencies;
+    final student = widget.student;
+    final events = _events;
+    final demands = _demands;
+    final faq = _faq;
     final materials = _materials;
+    final mentorshipConfiguration =
+        center != null && center.permissions.contains('mentorship:manage')
+        ? MentorshipManagementPage(
+            key: ValueKey(center.id),
+            configuration: dependencies.programConfiguration,
+            participation: dependencies.participation,
+            pairing: dependencies.pairing,
+            caId: center.id.uuid,
+          )
+        : null;
     final unavailable = widget.restoring
         ? const Center(child: CircularProgressIndicator())
         : const Center(
             child: Text('Selecione um Centro Acadêmico no cabeçalho.'),
           );
 
+    final participation = center == null || student == null
+        ? null
+        : (BuildContext _) => ParticipationPage(
+            service: dependencies.participation,
+            caId: center.id.uuid,
+          );
+
     return MainPage(
       state: widget.state,
-      internalEmail: widget.dependencies.sessionController.internalEmail,
+      internalEmail: dependencies.sessionController.internalEmail,
       academicCenterAction: widget.action,
       onSignOut: widget.onSignOut,
       hasActiveAcademicCenter: center != null,
-      onCreateAcademicCenter: widget.student == null
-          ? null
-          : _createAcademicCenter,
+      onCreateAcademicCenter: student == null ? null : _createAcademicCenter,
       onCreateNews: _createNews,
-      mentorshipHome: widget.mentorshipHome,
-      electionHome: center == null
+      home: center == null
           ? unavailable
-          : ElectionWorkspace(
-              key: ValueKey(center.id),
-              dependencies: widget.dependencies,
-              academicCenterId: center.id,
-              configuredElectionId: widget.electionId,
-              configuredManifestHash: widget.manifestHash,
+          : AcademicCenterHome(
+              key: ValueKey((center.id, dependencies, student != null)),
+              loadElections: () => dependencies.electionsFor(center.id),
+              loadPrograms: student == null
+                  ? null
+                  : () => _openPrograms(center.id),
+              openElection: (context, election) => openElection(
+                context,
+                dependencies: dependencies,
+                election: election,
+                configuredElectionId: widget.electionId,
+                configuredManifestHash: widget.manifestHash,
+              ),
+              openMentorship: participation == null
+                  ? null
+                  : (context) => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (context) => Scaffold(
+                          appBar: AppBar(title: const Text('Apadrinhamento')),
+                          body: participation(context),
+                        ),
+                      ),
+                    ),
             ),
-      eventsHomeBuilder: (_, _) => switch (_events) {
-        final controller? => EventsSchedulePage(
-          key: ObjectKey(controller),
-          controller: controller,
-        ),
-        null => unavailable,
-      },
-      demandsHomeBuilder: (_, _) => switch (_demands) {
-        final controller? => DemandsHome(
-          key: ObjectKey(controller),
-          controller: controller,
-        ),
-        null => unavailable,
-      },
-      faqHome: switch (_faq) {
-        final controller? => FaqPage(
-          key: ObjectKey(controller),
-          controller: controller,
-        ),
-        null => unavailable,
-      },
-      materialsHome: widget.student == null
+      newsHome: center == null
           ? null
-          : materials == null || center == null
-          ? unavailable
-          : MaterialsPage(
-              key: ValueKey(center.id),
-              gateway: materials,
-              device: widget.dependencies.materialDevice,
-              academicCenterId: center.id.uuid,
+          : NewsFeedPage(
+              gateway: dependencies.newsFeed,
+              onCreate: _createNews,
+              canReview: center.permissions.contains('news:approve'),
+              onEdit: !center.permissions.contains('news:approve')
+                  ? null
+                  : (article) async {
+                      await Navigator.of(context).push<bool>(
+                        MaterialPageRoute(
+                          builder: (_) => CreateNewsPage(
+                            gateway: dependencies.newsCreation,
+                            selectCenter: (_) async => null,
+                            article: article,
+                            onEdit: (title, body) => dependencies.newsFeed.edit(
+                              article.id,
+                              title,
+                              body,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+              academicCenterId: center.id,
             ),
+      academicCenterHome: center == null
+          ? null
+          : AcademicCenterPage(
+              key: ValueKey((center.id, dependencies)),
+              name: center.name,
+              acronym: center.acronym,
+              loadMandate: () => dependencies.currentMandateFor(center.id),
+              materials: materials == null
+                  ? null
+                  : (_) => MaterialsPage(
+                      gateway: materials,
+                      device: dependencies.materialDevice,
+                      academicCenterId: center.id.uuid,
+                    ),
+              faq: faq == null ? null : (_) => FaqPage(controller: faq),
+              demands: demands == null
+                  ? null
+                  : (_) => DemandsHome(controller: demands),
+              elections: (_) => ElectionWorkspace(
+                dependencies: dependencies,
+                academicCenterId: center.id,
+                configuredElectionId: widget.electionId,
+                configuredManifestHash: widget.manifestHash,
+              ),
+              mentorship: participation,
+              mentorshipConfiguration: mentorshipConfiguration == null
+                  ? null
+                  : (_) => mentorshipConfiguration,
+            ),
+      eventsHomeBuilder: events == null
+          ? null
+          : (_, _) =>
+                EventsSchedulePage(key: ObjectKey(events), controller: events),
     );
   }
 }

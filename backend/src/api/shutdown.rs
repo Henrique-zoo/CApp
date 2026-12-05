@@ -301,6 +301,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::identity::infrastructure::firebase::AppCheckVerifier;
     use axum::{Router, routing::get};
     use sqlx::postgres::PgPoolOptions;
     use std::sync::{
@@ -638,7 +639,7 @@ mod tests {
 
         let app = crate::api::router::create_router(
             state.clone(),
-            crate::modules::identity::infrastructure::firebase::AppCheckVerifier::new(
+            AppCheckVerifier::new(
                 "1234567890".into(),
                 vec!["1:1234567890:android:capp".into()],
                 reqwest::Client::new(),
@@ -672,7 +673,7 @@ mod tests {
         // Comprova que uma nova requisição a /ready é rejeitada com 503 SERVICE_UNAVAILABLE
         let test_router = crate::api::router::create_router(
             state.clone(),
-            crate::modules::identity::infrastructure::firebase::AppCheckVerifier::new(
+            AppCheckVerifier::new(
                 "1234567890".into(),
                 vec!["1:1234567890:android:capp".into()],
                 reqwest::Client::new(),

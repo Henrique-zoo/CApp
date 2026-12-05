@@ -16,12 +16,10 @@ class MainPage extends StatefulWidget {
     required this.state,
     required this.onSignOut,
     this.internalEmail,
-    this.electionHome,
+    this.home,
+    this.newsHome,
+    this.academicCenterHome,
     this.eventsHomeBuilder,
-    this.demandsHomeBuilder,
-    this.materialsHome,
-    this.faqHome,
-    this.mentorshipHome,
     this.academicCenterAction,
     this.hasActiveAcademicCenter = true,
     this.onCreateAcademicCenter,
@@ -34,23 +32,17 @@ class MainPage extends StatefulWidget {
   /// E-mail usado na entrada por senha, quando o Firebase possui o vínculo.
   final String? internalEmail;
 
-  /// Eleição apresentada na aba Início da sessão atual.
-  final Widget? electionHome;
+  /// Atividades do CA selecionado ou orientação para selecioná-lo.
+  final Widget? home;
+
+  /// Mural de notícias publicadas do CA ativo.
+  final Widget? newsHome;
+
+  /// Informações e serviços do CA ativo.
+  final Widget? academicCenterHome;
 
   /// Agenda de eventos publicados do Centro Acadêmico ativo.
   final Widget Function(BuildContext, SessionSignedIn)? eventsHomeBuilder;
-
-  /// Área de materiais disponível para a sessão estudantil.
-  final Widget? materialsHome;
-
-  /// Consulta e acompanhamento dos fóruns de demandas na aba Demandas.
-  final Widget Function(BuildContext, SessionSignedIn)? demandsHomeBuilder;
-
-  /// Consulta e gestão do FAQ na aba FAQ.
-  final Widget? faqHome;
-
-  /// Aba do programa de apadrinhamento quando configurada para o contexto.
-  final Widget? mentorshipHome;
 
   /// Ação global de seleção do Centro Acadêmico ativo.
   final Widget? academicCenterAction;
@@ -73,16 +65,9 @@ class MainPage extends StatefulWidget {
 
 enum _Destination {
   home('CApp', 'Início', Icons.home_outlined, Icons.home),
+  news('Notícias', 'Notícias', Icons.article_outlined, Icons.article),
+  academicCenter('CA', 'CA', Icons.apartment_outlined, Icons.apartment),
   events('Eventos', 'Eventos', Icons.event_outlined, Icons.event),
-  materials('Materiais', 'Materiais', Icons.school_outlined, Icons.school),
-  demands('Demandas', 'Demandas', Icons.forum_outlined, Icons.forum),
-  faq('FAQ', 'FAQ', Icons.help_outline, Icons.help),
-  mentorship(
-    'Apadrinhamento',
-    'Apadrinhamento',
-    Icons.group_outlined,
-    Icons.group,
-  ),
   account('Conta', 'Conta', Icons.person_outline, Icons.person);
 
   const _Destination(this.title, this.label, this.icon, this.selectedIcon);
@@ -99,22 +84,19 @@ class _MainPageState extends State<MainPage> {
   _Destination _selected = _Destination.home;
 
   @override
-  Widget build(BuildContext context) {
-    final destinations = [
-      _Destination.home,
-      if (widget.hasActiveAcademicCenter) ...[
-        if (widget.eventsHomeBuilder != null) _Destination.events,
-        if (widget.materialsHome != null) _Destination.materials,
-        if (widget.demandsHomeBuilder != null) _Destination.demands,
-        if (widget.faqHome != null) _Destination.faq,
-        if (widget.mentorshipHome != null) _Destination.mentorship,
-      ],
-      _Destination.account,
-    ];
+  void didUpdateWidget(covariant MainPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
 
-    final current = destinations.contains(_selected)
-        ? _selected
-        : _Destination.home;
+    if (!widget.hasActiveAcademicCenter && _selected != _Destination.account) {
+      _selected = _Destination.home;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const destinations = _Destination.values;
+    const empty = SizedBox.expand();
+    final current = _selected;
     return Scaffold(
       appBar: AppBar(
         title: Text(current.title),
@@ -133,19 +115,14 @@ class _MainPageState extends State<MainPage> {
             ),
           Expanded(
             child: switch (current) {
-              _Destination.home =>
-                widget.electionHome ?? const SizedBox.expand(),
+              _Destination.home => widget.home ?? empty,
+              _Destination.news => widget.newsHome ?? empty,
+              _Destination.academicCenter => widget.academicCenterHome ?? empty,
               _Destination.events => Builder(
                 builder: (tabContext) =>
-                    widget.eventsHomeBuilder!(tabContext, widget.state),
+                    widget.eventsHomeBuilder?.call(tabContext, widget.state) ??
+                    empty,
               ),
-              _Destination.materials => widget.materialsHome!,
-              _Destination.demands => Builder(
-                builder: (tabContext) =>
-                    widget.demandsHomeBuilder!(tabContext, widget.state),
-              ),
-              _Destination.faq => widget.faqHome!,
-              _Destination.mentorship => widget.mentorshipHome!,
               _Destination.account => AccountPage(
                 state: widget.state,
                 onSignOut: widget.onSignOut,

@@ -9,10 +9,7 @@ use std::{error::Error, fmt, str::FromStr};
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use crate::modules::ca::domain::rules::{
-    validate_academic_center, validate_acronym, validate_description, validate_name,
-    validate_status_transition, validate_timestamps,
-};
+use crate::modules::ca::domain::rules;
 
 /// Erros decorrentes de violações de regras de negócio ou validação de Centro Acadêmico.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,19 +196,19 @@ impl AcademicCenter {
         created_at: DateTime<Utc>,
     ) -> Result<Self, AcademicCenterError> {
         let trimmed_name = name.trim();
-        validate_name(trimmed_name)?;
+        rules::validate_name(trimmed_name)?;
 
         let trimmed_acronym = match acronym {
             Some(ref a) => {
                 let t = a.trim();
-                validate_acronym(t)?;
+                rules::validate_acronym(t)?;
                 Some(t.to_string())
             }
             None => None,
         };
 
         let trimmed_desc = description.trim();
-        validate_description(trimmed_desc)?;
+        rules::validate_description(trimmed_desc)?;
 
         Ok(Self {
             id,
@@ -247,21 +244,21 @@ impl AcademicCenter {
         updated_at: DateTime<Utc>,
     ) -> Result<Self, AcademicCenterError> {
         let trimmed_name = name.trim();
-        validate_name(trimmed_name)?;
+        rules::validate_name(trimmed_name)?;
 
         let trimmed_acronym = match acronym {
             Some(ref a) => {
                 let t = a.trim();
-                validate_acronym(t)?;
+                rules::validate_acronym(t)?;
                 Some(t.to_string())
             }
             None => None,
         };
 
         let trimmed_desc = description.trim();
-        validate_description(trimmed_desc)?;
+        rules::validate_description(trimmed_desc)?;
 
-        validate_timestamps(created_at, updated_at)?;
+        rules::validate_timestamps(created_at, updated_at)?;
 
         Ok(Self {
             id,
@@ -323,7 +320,7 @@ impl AcademicCenter {
 
     /// Valida todas as invariantes da entidade.
     pub fn validate(&self) -> Result<(), AcademicCenterError> {
-        validate_academic_center(self)
+        rules::validate_academic_center(self)
     }
 
     /// Atualiza os dados básicos do Centro Acadêmico, validando as invariantes.
@@ -339,21 +336,21 @@ impl AcademicCenter {
         updated_at: DateTime<Utc>,
     ) -> Result<(), AcademicCenterError> {
         let trimmed_name = name.trim();
-        validate_name(trimmed_name)?;
+        rules::validate_name(trimmed_name)?;
 
         let trimmed_acronym = match acronym {
             Some(ref a) => {
                 let t = a.trim();
-                validate_acronym(t)?;
+                rules::validate_acronym(t)?;
                 Some(t.to_string())
             }
             None => None,
         };
 
         let trimmed_desc = description.trim();
-        validate_description(trimmed_desc)?;
+        rules::validate_description(trimmed_desc)?;
 
-        validate_timestamps(self.created_at, updated_at)?;
+        rules::validate_timestamps(self.created_at, updated_at)?;
 
         self.name = trimmed_name.to_string();
         self.acronym = trimmed_acronym;
@@ -381,8 +378,8 @@ impl AcademicCenter {
         new_status: AcademicCenterStatus,
         updated_at: DateTime<Utc>,
     ) -> Result<(), AcademicCenterError> {
-        validate_status_transition(self.status, new_status)?;
-        validate_timestamps(self.created_at, updated_at)?;
+        rules::validate_status_transition(self.status, new_status)?;
+        rules::validate_timestamps(self.created_at, updated_at)?;
         self.status = new_status;
         self.updated_at = updated_at;
         Ok(())

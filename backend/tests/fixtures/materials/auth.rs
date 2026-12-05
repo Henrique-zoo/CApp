@@ -5,13 +5,13 @@ use axum::{
     http::{Request, header, request::Builder},
 };
 use backend::{
-    api::{router::create_router, state::AppState},
+    api::{router, state::AppState},
     infrastructure::database::PgDatabase,
     modules::{
         identity::infrastructure::firebase::AppCheckVerifier,
         materials::application::ports::{MaterialAccount, MaterialStorage},
     },
-    test_support::local_identity_clients,
+    test_support,
 };
 use chrono::Utc;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
@@ -50,9 +50,13 @@ impl LocalMaterialAuth {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap();
-        let clients =
-            local_identity_clients(project.clone(), http.clone(), endpoint.clone(), jwks.uri())
-                .unwrap();
+        let clients = test_support::local_identity_clients(
+            project.clone(),
+            http.clone(),
+            endpoint.clone(),
+            jwks.uri(),
+        )
+        .unwrap();
         let app_check = AppCheckVerifier::new_with_endpoint(
             PROJECT_NUMBER.into(),
             vec![APP_ID.into()],
@@ -61,7 +65,7 @@ impl LocalMaterialAuth {
         )
         .unwrap();
         let state = AppState::new(PgDatabase::new(pool.clone()), clients);
-        let app = create_router(
+        let app = router::create_router(
             match storage {
                 Some(storage) => state.with_material_storage(storage),
                 None => state,

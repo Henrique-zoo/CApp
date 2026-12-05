@@ -80,6 +80,19 @@ impl MentorshipProgramRepository for PgDatabase {
         }
     }
 
+    async fn list_for_management(
+        &self,
+        ca_id: Uuid,
+    ) -> Result<Vec<MentorshipProgram>, ProgramError> {
+        Ok(sqlx::query_as::<_, MentorshipProgram>(&format!(
+            "SELECT {PROGRAM_COLUMNS} FROM mentorship_program WHERE ca_id = $1
+             ORDER BY starts_at DESC, id"
+        ))
+        .bind(ca_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     async fn find(&self, program_id: Uuid) -> Result<Option<MentorshipProgram>, ProgramError> {
         let program = sqlx::query_as::<_, MentorshipProgram>(&format!(
             "SELECT {PROGRAM_COLUMNS} FROM mentorship_program WHERE id = $1"

@@ -51,6 +51,18 @@ where
         }
     }
 
+    /// Lista os programas do CA depois de verificar a permissão de gestão.
+    pub async fn list_programs(
+        &self,
+        actor: Uuid,
+        ca_id: Uuid,
+    ) -> Result<Vec<MentorshipProgram>, ProgramError> {
+        if !self.authorization.can_create_program(actor, ca_id).await? {
+            return Err(ProgramError::Forbidden);
+        }
+        self.repository.list_for_management(ca_id).await
+    }
+
     /// Cria um programa em rascunho com a configuração inicial.
     ///
     /// # Erros
@@ -225,6 +237,13 @@ mod tests {
             Ok(())
         }
 
+        async fn list_for_management(
+            &self,
+            _ca_id: Uuid,
+        ) -> Result<Vec<MentorshipProgram>, ProgramError> {
+            Ok(Vec::new())
+        }
+
         async fn find(&self, id: Uuid) -> Result<Option<MentorshipProgram>, ProgramError> {
             Ok(self.programs.lock().unwrap().get(&id).cloned())
         }
@@ -259,7 +278,7 @@ mod tests {
         }
     }
 
-    /// Autoriza só `allowed`, como a regra provisória de criador/gestor.
+    /// Autoriza a conta definida pela fixture.
     #[derive(Clone)]
     struct FakeAuthorization {
         allowed: Uuid,

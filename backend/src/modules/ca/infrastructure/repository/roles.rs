@@ -4,7 +4,10 @@
 //! de autorização consulta esses registros no PostgreSQL. Os adaptadores em
 //! memória permitem exercitar as regras sem iniciar o banco.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -20,8 +23,9 @@ use crate::{
             error::{MandateApplicationError, PollApplicationError},
             ports::{
                 AcademicCenterAuthorizationPort, AcademicCenterRepositoryError,
-                PollAuthorizationPort, RoleAssignmentRepositoryError, RoleAssignmentRepositoryPort,
-                RoleRepositoryError, RoleRepositoryPort,
+                ManagementAssignment, MandateRepositoryError, PollAuthorizationPort,
+                RoleAssignmentRepositoryError, RoleAssignmentRepositoryPort, RoleRepositoryError,
+                RoleRepositoryPort,
             },
         },
         domain::{
@@ -46,6 +50,51 @@ pub(crate) async fn has_management_permission(
     user_id: Uuid,
     permission: Permission,
 ) -> Result<bool, sqlx::Error> {
+    check_management_permission(pool, center_id, user_id, permission, false).await
+}
+
+async fn check_management_permission(
+    pool: &PgPool,
+    center_id: Uuid,
+    user_id: Uuid,
+    permission: Permission,
+    allow_concluded: bool,
+) -> Result<bool, sqlx::Error> {
+    let (legacy_access, grants) =
+        management_grants(pool, center_id, user_id, allow_concluded).await?;
+
+    Ok(legacy_access || permission.is_satisfied_by_any(grants.iter()))
+}
+
+/// Obtém as permissões efetivas do CA ativo para orientar a interface.
+/// As operações continuam a consultar a concessão no momento da requisição.
+pub(crate) async fn management_permissions(
+    pool: &PgPool,
+    center_id: Uuid,
+    user_id: Uuid,
+) -> Result<Vec<Permission>, sqlx::Error> {
+    let (legacy_access, grants) = management_grants(pool, center_id, user_id, false).await?;
+    if legacy_access {
+        return Ok(STANDARD_ROLE_TEMPLATES
+            .iter()
+            .filter(|template| template.is_mandatory)
+            .flat_map(|template| template.permissions.iter().copied())
+            .collect());
+    }
+
+    let mut permissions = grants.clone();
+    permissions.extend(grants.iter().flat_map(Permission::implied_permissions));
+    permissions.sort_unstable();
+    permissions.dedup();
+    Ok(permissions)
+}
+
+async fn management_grants(
+    pool: &PgPool,
+    center_id: Uuid,
+    user_id: Uuid,
+    allow_concluded: bool,
+) -> Result<(bool, Vec<Permission>), sqlx::Error> {
     let access = sqlx::query_as::<_, (bool, Vec<String>)>(
         "SELECT
             COALESCE(c.created_by_id = $2, FALSE) AND NOT EXISTS (
@@ -55,32 +104,40 @@ pub(crate) async fn has_management_permission(
             ARRAY(
                 SELECT DISTINCT unnest(r.permissions)
                 FROM academic_center_role_assignment AS a
+                JOIN academic_center_mandate AS m ON m.management_id = a.management_id
                 JOIN academic_center_role AS r
                   ON r.academic_center_id = a.academic_center_id AND r.id = a.role_id
                 WHERE a.academic_center_id = c.id AND a.user_id = $2
                   AND a.is_active AND r.archived_at IS NULL
+                  AND m.id = (
+                      SELECT id FROM academic_center_mandate
+                      WHERE academic_center_id = c.id
+                        AND (status = 'active' OR ($3 AND status = 'concluded'))
+                      ORDER BY (status = 'active') DESC, concluded_at DESC NULLS LAST, created_at DESC, id
+                      LIMIT 1
+                  )
             )
          FROM academic_center AS c
          WHERE c.id = $1 AND c.status = 'active'",
     )
     .bind(center_id)
     .bind(user_id)
+    .bind(allow_concluded)
     .fetch_optional(pool)
     .await?;
 
-    let Some((has_legacy_access, grants)) = access else {
-        return Ok(false);
+    let Some((legacy_access, grants)) = access else {
+        return Ok((false, Vec::new()));
     };
-    for grant in grants {
-        let grant = grant
-            .parse::<Permission>()
-            .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
-        if permission.is_satisfied_by(&grant) {
-            return Ok(true);
-        }
-    }
-
-    Ok(has_legacy_access)
+    let grants = grants
+        .iter()
+        .map(|grant| {
+            grant
+                .parse::<Permission>()
+                .map_err(|error| sqlx::Error::Decode(Box::new(error)))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((legacy_access, grants))
 }
 
 #[async_trait]
@@ -94,6 +151,25 @@ impl AcademicCenterAuthorizationPort for PgDatabase {
         has_management_permission(&self.pool, ca.id(), user_id, Permission::ManageMembers)
             .await
             .map_err(|error| MandateApplicationError::Repository(error.to_string()))
+    }
+
+    /// Permite que a última gestão registre a sucessora após conclusão formal.
+    ///
+    /// Vale apenas para a transição e apenas na ausência de mandato ativo.
+    async fn can_transition(
+        &self,
+        user_id: Uuid,
+        ca: &AcademicCenter,
+    ) -> Result<bool, MandateApplicationError> {
+        check_management_permission(
+            &self.pool,
+            ca.id(),
+            user_id,
+            Permission::ManageMembers,
+            true,
+        )
+        .await
+        .map_err(|error| MandateApplicationError::Repository(error.to_string()))
     }
 }
 
@@ -129,6 +205,7 @@ struct RoleRow {
     description: Option<String>,
     is_standard: bool,
     is_mandatory: bool,
+    max_members: i32,
     permissions: Vec<String>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -153,6 +230,7 @@ impl TryFrom<RoleRow> for Role {
             description: row.description,
             is_standard: row.is_standard,
             is_mandatory: row.is_mandatory,
+            max_members: row.max_members,
             permissions,
             created_at: row.created_at,
             updated_at: row.updated_at,
@@ -168,8 +246,19 @@ impl From<sqlx::Error> for RoleRepositoryError {
 
 impl From<sqlx::Error> for RoleAssignmentRepositoryError {
     fn from(error: sqlx::Error) -> Self {
+        if is_role_capacity_error(&error) {
+            return Self::RoleCapacityExceeded;
+        }
         Self::DatabaseFailure(error.to_string())
     }
+}
+
+/// Identifica a restrição PostgreSQL de ocupação de um cargo por gestão.
+pub(super) fn is_role_capacity_error(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(|error| error.constraint())
+        == Some("management_role_capacity")
 }
 
 impl From<RoleAssignmentError> for AcademicCenterRepositoryError {
@@ -192,6 +281,7 @@ impl From<RoleAssignmentError> for AcademicCenterRepositoryError {
 pub(super) async fn create_initial_management(
     connection: &mut PgConnection,
     center_id: Uuid,
+    management_id: Uuid,
     initial_management: &[InitialRole],
 ) -> Result<(), AcademicCenterRepositoryError> {
     for InitialRole {
@@ -199,43 +289,51 @@ pub(super) async fn create_initial_management(
         user_ids,
     } in initial_management
     {
-        let (name, description, is_standard, is_mandatory, mut permissions) = match definition {
-            InitialRoleDefinition::Template { template_id } => {
-                let template = STANDARD_ROLE_TEMPLATES
-                    .iter()
-                    .find(|template| template.id == *template_id)
-                    .ok_or_else(|| {
-                        AcademicCenterRepositoryError::Internal(
-                            "modelo de cargo ausente na composição da gestão inicial".to_owned(),
-                        )
-                    })?;
-                (
-                    template.name,
-                    Some(template.description),
-                    true,
-                    template.is_mandatory,
-                    template
-                        .permissions
+        let (name, description, is_standard, is_mandatory, max_members, mut permissions) =
+            match definition {
+                InitialRoleDefinition::Template { template_id } => {
+                    let template = STANDARD_ROLE_TEMPLATES
                         .iter()
-                        .map(Permission::as_str)
-                        .collect::<Vec<_>>(),
-                )
-            }
-            InitialRoleDefinition::Custom { name, permissions } => (
-                name.as_str(),
-                None,
-                false,
-                false,
-                permissions.iter().map(Permission::as_str).collect(),
-            ),
-        };
+                        .find(|template| template.id == *template_id)
+                        .ok_or_else(|| {
+                            AcademicCenterRepositoryError::Internal(
+                                "modelo de cargo ausente na composição da gestão inicial"
+                                    .to_owned(),
+                            )
+                        })?;
+                    (
+                        template.name,
+                        Some(template.description),
+                        true,
+                        template.is_mandatory,
+                        1,
+                        template
+                            .permissions
+                            .iter()
+                            .map(Permission::as_str)
+                            .collect::<Vec<_>>(),
+                    )
+                }
+                InitialRoleDefinition::Custom {
+                    name,
+                    permissions,
+                    max_members,
+                } => (
+                    name.as_str(),
+                    None,
+                    false,
+                    false,
+                    *max_members,
+                    permissions.iter().map(Permission::as_str).collect(),
+                ),
+            };
         permissions.sort_unstable();
 
         let role_id = sqlx::query_scalar::<_, RoleId>(
             "INSERT INTO academic_center_role
-                (academic_center_id, name, description, is_standard, is_mandatory, permissions,
+                (academic_center_id, name, description, is_standard, is_mandatory, max_members, permissions,
                  created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
              RETURNING id",
         )
         .bind(center_id)
@@ -243,6 +341,7 @@ pub(super) async fn create_initial_management(
         .bind(description)
         .bind(is_standard)
         .bind(is_mandatory)
+        .bind(max_members)
         .bind(permissions)
         .bind(Utc::now())
         .fetch_one(&mut *connection)
@@ -251,7 +350,7 @@ pub(super) async fn create_initial_management(
         for &user_id in user_ids {
             let assignment =
                 RoleAssignment::new(Uuid::new_v4(), user_id.into(), center_id, role_id, name)?;
-            store_role_assignment(connection, &assignment).await?;
+            store_role_assignment(connection, management_id, &assignment).await?;
         }
     }
 
@@ -269,14 +368,16 @@ async fn store_role(connection: &mut PgConnection, role: &Role) -> Result<(), sq
 
     sqlx::query_scalar::<_, RoleId>(
         "INSERT INTO academic_center_role
-            (id, academic_center_id, name, description, is_standard, is_mandatory, permissions, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            (id, academic_center_id, name, description, is_standard, is_mandatory, max_members,
+             permissions, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          ON CONFLICT (id) DO UPDATE SET
              name = EXCLUDED.name, description = EXCLUDED.description,
+             max_members = EXCLUDED.max_members,
              permissions = EXCLUDED.permissions, updated_at = EXCLUDED.updated_at
          WHERE academic_center_role.academic_center_id = EXCLUDED.academic_center_id
            AND academic_center_role.archived_at IS NULL
-         RETURNING id"
+         RETURNING id",
     )
     .bind(role.id)
     .bind(role.academic_center_id)
@@ -284,6 +385,7 @@ async fn store_role(connection: &mut PgConnection, role: &Role) -> Result<(), sq
     .bind(role.description.as_deref())
     .bind(role.is_standard)
     .bind(role.is_mandatory)
+    .bind(role.max_members)
     .bind(permissions)
     .bind(role.created_at)
     .bind(role.updated_at)
@@ -293,26 +395,33 @@ async fn store_role(connection: &mut PgConnection, role: &Role) -> Result<(), sq
     Ok(())
 }
 
-/// Grava um vínculo da gestão com os IDs do usuário e do cargo efetivo.
+/// Grava um integrante da gestão com os IDs do usuário e do cargo efetivo.
 ///
 /// O cargo precisa pertencer ao CA e permanecer ativo durante a escrita.
 /// Quando o vínculo já existe, atualiza apenas o estado e a data de revogação.
 /// Retorna erro se a identidade relacional do vínculo não coincidir.
 async fn store_role_assignment(
     connection: &mut PgConnection,
+    management_id: Uuid,
     assignment: &RoleAssignment,
 ) -> Result<(), sqlx::Error> {
     sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO academic_center_role_assignment
-            (id, user_id, academic_center_id, role_id, role_name, is_active, assigned_at, revoked_at)
-         SELECT $1, $2, $3, $4, $5, $6, $7, $8
+            (id, user_id, academic_center_id, role_id, role_name, is_active, assigned_at, revoked_at,
+             management_id, member_name)
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9,
+                COALESCE(
+                    (SELECT left(COALESCE(NULLIF(btrim(nickname), ''), NULLIF(btrim(name), '')), 150)
+                     FROM app_user WHERE id = $2),
+                    'Integrante do CA'
+                )
          FROM academic_center_role
          WHERE academic_center_id = $3 AND id = $4 AND archived_at IS NULL
-         FOR SHARE
+         FOR NO KEY UPDATE
          ON CONFLICT (id) DO UPDATE SET
              is_active = EXCLUDED.is_active, revoked_at = EXCLUDED.revoked_at
          WHERE academic_center_role_assignment.user_id = EXCLUDED.user_id
-           AND academic_center_role_assignment.academic_center_id = EXCLUDED.academic_center_id
+           AND academic_center_role_assignment.management_id = EXCLUDED.management_id
            AND academic_center_role_assignment.role_id = EXCLUDED.role_id
          RETURNING id"
     )
@@ -324,10 +433,102 @@ async fn store_role_assignment(
     .bind(assignment.is_active)
     .bind(assignment.assigned_at)
     .bind(assignment.revoked_at)
+    .bind(management_id)
     .fetch_one(connection)
     .await?;
 
     Ok(())
+}
+
+/// Vincula os integrantes do mandato sucessor a cargos do próprio CA.
+///
+/// Cargos obrigatórios configurados no catálogo precisam estar preenchidos.
+/// Os vínculos são escritos na transação que conclui o mandato anterior.
+pub(super) async fn create_successor_assignments(
+    connection: &mut PgConnection,
+    center_id: Uuid,
+    management_id: Uuid,
+    assignments: &[ManagementAssignment],
+) -> Result<(), MandateRepositoryError> {
+    let roles = sqlx::query_as::<_, (RoleId, String, bool)>(
+        "SELECT id, name, is_mandatory FROM academic_center_role
+         WHERE academic_center_id = $1 AND archived_at IS NULL
+         ORDER BY id FOR NO KEY UPDATE",
+    )
+    .bind(center_id)
+    .fetch_all(&mut *connection)
+    .await?;
+    let roles: HashMap<_, _> = roles
+        .into_iter()
+        .map(|(id, name, mandatory)| (id, (name, mandatory)))
+        .collect();
+    let unique: HashSet<_> = assignments.iter().collect();
+    let assigned_roles: HashSet<_> = assignments
+        .iter()
+        .map(|assignment| assignment.role_id)
+        .collect();
+
+    if unique.len() != assignments.len()
+        || roles
+            .iter()
+            .any(|(id, (_, mandatory))| *mandatory && !assigned_roles.contains(id))
+    {
+        return Err(MandateRepositoryError::InvalidManagement);
+    }
+
+    for assignment in assignments {
+        let (name, _) = roles
+            .get(&assignment.role_id)
+            .ok_or(MandateRepositoryError::InvalidManagement)?;
+        let assignment = RoleAssignment::new(
+            Uuid::new_v4(),
+            assignment.account_id.into(),
+            center_id,
+            assignment.role_id,
+            name,
+        )
+        .map_err(|_| MandateRepositoryError::InvalidManagement)?;
+        store_role_assignment(connection, management_id, &assignment)
+            .await
+            .map_err(|error| {
+                match error
+                    .as_database_error()
+                    .and_then(|error| error.constraint())
+                {
+                    Some("academic_center_role_assignment_user_id_fkey") => {
+                        MandateRepositoryError::InvalidManagement
+                    }
+                    _ => error.into(),
+                }
+            })?;
+    }
+    Ok(())
+}
+
+/// Confere, após uma revogação, se a gestão ativa preserva um administrador.
+///
+/// A verificação se aplica aos CAs com gestão estruturada. O chamador deve
+/// manter o mandato travado até confirmar a alteração ou revertê-la.
+pub(super) async fn keeps_management_administrator(
+    connection: &mut PgConnection,
+    management_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT NOT EXISTS (
+             SELECT 1 FROM academic_center_mandate m
+             JOIN academic_center_role r ON r.academic_center_id = m.academic_center_id
+             WHERE m.management_id = $1 AND m.status = 'active' AND r.is_mandatory
+         ) OR EXISTS (
+             SELECT 1 FROM academic_center_role_assignment a
+             JOIN academic_center_role r ON r.id = a.role_id
+             WHERE a.management_id = $1 AND a.user_id IS NOT NULL AND a.is_active
+               AND r.archived_at IS NULL AND $2 = ANY(r.permissions)
+         )",
+    )
+    .bind(management_id)
+    .bind(Permission::ManageMembers.as_str())
+    .fetch_one(connection)
+    .await
 }
 
 #[async_trait]
@@ -391,7 +592,9 @@ impl RoleRepositoryPort for PgDatabase {
             "UPDATE academic_center_role SET archived_at = now(), updated_at = now()
              WHERE id = $1 AND NOT is_mandatory AND archived_at IS NULL
                AND NOT EXISTS (
-                   SELECT 1 FROM academic_center_role_assignment WHERE role_id = $1 AND is_active
+                   SELECT 1 FROM academic_center_role_assignment a
+                   JOIN academic_center_mandate m ON m.management_id = a.management_id
+                   WHERE a.role_id = $1 AND a.is_active AND m.status = 'active'
                )",
         )
         .bind(id)
@@ -408,8 +611,18 @@ impl RoleAssignmentRepositoryPort for PgDatabase {
     async fn save_assignment(
         &self,
         assignment: &RoleAssignment,
+        _max_members: i32,
     ) -> Result<(), RoleAssignmentRepositoryError> {
-        store_role_assignment(&mut *self.pool.acquire().await?, assignment).await?;
+        let mut transaction = self.pool.begin().await?;
+        let management_id = sqlx::query_scalar(
+            "SELECT management_id FROM academic_center_mandate
+             WHERE academic_center_id = $1 AND status = 'active' FOR SHARE",
+        )
+        .bind(assignment.academic_center_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+        store_role_assignment(&mut transaction, management_id, assignment).await?;
+        transaction.commit().await?;
         Ok(())
     }
 
@@ -417,12 +630,13 @@ impl RoleAssignmentRepositoryPort for PgDatabase {
         &self,
         id: Uuid,
     ) -> Result<Option<RoleAssignment>, RoleAssignmentRepositoryError> {
-        Ok(
-            sqlx::query_as("SELECT * FROM academic_center_role_assignment WHERE id = $1")
-                .bind(id)
-                .fetch_optional(&self.pool)
-                .await?,
+        Ok(sqlx::query_as(
+            "SELECT * FROM academic_center_role_assignment
+                 WHERE id = $1 AND user_id IS NOT NULL AND role_id IS NOT NULL",
         )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?)
     }
 
     async fn find_active_by_user_and_ca(
@@ -431,8 +645,10 @@ impl RoleAssignmentRepositoryPort for PgDatabase {
         ca_id: Uuid,
     ) -> Result<Vec<RoleAssignment>, RoleAssignmentRepositoryError> {
         Ok(sqlx::query_as(
-            "SELECT * FROM academic_center_role_assignment
-             WHERE user_id = $1 AND academic_center_id = $2 AND is_active",
+            "SELECT a.* FROM academic_center_role_assignment a
+             JOIN academic_center_mandate m ON m.management_id = a.management_id
+             WHERE a.user_id = $1 AND a.academic_center_id = $2
+               AND a.role_id IS NOT NULL AND a.is_active AND m.status = 'active'",
         )
         .bind(user_id)
         .bind(ca_id)
@@ -445,7 +661,10 @@ impl RoleAssignmentRepositoryPort for PgDatabase {
         user_id: Uuid,
     ) -> Result<Vec<RoleAssignment>, RoleAssignmentRepositoryError> {
         Ok(sqlx::query_as(
-            "SELECT * FROM academic_center_role_assignment WHERE user_id = $1 AND is_active",
+            "SELECT a.* FROM academic_center_role_assignment a
+             JOIN academic_center_mandate m ON m.management_id = a.management_id
+             WHERE a.user_id = $1 AND a.role_id IS NOT NULL
+               AND a.is_active AND m.status = 'active'",
         )
         .bind(user_id)
         .fetch_all(&self.pool)
@@ -459,7 +678,8 @@ impl RoleAssignmentRepositoryPort for PgDatabase {
     ) -> Result<Vec<RoleAssignment>, RoleAssignmentRepositoryError> {
         Ok(sqlx::query_as(
             "SELECT * FROM academic_center_role_assignment
-             WHERE user_id = $1 AND academic_center_id = $2 ORDER BY assigned_at, id",
+             WHERE user_id = $1 AND academic_center_id = $2 AND role_id IS NOT NULL
+             ORDER BY assigned_at, id",
         )
         .bind(user_id)
         .bind(ca_id)
@@ -472,7 +692,10 @@ impl RoleAssignmentRepositoryPort for PgDatabase {
         role_id: RoleId,
     ) -> Result<Vec<RoleAssignment>, RoleAssignmentRepositoryError> {
         Ok(sqlx::query_as(
-            "SELECT * FROM academic_center_role_assignment WHERE role_id = $1 AND is_active",
+            "SELECT a.* FROM academic_center_role_assignment a
+             JOIN academic_center_mandate m ON m.management_id = a.management_id
+             WHERE a.role_id = $1 AND a.user_id IS NOT NULL
+               AND a.is_active AND m.status = 'active'",
         )
         .bind(role_id)
         .fetch_all(&self.pool)
@@ -484,17 +707,34 @@ impl RoleAssignmentRepositoryPort for PgDatabase {
         id: Uuid,
         revoked_at: DateTime<Utc>,
     ) -> Result<(), RoleAssignmentRepositoryError> {
-        sqlx::query_scalar::<_, Uuid>(
-            "UPDATE academic_center_role_assignment
-             SET is_active = false, revoked_at = COALESCE(revoked_at, $2)
-             WHERE id = $1 RETURNING id",
+        let mut transaction = self.pool.begin().await?;
+        let management_id = sqlx::query_scalar::<_, Uuid>(
+            "SELECT m.management_id
+             FROM academic_center_mandate m
+             JOIN academic_center_role_assignment a ON a.management_id = m.management_id
+             WHERE a.id = $1 AND m.status = 'active' FOR UPDATE OF m",
         )
         .bind(id)
-        .bind(revoked_at)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *transaction)
         .await?
         .ok_or(RoleAssignmentRepositoryError::NotFound(id))?;
 
+        sqlx::query(
+            "UPDATE academic_center_role_assignment
+             SET is_active = false, revoked_at = COALESCE(revoked_at, $2)
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(revoked_at)
+        .execute(&mut *transaction)
+        .await?;
+
+        if !keeps_management_administrator(&mut transaction, management_id).await? {
+            return Err(RoleAssignmentRepositoryError::DatabaseFailure(
+                "a gestão precisa manter um administrador".into(),
+            ));
+        }
+        transaction.commit().await?;
         Ok(())
     }
 }
@@ -607,8 +847,20 @@ impl RoleAssignmentRepositoryPort for InMemoryRoleAssignmentRepository {
     async fn save_assignment(
         &self,
         assignment: &RoleAssignment,
+        max_members: i32,
     ) -> Result<(), RoleAssignmentRepositoryError> {
         let mut lock = self.assignments.write().await;
+        let occupied = lock
+            .iter()
+            .filter(|existing| {
+                existing.role_id == assignment.role_id
+                    && existing.id != assignment.id
+                    && existing.is_active()
+            })
+            .count();
+        if assignment.is_active() && occupied >= max_members.max(0) as usize {
+            return Err(RoleAssignmentRepositoryError::RoleCapacityExceeded);
+        }
         if let Some(pos) = lock.iter().position(|a| a.id == assignment.id) {
             lock[pos] = assignment.clone();
         } else {

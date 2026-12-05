@@ -10,7 +10,7 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use crate::modules::{
-    ca::{domain::entities::Permission, infrastructure::repository::has_management_permission},
+    ca::{domain::entities::Permission, infrastructure::repository},
     faq::{
         application::{
             error::FaqRepositoryError,
@@ -264,7 +264,7 @@ impl FaqRepository for PostgresFaqRepository {
 
         let ca_exists = true;
         let ca_active = status == "active";
-        let is_ca_manager = has_management_permission(
+        let is_ca_manager = repository::has_management_permission(
             &self.pool,
             academic_center_id,
             user_id,

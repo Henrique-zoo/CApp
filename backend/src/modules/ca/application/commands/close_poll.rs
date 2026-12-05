@@ -8,7 +8,7 @@ use crate::modules::ca::{
         error::PollApplicationError,
         ports::{AcademicCenterRepository, PollAuthorizationPort, PollRepository},
     },
-    domain::entities::{AcademicCenterStatus, StudentPoll},
+    domain::entities::{AcademicCenterStatus, PollStatus, StudentPoll},
 };
 
 /// Dados de entrada para o comando de encerramento de consulta.
@@ -67,7 +67,7 @@ where
         return Err(PollApplicationError::PollNotFound(cmd.poll_id));
     }
 
-    if poll.status() == crate::modules::ca::domain::entities::PollStatus::Closed {
+    if poll.status() == PollStatus::Closed {
         return Err(PollApplicationError::PollClosed);
     }
 

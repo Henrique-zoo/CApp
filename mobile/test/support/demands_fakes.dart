@@ -44,6 +44,15 @@ Demand sampleDemand({
 }
 
 final class FakeDemandsGateway implements DemandsGateway {
+  @override
+  Future<List<DemandNotification>> listNotifications({
+    required int limit,
+    required int offset,
+  }) async => [];
+
+  @override
+  Future<void> markNotificationRead(UuidValue id) async {}
+
   FakeDemandsGateway({
     List<Demand> initialDemands = const [],
     Map<UuidValue, List<DemandComment>>? initialComments,

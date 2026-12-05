@@ -1,6 +1,6 @@
 //! Caso de uso: listagem de comentários de uma demanda.
 //!
-//! Coordena a validação de autorização (apenas autor da demanda ou membros da gestão do CA),
+//! Coordena a validação de autorização (participantes do fórum do espaço físico, autor da demanda ou gestão do CA),
 //! isolamento por Centro Acadêmico e recuperação dos comentários em ordem cronológica ascendente.
 
 use crate::modules::demands::{
@@ -88,8 +88,10 @@ where
             });
         }
 
-        // 5. Permissão de visualização: apenas autor da demanda ou gestor do CA
-        let has_permission = affiliation.is_ca_manager || query.user_id == demand.author_id();
+        // 5. Demandas institucionais restringem a conversa ao autor e à gestão.
+        let has_permission = demand.forum().is_physical_space()
+            || affiliation.is_ca_manager
+            || query.user_id == demand.author_id();
         if !has_permission {
             return Err(DemandApplicationError::UserNotPermittedToComment);
         }
@@ -306,7 +308,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_reject_listing_for_unauthorized_third_party_with_403() {
+    async fn should_allow_another_student_to_read_physical_space_comments() {
         let (demand_repo, comment_repo, port, ca_id, author_id, _) = setup();
         let demand = create_sample_demand(&demand_repo, ca_id, author_id).await;
 
@@ -325,14 +327,10 @@ mod tests {
         );
 
         let query = ListDemandCommentsQuery::new(ca_id, demand.id(), third_party_id);
-        let err = list_demand_comments(&demand_repo, &comment_repo, &port, query)
+        let comments = list_demand_comments(&demand_repo, &comment_repo, &port, query)
             .await
-            .unwrap_err();
-
-        assert!(matches!(
-            err,
-            DemandApplicationError::UserNotPermittedToComment
-        ));
+            .unwrap();
+        assert!(comments.is_empty());
     }
 
     #[tokio::test]

@@ -8,9 +8,7 @@ use std::{error::Error, fmt};
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use crate::modules::faq::domain::rules::faq_entry::{
-    validate_answer, validate_category, validate_question, validate_timestamps,
-};
+use crate::modules::faq::domain::rules::faq_entry;
 
 /// Erros de domínio relacionados a entradas de FAQ.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,12 +133,12 @@ impl FaqEntry {
         created_at: DateTime<Utc>,
     ) -> Result<Self, FaqError> {
         let trimmed_question = question.trim();
-        validate_question(trimmed_question)?;
+        faq_entry::validate_question(trimmed_question)?;
 
         let trimmed_answer = answer.trim();
-        validate_answer(trimmed_answer)?;
+        faq_entry::validate_answer(trimmed_answer)?;
 
-        let sanitized_category = validate_category(category.as_deref())?;
+        let sanitized_category = faq_entry::validate_category(category.as_deref())?;
 
         Ok(Self {
             id,
@@ -175,13 +173,13 @@ impl FaqEntry {
         updated_at: DateTime<Utc>,
     ) -> Result<Self, FaqError> {
         let trimmed_question = question.trim();
-        validate_question(trimmed_question)?;
+        faq_entry::validate_question(trimmed_question)?;
 
         let trimmed_answer = answer.trim();
-        validate_answer(trimmed_answer)?;
+        faq_entry::validate_answer(trimmed_answer)?;
 
-        let sanitized_category = validate_category(category.as_deref())?;
-        validate_timestamps(created_at, updated_at)?;
+        let sanitized_category = faq_entry::validate_category(category.as_deref())?;
+        faq_entry::validate_timestamps(created_at, updated_at)?;
 
         Ok(Self {
             id,
@@ -259,13 +257,13 @@ impl FaqEntry {
         updated_at: DateTime<Utc>,
     ) -> Result<(), FaqError> {
         let trimmed_question = question.trim();
-        validate_question(trimmed_question)?;
+        faq_entry::validate_question(trimmed_question)?;
 
         let trimmed_answer = answer.trim();
-        validate_answer(trimmed_answer)?;
+        faq_entry::validate_answer(trimmed_answer)?;
 
-        let sanitized_category = validate_category(category.as_deref())?;
-        validate_timestamps(self.created_at, updated_at)?;
+        let sanitized_category = faq_entry::validate_category(category.as_deref())?;
+        faq_entry::validate_timestamps(self.created_at, updated_at)?;
 
         self.question = trimmed_question.to_string();
         self.answer = trimmed_answer.to_string();

@@ -27,25 +27,16 @@ use crate::{
             },
             application::{
                 commands::{
-                    AddMandateMemberCommand, ConcludeActiveMandateCommand,
+                    self, AddMandateMemberCommand, ConcludeActiveMandateCommand,
                     ConfigureInitialMandateCommand, DisaffiliateMandateMemberCommand,
-                    TransitionMandateCommand, add_mandate_member as run_add_mandate_member,
-                    conclude_active_mandate as run_conclude_active_mandate,
-                    configure_initial_mandate as run_configure_initial_mandate,
-                    disaffiliate_mandate_member as run_disaffiliate_mandate_member,
-                    transition_mandate as run_transition_mandate,
+                    TransitionMandateCommand,
                 },
                 error::MandateApplicationError,
-                queries::{
-                    get_current_mandate as run_get_current_mandate,
-                    get_mandate_by_id as run_get_mandate_by_id,
-                    get_mandates_history as run_get_mandates_history,
-                    list_mandates as run_list_mandates,
-                },
+                queries,
             },
         },
         identity::{
-            api::extractors::firebase_bearer_token,
+            api::extractors,
             application::ports::{IdentityTokenVerifier, UserRepository},
             domain::entities::user::User,
         },
@@ -103,6 +94,30 @@ fn map_mandate_application_error(error: MandateApplicationError) -> ApiError {
             "Integrante não encontrado na gestão",
             None,
         ),
+        MandateApplicationError::InvalidSuccessorManagement => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_successor_management",
+            error.to_string(),
+            None,
+        ),
+        MandateApplicationError::MandateInactive => ApiError::new(
+            StatusCode::CONFLICT,
+            "mandate_inactive",
+            error.to_string(),
+            None,
+        ),
+        MandateApplicationError::LastManager => ApiError::new(
+            StatusCode::CONFLICT,
+            "last_management_administrator",
+            error.to_string(),
+            None,
+        ),
+        MandateApplicationError::RoleCapacityExceeded => ApiError::new(
+            StatusCode::CONFLICT,
+            "role_capacity_exceeded",
+            error.to_string(),
+            None,
+        ),
         MandateApplicationError::Domain(err) => ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "invalid_mandate_dates",
@@ -118,7 +133,7 @@ fn map_mandate_application_error(error: MandateApplicationError) -> ApiError {
 
 /// Autentica o token Firebase da requisição e recupera o usuário interno provisionado correspondente.
 async fn authenticate_user(state: &AppState, headers: &HeaderMap) -> ApiResult<User> {
-    let token = firebase_bearer_token(headers)?;
+    let token = extractors::firebase_bearer_token(headers)?;
 
     let claims = timeout(
         Duration::from_secs(10),
@@ -181,7 +196,7 @@ pub async fn configure_initial_mandate(
 
     let mandate = timeout(
         Duration::from_secs(15),
-        run_configure_initial_mandate(
+        commands::configure_initial_mandate(
             &state.pg_database,
             &state.pg_database,
             &state.pg_database,
@@ -215,7 +230,7 @@ pub async fn get_current_mandate(
 
     let mandate = timeout(
         Duration::from_secs(15),
-        run_get_current_mandate(&state.pg_database, &state.pg_database, ca_id),
+        queries::get_current_mandate(&state.pg_database, &state.pg_database, ca_id),
     )
     .await
     .map_err(|_| ApiError::service_unavailable())?
@@ -244,7 +259,7 @@ pub async fn list_mandates(
 
     let mandates = timeout(
         Duration::from_secs(15),
-        run_list_mandates(&state.pg_database, &state.pg_database, ca_id),
+        queries::list_mandates(&state.pg_database, &state.pg_database, ca_id),
     )
     .await
     .map_err(|_| ApiError::service_unavailable())?
@@ -273,7 +288,7 @@ pub async fn get_mandates_history(
 
     let mandates = timeout(
         Duration::from_secs(15),
-        run_get_mandates_history(&state.pg_database, &state.pg_database, ca_id),
+        queries::get_mandates_history(&state.pg_database, &state.pg_database, ca_id),
     )
     .await
     .map_err(|_| ApiError::service_unavailable())?
@@ -304,7 +319,7 @@ pub async fn get_mandate_by_id(
 
     let mandate = timeout(
         Duration::from_secs(15),
-        run_get_mandate_by_id(&state.pg_database, &state.pg_database, ca_id, mandate_id),
+        queries::get_mandate_by_id(&state.pg_database, &state.pg_database, ca_id, mandate_id),
     )
     .await
     .map_err(|_| ApiError::service_unavailable())?
@@ -329,7 +344,7 @@ pub async fn conclude_active_mandate(
 
     let mandate = timeout(
         Duration::from_secs(15),
-        run_conclude_active_mandate(
+        commands::conclude_active_mandate(
             &state.pg_database,
             &state.pg_database,
             &state.pg_database,
@@ -361,11 +376,12 @@ pub async fn transition_mandate(
         title: body.title,
         start_date: body.start_date,
         end_date: body.end_date,
+        assignments: body.assignments.into_iter().map(Into::into).collect(),
     };
 
     let mandate = timeout(
         Duration::from_secs(15),
-        run_transition_mandate(
+        commands::transition_mandate(
             &state.pg_database,
             &state.pg_database,
             &state.pg_database,
@@ -403,7 +419,7 @@ pub async fn add_mandate_member(
 
     let member = timeout(
         Duration::from_secs(15),
-        run_add_mandate_member(
+        commands::add_mandate_member(
             &state.pg_database,
             &state.pg_database,
             &state.pg_database,
@@ -440,7 +456,7 @@ pub async fn disaffiliate_mandate_member(
 
     let member = timeout(
         Duration::from_secs(15),
-        run_disaffiliate_mandate_member(
+        commands::disaffiliate_mandate_member(
             &state.pg_database,
             &state.pg_database,
             &state.pg_database,

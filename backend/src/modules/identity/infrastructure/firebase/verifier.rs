@@ -76,9 +76,12 @@ use reqwest::Client;
 use serde::Deserialize;
 
 use super::jwks::{CachePolicy, JwksCache, JwksError};
-use crate::modules::identity::application::{
-    error::AuthenticationError,
-    ports::{IdentityTokenVerifier, VerifiedIdentity},
+use crate::{
+    config::HttpConfig,
+    modules::identity::application::{
+        error::AuthenticationError,
+        ports::{IdentityTokenVerifier, VerifiedIdentity},
+    },
 };
 
 /// Origem fixa e confiável das chaves de assinatura do Firebase Auth.
@@ -169,14 +172,14 @@ impl FirebaseTokenVerifier {
     /// # Ok::<(), anyhow::Error>(())
     /// ```
     pub fn new(project_id: String, http: Client) -> anyhow::Result<Self> {
-        Self::with_config(project_id, http, crate::config::HttpConfig::default())
+        Self::with_config(project_id, http, HttpConfig::default())
     }
 
     /// Constrói o verificador com configuração customizada de timeouts e retentativas.
     pub fn with_config(
         project_id: String,
         http: Client,
-        http_config: crate::config::HttpConfig,
+        http_config: HttpConfig,
     ) -> anyhow::Result<Self> {
         Self::build(project_id, http, JWKS_URL.to_owned(), http_config)
     }
@@ -189,12 +192,7 @@ impl FirebaseTokenVerifier {
         http: Client,
         jwks_url: String,
     ) -> anyhow::Result<Self> {
-        Self::new_with_endpoint_and_config(
-            project_id,
-            http,
-            jwks_url,
-            crate::config::HttpConfig::default(),
-        )
+        Self::new_with_endpoint_and_config(project_id, http, jwks_url, HttpConfig::default())
     }
 
     /// Constrói um verificador com JWKS local e configuração customizada exclusivamente para testes.
@@ -203,7 +201,7 @@ impl FirebaseTokenVerifier {
         project_id: String,
         http: Client,
         jwks_url: String,
-        http_config: crate::config::HttpConfig,
+        http_config: HttpConfig,
     ) -> anyhow::Result<Self> {
         Self::build(project_id, http, jwks_url, http_config)
     }
@@ -212,7 +210,7 @@ impl FirebaseTokenVerifier {
         project_id: String,
         http: Client,
         jwks_url: String,
-        http_config: crate::config::HttpConfig,
+        http_config: HttpConfig,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             !project_id.is_empty() && !project_id.chars().any(char::is_whitespace),

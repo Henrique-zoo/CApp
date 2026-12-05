@@ -9,7 +9,7 @@
 //! - proteção sob concorrência quando duas pessoas disputam simultaneamente a última vaga.
 //!
 //! Os cenários pós-MVP da fila de espera (#279) permanecem marcados com `@pending_backend`
-//! e possuem seus steps registrados com [`pending_step`] para preservar a entrega incremental.
+//! e possuem seus steps registrados com [`super::pending_step`] para preservar a entrega incremental.
 
 use std::sync::Arc;
 
@@ -19,7 +19,7 @@ use backend::modules::{
         api::{EventDetailResponse, EventErrorResponse, EventRegistrationResponse, EventResponse},
         application::{EventRepository, EventService, RegisterInEventCommand},
         domain::{Event, EventPublicationStatus, RegistrationStatus},
-        infrastructure::{PostgresEventAuthorizationService, PostgresEventRepository},
+        infrastructure::PostgresEventRepository,
     },
     materials::application::ports::MaterialAccount,
 };
@@ -29,15 +29,7 @@ use sqlx::{FromRow, PgPool};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use super::{
-    consulta_inscricao_eventos::{
-        DEFAULT_EVENT_AUTHOR_ID, build_local_authenticated_router, ensure_app_user_exists,
-        ensure_viewer_context, find_event_by_title, seed_event_in_ca, send_authenticated_get,
-        send_authenticated_json_request, send_authenticated_request, set_active_ca,
-        set_last_referenced_event,
-    },
-    pending_step,
-};
+use super::consulta_inscricao_eventos::{self, DEFAULT_EVENT_AUTHOR_ID};
 use crate::support::AppWorld;
 
 /// Estado complementar dos cenários de controle de vagas no banco isolado.
@@ -127,7 +119,7 @@ async fn seed_active_participants(pool: &PgPool, event_id: Uuid, ca_id: Uuid, co
     let service = EventService::new(PostgresEventRepository::new(pool.clone()));
     for _ in 0..count {
         let participant_id = Uuid::new_v4();
-        ensure_app_user_exists(pool, participant_id).await;
+        consulta_inscricao_eventos::ensure_app_user_exists(pool, participant_id).await;
         service
             .register_in_event(RegisterInEventCommand::for_academic_center(
                 event_id,
@@ -164,12 +156,10 @@ async fn count_active_registrations_in_db(pool: &PgPool, event_id: Uuid) -> u32 
 async fn given_proposing_event_for_ca(world: &mut AppWorld, ca_name: String) {
     let pool = world.database_pool();
     let _ = ensure_capacity_state(pool).await;
-    let ca_id = set_active_ca(pool, &ca_name).await;
-    ensure_app_user_exists(pool, DEFAULT_EVENT_AUTHOR_ID).await;
-    PostgresEventAuthorizationService::new(pool.clone())
-        .grant_direct_event_permission(ca_id, DEFAULT_EVENT_AUTHOR_ID)
-        .await
-        .expect("deve conceder permissão de cadastro e gerenciamento de eventos ao autor no CA");
+    let ca_id = consulta_inscricao_eventos::set_active_ca(pool, &ca_name).await;
+    consulta_inscricao_eventos::ensure_app_user_exists(pool, DEFAULT_EVENT_AUTHOR_ID).await;
+    super::criacao_edicao_eventos::grant_event_management(pool, ca_id, DEFAULT_EVENT_AUTHOR_ID)
+        .await;
 }
 
 /// Registra o título do evento que está sendo cadastrado pelo proponente.
@@ -188,7 +178,7 @@ async fn given_registering_event_with_title(world: &mut AppWorld, title: String)
 #[given("o evento não possui limite de vagas")]
 async fn given_event_has_no_capacity_limit(world: &mut AppWorld) {
     let pool = world.database_pool();
-    let ctx = ensure_viewer_context(pool).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(pool).await;
     let event_id = ctx
         .last_event_id
         .expect("deve existir um evento referenciado no cenário");
@@ -199,7 +189,7 @@ async fn given_event_has_no_capacity_limit(world: &mut AppWorld) {
 #[given(expr = "o evento possui limite de {int} vagas")]
 async fn given_event_has_capacity_limit(world: &mut AppWorld, max_capacity: i64) {
     let pool = world.database_pool();
-    let ctx = ensure_viewer_context(pool).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(pool).await;
     let event_id = ctx
         .last_event_id
         .expect("deve existir um evento referenciado no cenário");
@@ -214,8 +204,8 @@ async fn given_published_event_has_capacity_limit(
     max_capacity: i64,
 ) {
     let pool = world.database_pool();
-    let ctx = ensure_viewer_context(pool).await;
-    let event = seed_event_in_ca(
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(pool).await;
+    let event = consulta_inscricao_eventos::seed_event_in_ca(
         pool,
         ctx.active_ca_id,
         &title,
@@ -230,7 +220,7 @@ async fn given_published_event_has_capacity_limit(
 #[given("já existem participantes inscritos nesse evento")]
 async fn given_participants_already_registered_in_that_event(world: &mut AppWorld) {
     let pool = world.database_pool();
-    let ctx = ensure_viewer_context(pool).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(pool).await;
     let event_id = ctx
         .last_event_id
         .expect("deve existir um evento referenciado no cenário");
@@ -245,9 +235,10 @@ async fn given_n_participants_registered_in_named_event(
     title: String,
 ) {
     let pool = world.database_pool();
-    let ctx = ensure_viewer_context(pool).await;
-    let event = find_event_by_title(pool, ctx.active_ca_id, &title).await;
-    set_last_referenced_event(pool, event.id(), event.title()).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(pool).await;
+    let event =
+        consulta_inscricao_eventos::find_event_by_title(pool, ctx.active_ca_id, &title).await;
+    consulta_inscricao_eventos::set_last_referenced_event(pool, event.id(), event.title()).await;
     seed_active_participants(pool, event.id(), event.academic_center_id(), count).await;
 }
 
@@ -255,7 +246,7 @@ async fn given_n_participants_registered_in_named_event(
 #[given(expr = "já possui {int} participantes inscritos")]
 async fn given_last_event_already_has_n_participants(world: &mut AppWorld, count: usize) {
     let pool = world.database_pool();
-    let ctx = ensure_viewer_context(pool).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(pool).await;
     let event_id = ctx
         .last_event_id
         .expect("deve existir um evento referenciado no cenário");
@@ -266,7 +257,7 @@ async fn given_last_event_already_has_n_participants(world: &mut AppWorld, count
 #[given("não tenho inscrição ativa nesse evento")]
 async fn given_i_do_not_have_active_registration_in_that_event(world: &mut AppWorld) {
     let pool = world.database_pool();
-    let ctx = ensure_viewer_context(pool).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(pool).await;
     let event_id = ctx
         .last_event_id
         .expect("deve existir um evento referenciado no cenário");
@@ -287,7 +278,7 @@ async fn given_i_do_not_have_active_registration_in_that_event(world: &mut AppWo
 #[when(expr = "defino o limite de {int} vagas e salvo o evento")]
 async fn when_define_capacity_limit_and_save_event(world: &mut AppWorld, max_capacity: i64) {
     let pool = world.database_pool().clone();
-    let ctx = ensure_viewer_context(&pool).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(&pool).await;
     let state = ensure_capacity_state(&pool).await;
     let title = state
         .pending_event_title
@@ -307,7 +298,7 @@ async fn when_define_capacity_limit_and_save_event(world: &mut AppWorld, max_cap
         "max_capacity": max_capacity
     });
 
-    send_authenticated_json_request(
+    consulta_inscricao_eventos::send_authenticated_json_request(
         world,
         "POST",
         "/api/v1/events",
@@ -320,7 +311,8 @@ async fn when_define_capacity_limit_and_save_event(world: &mut AppWorld, max_cap
         && response.status == StatusCode::CREATED
         && let Ok(created) = serde_json::from_str::<EventResponse>(&response.body)
     {
-        set_last_referenced_event(&pool, created.id, &created.title).await;
+        consulta_inscricao_eventos::set_last_referenced_event(&pool, created.id, &created.title)
+            .await;
     }
 }
 
@@ -328,25 +320,28 @@ async fn when_define_capacity_limit_and_save_event(world: &mut AppWorld, max_cap
 #[when(expr = "solicito minha inscrição direta no evento {string}")]
 async fn when_request_direct_registration_in_event(world: &mut AppWorld, title: String) {
     let pool = world.database_pool();
-    let ctx = ensure_viewer_context(pool).await;
-    let event = find_event_by_title(pool, ctx.active_ca_id, &title).await;
-    set_last_referenced_event(pool, event.id(), event.title()).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(pool).await;
+    let event =
+        consulta_inscricao_eventos::find_event_by_title(pool, ctx.active_ca_id, &title).await;
+    consulta_inscricao_eventos::set_last_referenced_event(pool, event.id(), event.title()).await;
 
     let uri = format!(
         "/api/v1/academic-centers/{}/events/{}/registrations",
         event.academic_center_id(),
         event.id()
     );
-    send_authenticated_request(world, "POST", &uri, ctx.student_id).await;
+    consulta_inscricao_eventos::send_authenticated_request(world, "POST", &uri, ctx.student_id)
+        .await;
 }
 
 /// Cancela a inscrição ativa de um dos participantes já inscritos no evento informado via `DELETE`.
 #[when(expr = "um participante cancela sua inscrição no evento {string}")]
 async fn when_a_participant_cancels_registration_in_event(world: &mut AppWorld, title: String) {
     let pool = world.database_pool();
-    let ctx = ensure_viewer_context(pool).await;
-    let event = find_event_by_title(pool, ctx.active_ca_id, &title).await;
-    set_last_referenced_event(pool, event.id(), event.title()).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(pool).await;
+    let event =
+        consulta_inscricao_eventos::find_event_by_title(pool, ctx.active_ca_id, &title).await;
+    consulta_inscricao_eventos::set_last_referenced_event(pool, event.id(), event.title()).await;
 
     let participant_id: Uuid = sqlx::query_scalar(
         "SELECT user_id
@@ -365,7 +360,8 @@ async fn when_a_participant_cancels_registration_in_event(world: &mut AppWorld, 
         event.academic_center_id(),
         event.id()
     );
-    send_authenticated_request(world, "DELETE", &uri, participant_id).await;
+    consulta_inscricao_eventos::send_authenticated_request(world, "DELETE", &uri, participant_id)
+        .await;
 }
 
 /// Executa duas requisições HTTP `POST .../registrations` simultâneas disputando a última vaga disponível.
@@ -373,7 +369,7 @@ async fn when_a_participant_cancels_registration_in_event(world: &mut AppWorld, 
 async fn when_two_people_simultaneously_request_last_spot(world: &mut AppWorld) {
     let pool = world.database_pool().clone();
     let _ = ensure_capacity_state(&pool).await;
-    let ctx = ensure_viewer_context(&pool).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(&pool).await;
     let event_id = ctx
         .last_event_id
         .expect("deve existir um evento referenciado no cenário");
@@ -381,10 +377,11 @@ async fn when_two_people_simultaneously_request_last_spot(world: &mut AppWorld) 
 
     let candidate_1 = Uuid::new_v4();
     let candidate_2 = Uuid::new_v4();
-    ensure_app_user_exists(&pool, candidate_1).await;
-    ensure_app_user_exists(&pool, candidate_2).await;
+    consulta_inscricao_eventos::ensure_app_user_exists(&pool, candidate_1).await;
+    consulta_inscricao_eventos::ensure_app_user_exists(&pool, candidate_2).await;
 
-    let (app, local_auth) = build_local_authenticated_router(&pool).await;
+    let (app, local_auth) =
+        consulta_inscricao_eventos::build_local_authenticated_router(&pool).await;
     let barrier = Arc::new(tokio::sync::Barrier::new(2));
     let mut handles = Vec::with_capacity(2);
 
@@ -473,7 +470,7 @@ async fn then_event_is_saved_with_capacity_limit(world: &mut AppWorld, expected_
 #[then("o limite passa a ser considerado nas novas inscrições")]
 async fn then_capacity_limit_is_considered_for_new_registrations(world: &mut AppWorld) {
     let pool = world.database_pool();
-    let ctx = ensure_viewer_context(pool).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(pool).await;
     let event_id = ctx
         .last_event_id
         .expect("deve existir um evento referenciado no cenário");
@@ -482,7 +479,7 @@ async fn then_capacity_limit_is_considered_for_new_registrations(world: &mut App
         "/api/v1/academic-centers/{}/events/{}",
         ctx.active_ca_id, event_id
     );
-    send_authenticated_get(world, &uri).await;
+    consulta_inscricao_eventos::send_authenticated_get(world, &uri).await;
 
     let response = world
         .last_response
@@ -513,7 +510,7 @@ async fn then_my_active_registration_is_recorded(world: &mut AppWorld) {
     assert_eq!(payload.status, RegistrationStatus::CONFIRMED);
 
     let pool = world.database_pool();
-    let ctx = ensure_viewer_context(pool).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(pool).await;
     let event_id = ctx
         .last_event_id
         .expect("deve existir um evento referenciado no cenário");
@@ -546,7 +543,7 @@ async fn then_app_does_not_reject_registration_for_capacity(world: &mut AppWorld
 #[then("minha inscrição ativa não é registrada")]
 async fn then_my_active_registration_is_not_recorded(world: &mut AppWorld) {
     let pool = world.database_pool();
-    let ctx = ensure_viewer_context(pool).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(pool).await;
     let event_id = ctx
         .last_event_id
         .expect("deve existir um evento referenciado no cenário");
@@ -568,7 +565,7 @@ async fn then_my_active_registration_is_not_recorded(world: &mut AppWorld) {
 #[then(expr = "o evento fica com {int} participantes inscritos")]
 async fn then_event_has_n_active_participants(world: &mut AppWorld, expected_count: u32) {
     let pool = world.database_pool();
-    let ctx = ensure_viewer_context(pool).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(pool).await;
     let event_id = ctx
         .last_event_id
         .expect("deve existir um evento referenciado no cenário");
@@ -599,7 +596,7 @@ async fn then_app_reports_event_is_full(world: &mut AppWorld) {
 #[then("o evento passa a ter uma vaga disponível")]
 async fn then_event_has_one_available_spot(world: &mut AppWorld) {
     let pool = world.database_pool();
-    let ctx = ensure_viewer_context(pool).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(pool).await;
     let event_id = ctx
         .last_event_id
         .expect("deve existir um evento referenciado no cenário");
@@ -621,7 +618,7 @@ async fn then_event_has_one_available_spot(world: &mut AppWorld) {
 #[then("a capacidade não é ultrapassada")]
 async fn then_registered_participants_do_not_exceed_limit(world: &mut AppWorld) {
     let pool = world.database_pool();
-    let ctx = ensure_viewer_context(pool).await;
+    let ctx = consulta_inscricao_eventos::ensure_viewer_context(pool).await;
     let event_id = ctx
         .last_event_id
         .expect("deve existir um evento referenciado no cenário");
@@ -666,109 +663,113 @@ async fn then_only_one_new_active_registration_is_recorded(world: &mut AppWorld)
 /// Pendente (#279): não tenho inscrição ativa nem participação na fila desse evento.
 #[given("não tenho inscrição ativa nem participação na fila desse evento")]
 fn given_no_active_registration_or_waitlist(_world: &mut AppWorld) {
-    pending_step("não tenho inscrição ativa nem participação na fila desse evento");
+    super::pending_step("não tenho inscrição ativa nem participação na fila desse evento");
 }
 
 /// Pendente (#279): que estou aguardando na fila de espera do evento {string}.
 #[given(expr = "que estou aguardando na fila de espera do evento {string}")]
 fn given_waiting_in_event_waitlist(_world: &mut AppWorld, _title: String) {
-    pending_step("que estou aguardando na fila de espera do evento {string}");
+    super::pending_step("que estou aguardando na fila de espera do evento {string}");
 }
 
 /// Pendente (#279): que estou inscrito no evento publicado {string}.
 #[given(expr = "que estou inscrito no evento publicado {string}")]
 fn given_que_estou_inscrito_no_evento_publicado(_world: &mut AppWorld, _title: String) {
-    pending_step("que estou inscrito no evento publicado {string}");
+    super::pending_step("que estou inscrito no evento publicado {string}");
 }
 
 /// Pendente (#279): existe um participante elegível aguardando na fila.
 #[given("existe um participante elegível aguardando na fila")]
 fn given_eligible_participant_in_waitlist(_world: &mut AppWorld) {
-    pending_step("existe um participante elegível aguardando na fila");
+    super::pending_step("existe um participante elegível aguardando na fila");
 }
 
 /// Pendente (#279): a política de convocação da fila está definida para o evento.
 #[given("a política de convocação da fila está definida para o evento")]
 fn given_waitlist_policy_defined(_world: &mut AppWorld) {
-    pending_step("a política de convocação da fila está definida para o evento");
+    super::pending_step("a política de convocação da fila está definida para o evento");
 }
 
 /// Pendente (#279): 1 participante permanece inscrito após o cancelamento que liberou uma vaga.
 #[given("1 participante permanece inscrito após o cancelamento que liberou uma vaga")]
 fn given_one_participant_remains_after_cancellation(_world: &mut AppWorld) {
-    pending_step("1 participante permanece inscrito após o cancelamento que liberou uma vaga");
+    super::pending_step(
+        "1 participante permanece inscrito após o cancelamento que liberou uma vaga",
+    );
 }
 
 /// Pendente (#279): 2 participantes elegíveis aguardam na fila de espera.
 #[given("2 participantes elegíveis aguardam na fila de espera")]
 fn given_two_eligible_participants_in_waitlist(_world: &mut AppWorld) {
-    pending_step("2 participantes elegíveis aguardam na fila de espera");
+    super::pending_step("2 participantes elegíveis aguardam na fila de espera");
 }
 
 /// Pendente (#279): solicito entrar na fila de espera do evento {string}.
 #[when(expr = "solicito entrar na fila de espera do evento {string}")]
 fn when_request_join_event_waitlist(_world: &mut AppWorld, _title: String) {
-    pending_step("solicito entrar na fila de espera do evento {string}");
+    super::pending_step("solicito entrar na fila de espera do evento {string}");
 }
 
 /// Pendente (#279): solicito sair da fila de espera desse evento.
 #[when("solicito sair da fila de espera desse evento")]
 fn when_request_leave_waitlist(_world: &mut AppWorld) {
-    pending_step("solicito sair da fila de espera desse evento");
+    super::pending_step("solicito sair da fila de espera desse evento");
 }
 
 /// Pendente (#279): solicito entrar na fila de espera desse evento.
 #[when("solicito entrar na fila de espera desse evento")]
 fn when_request_join_that_event_waitlist(_world: &mut AppWorld) {
-    pending_step("solicito entrar na fila de espera desse evento");
+    super::pending_step("solicito entrar na fila de espera desse evento");
 }
 
 /// Pendente (#279): as tentativas de ocupar a única vaga disponível são processadas simultaneamente.
 #[when("as tentativas de ocupar a única vaga disponível são processadas simultaneamente")]
 fn when_simultaneous_attempts_to_occupy_released_spot(_world: &mut AppWorld) {
-    pending_step("as tentativas de ocupar a única vaga disponível são processadas simultaneamente");
+    super::pending_step(
+        "as tentativas de ocupar a única vaga disponível são processadas simultaneamente",
+    );
 }
 
 /// Pendente (#279): minha participação na fila de espera é registrada.
 #[then("minha participação na fila de espera é registrada")]
 fn then_my_waitlist_entry_is_recorded(_world: &mut AppWorld) {
-    pending_step("minha participação na fila de espera é registrada");
+    super::pending_step("minha participação na fila de espera é registrada");
 }
 
 /// Pendente (#279): o aplicativo informa que estou aguardando uma vaga.
 #[then("o aplicativo informa que estou aguardando uma vaga")]
 fn then_app_reports_waiting_for_spot(_world: &mut AppWorld) {
-    pending_step("o aplicativo informa que estou aguardando uma vaga");
+    super::pending_step("o aplicativo informa que estou aguardando uma vaga");
 }
 
 /// Pendente (#279): o número de inscrições ativas permanece igual ao limite.
 #[then("o número de inscrições ativas permanece igual ao limite")]
 fn then_active_registrations_remain_equal_to_limit(_world: &mut AppWorld) {
-    pending_step("o número de inscrições ativas permanece igual ao limite");
+    super::pending_step("o número de inscrições ativas permanece igual ao limite");
 }
 
 /// Pendente (#279): minha participação na fila deixa de estar ativa.
 #[then("minha participação na fila deixa de estar ativa")]
 fn then_my_waitlist_entry_is_no_longer_active(_world: &mut AppWorld) {
-    pending_step("minha participação na fila deixa de estar ativa");
+    super::pending_step("minha participação na fila deixa de estar ativa");
 }
 
 /// Pendente (#279): não sou considerado para futuras vagas liberadas nessa fila.
 #[then("não sou considerado para futuras vagas liberadas nessa fila")]
 fn then_not_considered_for_future_spots(_world: &mut AppWorld) {
-    pending_step("não sou considerado para futuras vagas liberadas nessa fila");
+    super::pending_step("não sou considerado para futuras vagas liberadas nessa fila");
 }
 
 /// Pendente (#279): minha inscrição ativa é preservada.
 #[then("minha inscrição ativa é preservada")]
 fn then_my_active_registration_is_preserved(_world: &mut AppWorld) {
-    pending_step("minha inscrição ativa é preservada");
+    super::pending_step("minha inscrição ativa é preservada");
 }
 
 /// Pendente (#279): não sou registrado na fila de espera desse evento.
 #[then("não sou registrado na fila de espera desse evento")]
 fn then_not_registered_in_waitlist(_world: &mut AppWorld) {
-    pending_step("não sou registrado na fila de espera desse evento");
+    super::pending_step("não sou registrado na fila de espera desse evento");
 }
 
 /// Pendente (#279): a vaga liberada é direcionada a um único participante elegível conforme a política definida.
@@ -776,7 +777,7 @@ fn then_not_registered_in_waitlist(_world: &mut AppWorld) {
     "a vaga liberada é direcionada a um único participante elegível conforme a política definida"
 )]
 fn then_released_spot_directed_to_single_eligible_participant(_world: &mut AppWorld) {
-    pending_step(
+    super::pending_step(
         "a vaga liberada é direcionada a um único participante elegível conforme a política definida",
     );
 }
@@ -784,23 +785,23 @@ fn then_released_spot_directed_to_single_eligible_participant(_world: &mut AppWo
 /// Pendente (#279): a mesma vaga não é atribuída simultaneamente a outro participante.
 #[then("a mesma vaga não é atribuída simultaneamente a outro participante")]
 fn then_same_spot_not_assigned_to_another_participant(_world: &mut AppWorld) {
-    pending_step("a mesma vaga não é atribuída simultaneamente a outro participante");
+    super::pending_step("a mesma vaga não é atribuída simultaneamente a outro participante");
 }
 
 /// Pendente (#279): o número de inscrições ativas não supera o limite.
 #[then("o número de inscrições ativas não supera o limite")]
 fn then_active_registrations_do_not_exceed_limit(_world: &mut AppWorld) {
-    pending_step("o número de inscrições ativas não supera o limite");
+    super::pending_step("o número de inscrições ativas não supera o limite");
 }
 
 /// Pendente (#279): no máximo um dos participantes recebe a vaga.
 #[then("no máximo um dos participantes recebe a vaga")]
 fn then_at_most_one_participant_receives_spot(_world: &mut AppWorld) {
-    pending_step("no máximo um dos participantes recebe a vaga");
+    super::pending_step("no máximo um dos participantes recebe a vaga");
 }
 
 /// Pendente (#279): a mesma vaga não é confirmada para os dois participantes.
 #[then("a mesma vaga não é confirmada para os dois participantes")]
 fn then_same_spot_not_confirmed_for_both_participants(_world: &mut AppWorld) {
-    pending_step("a mesma vaga não é confirmada para os dois participantes");
+    super::pending_step("a mesma vaga não é confirmada para os dois participantes");
 }

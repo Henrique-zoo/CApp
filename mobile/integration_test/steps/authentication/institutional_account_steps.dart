@@ -29,8 +29,9 @@ final institutionalAccountSteps = <StepDefinition>[
   }),
   identityStep(r'^o usuário não recebe direitos de estudante em nenhum CA$', (
     s,
-  ) {
-    expect(find.byIcon(Icons.school_outlined), findsNothing);
+  ) async {
+    await s.openAcademicCenter();
+    expect(find.widgetWithText(ListTile, 'Materiais'), findsNothing);
     expect(
       find.textContaining('não tem permissões de estudante em nenhum CA'),
       findsOneWidget,

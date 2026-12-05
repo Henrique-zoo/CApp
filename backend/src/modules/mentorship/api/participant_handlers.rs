@@ -29,14 +29,14 @@ use crate::{
                     EnrollmentRequest, OpenProgramListResponse, ParticipantListQuery,
                     ParticipantListResponse, ParticipantResponse,
                 },
-                error::{enrollment_body_error, participant_query_error},
+                error,
             },
             application::{
                 commands::{EnrollParticipant, LeaveProgram, RemoveParticipant},
                 queries::{GetOwnParticipation, ListOpenPrograms, ListParticipants},
                 services::ParticipantEnrollmentService,
             },
-            infrastructure::{ProvisionalMentorshipAuthorization, VerifiedCourseLookup},
+            infrastructure::{AcademicCenterMentorshipAuthorization, VerifiedCourseLookup},
         },
     },
 };
@@ -45,19 +45,18 @@ type Service = ParticipantEnrollmentService<
     PgDatabase,
     PgDatabase,
     VerifiedCourseLookup,
-    ProvisionalMentorshipAuthorization,
+    AcademicCenterMentorshipAuthorization,
 >;
 
 /// Monta o serviço sobre o PostgreSQL compartilhado.
 ///
-/// Quando o RBAC existir ou o curso vier de outra origem, só esta função troca
-/// a implementação da porta correspondente.
+/// Injeta a autorização da gestão do CA e a origem do curso confirmado.
 fn service(state: &AppState) -> Service {
     ParticipantEnrollmentService::new(
         state.pg_database.clone(),
         state.pg_database.clone(),
         VerifiedCourseLookup::new(state.pg_database.clone()),
-        ProvisionalMentorshipAuthorization::new(state.pg_database.clone()),
+        AcademicCenterMentorshipAuthorization::new(state.pg_database.clone()),
     )
 }
 
@@ -94,7 +93,7 @@ pub(super) async fn enroll(
     Path(program_id): Path<Uuid>,
     body: Result<Json<EnrollmentRequest>, JsonRejection>,
 ) -> ApiResult<impl IntoResponse> {
-    let Json(request) = body.map_err(enrollment_body_error)?;
+    let Json(request) = body.map_err(error::enrollment_body_error)?;
     let participant = service(&state)
         .enroll(EnrollParticipant {
             actor: account.account_id(),
@@ -155,7 +154,7 @@ pub(super) async fn list_participants(
     Path(program_id): Path<Uuid>,
     filter: Result<Query<ParticipantListQuery>, QueryRejection>,
 ) -> ApiResult<impl IntoResponse> {
-    let Query(filter) = filter.map_err(participant_query_error)?;
+    let Query(filter) = filter.map_err(error::participant_query_error)?;
     let participants = service(&state)
         .list_participants(ListParticipants {
             actor: account.account_id(),

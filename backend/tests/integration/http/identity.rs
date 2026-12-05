@@ -16,7 +16,7 @@ use backend::{
         ca::domain::{entities::Permission, ids::RoleTemplateId},
         identity::application::ports::UserRepository,
     },
-    test_support::{identity_router, local_identity_clients_with_config},
+    test_support,
 };
 use chrono::Utc;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
@@ -181,7 +181,7 @@ async fn institutional_http_flows_with_real_database() {
     let http = http_config.build_client().unwrap();
     let state = AppState::new(
         PgDatabase::new(pool.clone()),
-        local_identity_clients_with_config(
+        test_support::local_identity_clients_with_config(
             PROJECT.into(),
             http,
             format!("{}/keys", jwks.uri()),
@@ -190,7 +190,7 @@ async fn institutional_http_flows_with_real_database() {
         )
         .unwrap(),
     );
-    let app = identity_router()
+    let app = test_support::identity_router()
         .merge(backend::modules::ca::api::router())
         .merge(backend::modules::elections::api::protected_json_routes())
         .with_state(state);
@@ -855,7 +855,7 @@ async fn academic_center_creation_persists_the_initial_management() {
     let repository = PgDatabase::new(pool.clone());
     let state = AppState::new(
         repository.clone(),
-        local_identity_clients_with_config(
+        test_support::local_identity_clients_with_config(
             PROJECT.into(),
             http_config.build_client().unwrap(),
             format!("{}/keys", jwks.uri()),
@@ -974,7 +974,11 @@ async fn academic_center_creation_persists_the_initial_management() {
     let registration = json!({
         "name": "Centro Acadêmico HTTP",
         "courseIds": [course_id, course_id],
-        "initialManagement": [
+        "initialMandate": {
+            "startDate": "2025-01-01",
+            "endDate": "2099-12-31"
+        },
+        "initialManagement": {"name": "Gestão Inicial HTTP", "roles": [
             {
                 "definition": {"kind": "template", "templateId": president_template},
                 "userIds": [president]
@@ -983,15 +987,16 @@ async fn academic_center_creation_persists_the_initial_management() {
                 "definition": {
                     "kind": "custom",
                     "name": "Diretor de Comunicação",
-                    "permissions": ["approve_news"]
+                    "permissions": ["approve_news"],
+                    "maxMembers": 2
                 },
                 "userIds": [president, director]
             }
-        ]
+        ]}
     });
 
     let mut unknown_member = registration.clone();
-    unknown_member["initialManagement"][1]["userIds"] = json!([Uuid::new_v4()]);
+    unknown_member["initialManagement"]["roles"][1]["userIds"] = json!([Uuid::new_v4()]);
     let (status, body) = request(&app, "/academic-centers", &jwt, Some(unknown_member)).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     assert_eq!(body["error"]["code"], "initial_member_not_found");
@@ -1003,19 +1008,53 @@ async fn academic_center_creation_persists_the_initial_management() {
         count, 0,
         "a falha ao vincular integrante deve desfazer o CA"
     );
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM academic_center_management")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0, "uma gestão sem mandato não deve ser persistida");
+
+    let mut invalid_mandate = registration.clone();
+    invalid_mandate["initialMandate"]["endDate"] = json!("2025-01-01");
+    let (status, body) = request(&app, "/academic-centers", &jwt, Some(invalid_mandate)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "invalid_initial_mandate");
 
     let mut without_president = registration.clone();
-    without_president["initialManagement"][0]["userIds"] = json!([]);
+    without_president["initialManagement"]["roles"][0]["userIds"] = json!([]);
     let (status, body) = request(&app, "/academic-centers", &jwt, Some(without_president)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(body["error"]["code"], "invalid_initial_management");
 
     let mut invalid_permissions = registration.clone();
-    invalid_permissions["initialManagement"][1]["definition"]["permissions"] =
+    invalid_permissions["initialManagement"]["roles"][1]["definition"]["permissions"] =
         json!(["administer_platform"]);
     let (status, body) = request(&app, "/academic-centers", &jwt, Some(invalid_permissions)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(body["error"]["code"], "invalid_initial_management");
+
+    for template in [
+        RoleTemplateId::PRESIDENT,
+        RoleTemplateId::VICE_PRESIDENT,
+        RoleTemplateId::TREASURER,
+    ] {
+        let mut over_capacity = registration.clone();
+        over_capacity["initialManagement"]["roles"].as_array_mut().unwrap().push(json!({
+            "definition": {"kind": "template", "templateId": Uuid::from(template)},
+            "userIds": if template == RoleTemplateId::PRESIDENT { vec![director] } else { vec![president, director] }
+        }));
+        let (status, error) = request(&app, "/academic-centers", &jwt, Some(over_capacity)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["error"]["code"], "invalid_initial_management");
+    }
+    for capacity in [0, 1] {
+        let mut over_capacity = registration.clone();
+        over_capacity["initialManagement"]["roles"][1]["definition"]["maxMembers"] =
+            json!(capacity);
+        let (status, error) = request(&app, "/academic-centers", &jwt, Some(over_capacity)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["error"]["code"], "invalid_initial_management");
+    }
 
     let mut unavailable_course = registration.clone();
     unavailable_course["courseIds"] = json!([course_id, Uuid::new_v4()]);
@@ -1026,6 +1065,31 @@ async fn academic_center_creation_persists_the_initial_management() {
     let (status, body) = request(&app, "/academic-centers", &jwt, Some(registration)).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let center = Uuid::parse_str(body["id"].as_str().unwrap()).unwrap();
+    let (status, mandate) = request(
+        &app,
+        &format!("/academic-centers/{center}/mandates/current"),
+        &jwt,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{mandate}");
+    assert_eq!(mandate["title"], "Gestão Inicial HTTP");
+    assert_eq!(mandate["startDate"], "2025-01-01");
+    assert_eq!(mandate["endDate"], "2099-12-31");
+    let stored_name: String = sqlx::query_scalar(
+        "SELECT g.name FROM academic_center_management g
+         JOIN academic_center_mandate m ON m.management_id = g.id WHERE m.academic_center_id = $1",
+    )
+    .bind(center)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(stored_name, "Gestão Inicial HTTP");
+    assert!(
+        mandate["members"].as_array().unwrap().iter().any(|member| {
+            member["name"] == "Presidente HTTP" && member["role"] == "Presidente"
+        })
+    );
     let author: Uuid =
         sqlx::query_scalar("SELECT created_by_id FROM academic_center WHERE id = $1")
             .bind(center)
@@ -1146,6 +1210,105 @@ async fn academic_center_creation_persists_the_initial_management() {
     assert_eq!(status, StatusCode::CREATED, "{published}");
     assert_eq!(published["status"], "published");
     assert!(published["published_at"].is_string());
+
+    let president_role = roles.iter().find(|role| role.is_mandatory).unwrap().id;
+    let president_assignment = mandate["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|member| member["role"] == "Presidente")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap();
+    let mandate_id = mandate["id"].as_str().unwrap();
+    let (status, refused) = request(
+        &app,
+        &format!("/academic-centers/{center}/mandates/{mandate_id}/members/{president_assignment}/disaffiliate"),
+        &president_jwt,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(refused["error"]["code"], "last_management_administrator");
+
+    let transition = format!("/academic-centers/{center}/mandates/transition");
+    let mut successor = json!({
+        "startDate": "2026-12-01",
+        "endDate": "2027-11-30",
+    });
+    let (status, declined) =
+        request(&app, &transition, &president_jwt, Some(successor.clone())).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{declined}");
+    assert_eq!(declined["error"]["code"], "invalid_successor_management");
+    let (status, still_current) = request(
+        &app,
+        &format!("/academic-centers/{center}/mandates/current"),
+        &jwt,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{still_current}");
+    assert_eq!(still_current["id"], mandate["id"]);
+
+    successor["assignments"] = json!([{"userId": director, "roleId": president_role}]);
+    let (status, new_mandate) = request(&app, &transition, &president_jwt, Some(successor)).await;
+    assert_eq!(status, StatusCode::CREATED, "{new_mandate}");
+    assert_eq!(new_mandate["members"][0]["userId"], json!(director));
+    assert_eq!(new_mandate["members"][0]["role"], "Presidente");
+    assert!(
+        !news_authorization
+            .can_publish_news(president, center)
+            .await
+            .unwrap()
+    );
+    assert!(
+        news_authorization
+            .can_publish_news(director, center)
+            .await
+            .unwrap()
+    );
+    let (status, historical) = request(
+        &app,
+        &format!("/academic-centers/{center}/mandates/{mandate_id}"),
+        &jwt,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{historical}");
+    assert_eq!(historical["status"], "concluded");
+    assert_eq!(historical["members"], mandate["members"]);
+
+    // Dois registros concorrentes disputam uma vaga de vice-presidente.
+    let appoint_vice = |account_id| async move {
+        sqlx::query(
+            "INSERT INTO academic_center_role_assignment
+                 (id, management_id, user_id, academic_center_id, role_id, member_name,
+                  role_name, is_active, assigned_at)
+             SELECT gen_random_uuid(), m.management_id, $2, $1, r.id, 'Integrante',
+                    r.name, true, now()
+             FROM academic_center_mandate m
+             JOIN academic_center_role r ON r.academic_center_id = m.academic_center_id
+             WHERE m.academic_center_id = $1 AND m.status = 'active' AND r.name = 'Vice-Presidente'",
+        )
+        .bind(center)
+        .bind(account_id)
+        .execute(pool)
+        .await
+    };
+    let (first, second) = tokio::join!(appoint_vice(president), appoint_vice(director));
+    let rejected = match (first, second) {
+        (Ok(inserted), Err(rejected)) | (Err(rejected), Ok(inserted)) => {
+            assert_eq!(inserted.rows_affected(), 1);
+            rejected
+        }
+        other => panic!("apenas uma indicação deveria preencher a única vaga: {other:?}"),
+    };
+    assert_eq!(
+        rejected
+            .as_database_error()
+            .and_then(|error| error.constraint()),
+        Some("management_role_capacity")
+    );
 
     database.close().await;
 }

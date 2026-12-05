@@ -11,6 +11,30 @@ import '../modules/elections/elections.dart';
 import '../modules/elections/elections_widgets.dart';
 import 'app_dependencies.dart';
 
+/// Abre a mesma eleição a partir do catálogo ou de um destaque do Início.
+///
+/// O hash configurado para a demonstração é usado só quando [election] tem
+/// exatamente o UUID informado na configuração.
+void openElection(
+  BuildContext context, {
+  required AppDependencies dependencies,
+  required ElectionSummary election,
+  required String configuredElectionId,
+  required String configuredManifestHash,
+}) {
+  Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => _ElectionDetails(
+        dependencies: dependencies,
+        election: election,
+        initialHash: election.id.uuid == configuredElectionId.toLowerCase()
+            ? configuredManifestHash
+            : '',
+      ),
+    ),
+  );
+}
+
 /// Lista as eleições do contexto acadêmico atual.
 class ElectionWorkspace extends StatefulWidget {
   const ElectionWorkspace({
@@ -38,21 +62,6 @@ class _ElectionWorkspaceState extends State<ElectionWorkspace> {
     _elections = widget.dependencies.electionsFor(widget.academicCenterId);
   });
 
-  void _open(ElectionSummary election) {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => _ElectionDetails(
-          dependencies: widget.dependencies,
-          election: election,
-          initialHash:
-              election.id.uuid == widget.configuredElectionId.toLowerCase()
-              ? widget.configuredManifestHash
-              : '',
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => FutureBuilder<List<ElectionSummary>>(
     future: _elections,
@@ -79,7 +88,6 @@ class _ElectionWorkspaceState extends State<ElectionWorkspace> {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text('Eleições', style: Theme.of(context).textTheme.titleLarge),
           for (final election in elections)
             ListTile(
               title: Text(switch (election.status) {
@@ -93,7 +101,13 @@ class _ElectionWorkspaceState extends State<ElectionWorkspace> {
                 '${dates.formatShortDate(election.endsAt.toLocal())}',
               ),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => _open(election),
+              onTap: () => openElection(
+                context,
+                dependencies: widget.dependencies,
+                election: election,
+                configuredElectionId: widget.configuredElectionId,
+                configuredManifestHash: widget.configuredManifestHash,
+              ),
             ),
         ],
       );

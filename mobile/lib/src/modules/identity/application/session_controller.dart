@@ -69,6 +69,8 @@ library;
 
 import 'dart:async';
 
+import 'package:uuid/uuid_value.dart';
+
 import 'error/identity_exception.dart';
 import 'error/microsoft_interaction_required_exception.dart';
 import 'error/session_cache_removal_exception.dart';
@@ -584,6 +586,15 @@ final class SessionController {
     }
 
     return null;
+  }
+
+  /// Recupera o contexto e as permissões do CA para a conta ainda autenticada.
+  Future<AcademicCenterOption?> loadAcademicCenterContext(UuidValue id) async {
+    final state = _workspaceSession();
+    final revision = _revision;
+    final center = await _accountGateway.getAcademicCenter(id);
+    _ensureCurrentAcademicCenterAccount(state.firebaseUid, revision);
+    return center;
   }
 
   /// Guarda a escolha de navegação da conta atual, separada do favorito no servidor.

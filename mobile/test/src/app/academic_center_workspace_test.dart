@@ -24,6 +24,7 @@ void main() {
         name: 'Centro de Computação',
         acronym: 'CACC',
         representsCourse: false,
+        permissions: const <String>{},
       ));
 
       Widget app() => CApp(
@@ -37,7 +38,10 @@ void main() {
             state: state,
             onSignOut: onSignOut,
             academicCenterAction: action,
-            electionHome: Text('Eleição de ${center?.id.uuid}'),
+            hasActiveAcademicCenter: center != null,
+            home: Text('Atividades de ${center?.id.uuid}'),
+            newsHome: Text('Notícias de ${center?.id.uuid}'),
+            academicCenterHome: Text('Informações de ${center?.id.uuid}'),
             eventsHomeBuilder: (_, _) => Text('Eventos de ${center?.id.uuid}'),
           ),
         ),
@@ -49,7 +53,26 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('CAT'), findsOneWidget);
-        expect(find.text('Eleição de ${favorite.id.uuid}'), findsOneWidget);
+        expect(find.text('Atividades de ${favorite.id.uuid}'), findsOneWidget);
+
+        final destinations = tester.widgetList<NavigationDestination>(
+          find.byType(NavigationDestination),
+        );
+        expect(destinations.map((destination) => destination.label), [
+          'Início',
+          'Notícias',
+          'CA',
+          'Eventos',
+          'Conta',
+        ]);
+
+        await tester.tap(find.byIcon(Icons.article_outlined));
+        await tester.pumpAndSettle();
+        expect(find.text('Notícias de ${favorite.id.uuid}'), findsOneWidget);
+
+        await tester.tap(find.byIcon(Icons.apartment_outlined));
+        await tester.pumpAndSettle();
+        expect(find.text('Informações de ${favorite.id.uuid}'), findsOneWidget);
 
         await tester.tap(find.byIcon(Icons.event_outlined));
         await tester.pumpAndSettle();
@@ -72,6 +95,10 @@ void main() {
 
         expect(find.text('CACC'), findsOneWidget);
         expect(find.text('Eventos de ${second.uuid}'), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.article_outlined));
+        await tester.pumpAndSettle();
+        expect(find.text('Notícias de ${second.uuid}'), findsOneWidget);
+        expect(find.text('Notícias de ${favorite.id.uuid}'), findsNothing);
         expect(h.gateway.user.favoriteAcademicCenterId, favorite.id);
         expect(h.users.academicCenters['a']?.center.id, second);
 
@@ -104,6 +131,7 @@ void main() {
           name: 'CA $index',
           acronym: null,
           representsCourse: false,
+          permissions: const <String>{},
         ),
     ];
 
@@ -139,16 +167,12 @@ void main() {
       of: find.byType(ListView),
       matching: find.byType(Scrollable),
     );
-    final more = find.text('Carregar mais');
-    await tester.scrollUntilVisible(more, 250, scrollable: list);
     expect(find.text('CA 21'), findsNothing);
-    await tester.tap(more);
+    await tester.scrollUntilVisible(find.text('CA 21'), 250, scrollable: list);
     await tester.pumpAndSettle();
 
     expect(requests, [('', 1, 20), ('', 1, 20), ('', 2, 20)]);
-    expect(find.text('CA 20'), findsOneWidget);
     expect(find.text('CA 21'), findsOneWidget);
-    expect(more, findsNothing);
 
     await tester.enterText(find.byType(TextField), 'CA 1');
     await tester.pump(const Duration(milliseconds: 300));

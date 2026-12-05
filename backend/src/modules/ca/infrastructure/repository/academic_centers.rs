@@ -1,7 +1,7 @@
 //! Persistência do cadastro e do catálogo de Centros Acadêmicos.
 //!
 //! Consulta CAs ativos e a oferta institucional de cursos. O cadastro grava
-//! o CA, os vínculos de curso e a gestão inicial na mesma transação.
+//! o CA, os cursos e o mandato da primeira gestão na mesma transação.
 
 use std::{
     collections::HashMap,
@@ -23,13 +23,12 @@ use crate::{
             OfferedCourse,
         },
         domain::{
-            entities::{AcademicCenter, AcademicCenterStatus},
+            entities::{AcademicCenter, AcademicCenterStatus, Mandate, Permission},
             ids::{AcademicCenterId, AccountId, CourseId, InstitutionId},
         },
+        infrastructure::repository::{mandates, roles},
     },
 };
-
-use crate::modules::ca::infrastructure::repository::roles::create_initial_management;
 
 /// Estrutura de mapeamento relacional (Row) da tabela `academic_center`.
 #[derive(Debug, sqlx::FromRow)]
@@ -95,6 +94,14 @@ impl AcademicCenterRepository for PgDatabase {
 
         row.map(AcademicCenterRow::into_entity).transpose()
     }
+
+    async fn management_permissions(
+        &self,
+        center_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Vec<Permission>, AcademicCenterRepositoryError> {
+        Ok(roles::management_permissions(&self.pool, center_id, user_id).await?)
+    }
 }
 
 impl From<sqlx::Error> for AcademicCenterRepositoryError {
@@ -131,10 +138,12 @@ impl AcademicCenterCreationRepository for PgDatabase {
             description,
             course_ids,
             initial_management,
+            initial_mandate,
         } = academic_center;
         let mut transaction = self.pool.begin().await?;
 
         let institution_id = Uuid::from(institution_id);
+        let author_id = Uuid::from(author_id);
         let academic_center_id = sqlx::query_scalar::<_, Uuid>(
             "INSERT INTO academic_center
                 (institution_id, created_by_id, name, acronym, description)
@@ -142,7 +151,7 @@ impl AcademicCenterCreationRepository for PgDatabase {
              RETURNING id",
         )
         .bind(institution_id)
-        .bind(Uuid::from(author_id))
+        .bind(author_id)
         .bind(name)
         .bind(acronym.as_deref())
         .bind(description)
@@ -167,8 +176,22 @@ impl AcademicCenterCreationRepository for PgDatabase {
             return Err(AcademicCenterRepositoryError::CourseOfferUnavailable);
         }
 
-        create_initial_management(&mut transaction, academic_center_id, &initial_management)
-            .await?;
+        let mandate = Mandate::new(
+            academic_center_id,
+            author_id,
+            initial_management.name.as_deref(),
+            initial_mandate.start_date,
+            initial_mandate.end_date,
+        )
+        .map_err(|error| AcademicCenterRepositoryError::Internal(error.to_string()))?;
+        let management_id = mandates::store_mandate(&mut transaction, &mandate).await?;
+        roles::create_initial_management(
+            &mut transaction,
+            academic_center_id,
+            management_id,
+            &initial_management.roles,
+        )
+        .await?;
 
         transaction.commit().await?;
         Ok(academic_center_id.into())

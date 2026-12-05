@@ -134,6 +134,7 @@ final class EventDto {
     required this.title,
     required this.description,
     required this.location,
+    this.revision = 1,
     required this.startsAt,
     required this.endsAt,
     required this.status,
@@ -154,6 +155,7 @@ final class EventDto {
   final String title;
   final String description;
   final String location;
+  final int revision;
   final DateTime startsAt;
   final DateTime endsAt;
   final String status;
@@ -170,6 +172,10 @@ final class EventDto {
   /// Desserializa um objeto JSON de evento validando tipos e formatos obrigatórios.
   factory EventDto.fromJson(Map<String, dynamic> json) {
     final idRaw = json['id'];
+    final revision = json['revision'];
+    if (revision != null && (revision is! int || revision < 1)) {
+      throw const FormatException('Revisão do evento inválida.');
+    }
     final caIdRaw = json['academic_center_id'];
     final authorIdRaw = json['author_id'];
     final title = json['title'];
@@ -224,6 +230,7 @@ final class EventDto {
             : 0);
 
     return EventDto(
+      revision: revision as int? ?? 1,
       id: _uuidConverter.fromJson(idRaw),
       academicCenterId: _uuidConverter.fromJson(caIdRaw),
       authorId: _uuidConverter.fromJson(authorIdRaw),

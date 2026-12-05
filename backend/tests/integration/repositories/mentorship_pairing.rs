@@ -28,7 +28,7 @@ use backend::modules::mentorship::domain::{
     MatchingStrategy, MentorshipMatchStatus, MentorshipParticipantRole, MentorshipProgramStatus,
 };
 use backend::modules::mentorship::infrastructure::{
-    ProvisionalMentorshipAuthorization, VerifiedCourseLookup,
+    AcademicCenterMentorshipAuthorization, VerifiedCourseLookup,
 };
 use chrono::{DateTime, TimeZone, Utc};
 use sqlx::PgPool;
@@ -39,7 +39,7 @@ use MentorshipParticipantRole::{Calouro, Veterano};
 
 const COMPUTING: &str = "Ciência da Computação";
 
-type Pairing = ManualPairingService<PgDatabase, ProvisionalMentorshipAuthorization>;
+type Pairing = ManualPairingService<PgDatabase, AcademicCenterMentorshipAuthorization>;
 /// Colunas de `mentorship_match` lidas diretamente nas conferências de gravação.
 type StoredMatch = (
     Uuid,
@@ -56,7 +56,7 @@ type Enrollment = ParticipantEnrollmentService<
     PgDatabase,
     PgDatabase,
     VerifiedCourseLookup,
-    ProvisionalMentorshipAuthorization,
+    AcademicCenterMentorshipAuthorization,
 >;
 
 fn at(month: u32, day: u32) -> DateTime<Utc> {
@@ -144,7 +144,7 @@ async fn count_matches(pool: &PgPool) -> i64 {
 fn pairing_service(database: &PgDatabase) -> Pairing {
     ManualPairingService::new(
         database.clone(),
-        ProvisionalMentorshipAuthorization::new(database.clone()),
+        AcademicCenterMentorshipAuthorization::new(database.clone()),
     )
 }
 
@@ -153,16 +153,16 @@ fn enrollment_service(database: &PgDatabase) -> Enrollment {
         database.clone(),
         database.clone(),
         VerifiedCourseLookup::new(database.clone()),
-        ProvisionalMentorshipAuthorization::new(database.clone()),
+        AcademicCenterMentorshipAuthorization::new(database.clone()),
     )
 }
 
 fn configuration(
     database: &PgDatabase,
-) -> ProgramConfigurationService<PgDatabase, ProvisionalMentorshipAuthorization> {
+) -> ProgramConfigurationService<PgDatabase, AcademicCenterMentorshipAuthorization> {
     ProgramConfigurationService::new(
         database.clone(),
-        ProvisionalMentorshipAuthorization::new(database.clone()),
+        AcademicCenterMentorshipAuthorization::new(database.clone()),
     )
 }
 

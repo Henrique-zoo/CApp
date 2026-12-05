@@ -12,9 +12,7 @@ use uuid::Uuid;
 
 use crate::modules::identity::domain::{
     entities::academic_data::{AcademicData, AcademicStanding},
-    rules::institutional_verification::{
-        validate_profile_name, validate_student_course, validate_verification_period,
-    },
+    rules::institutional_verification,
 };
 
 /// Erros de validação e consistência da verificação institucional.
@@ -120,10 +118,13 @@ impl InstitutionalVerification {
         checked_at: DateTime<Utc>,
         expires_at: DateTime<Utc>,
     ) -> Result<Self, InstitutionalVerificationError> {
-        validate_verification_period(checked_at, expires_at)?;
-        let validated_course =
-            validate_student_course(student_membership_confirmed, course_name.as_deref())?;
-        let validated_profile = validate_profile_name(profile_name.as_deref());
+        institutional_verification::validate_verification_period(checked_at, expires_at)?;
+        let validated_course = institutional_verification::validate_student_course(
+            student_membership_confirmed,
+            course_name.as_deref(),
+        )?;
+        let validated_profile =
+            institutional_verification::validate_profile_name(profile_name.as_deref());
 
         Ok(Self {
             user_id,

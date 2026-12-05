@@ -20,10 +20,7 @@ use std::{fmt, str::FromStr};
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use crate::modules::materials::domain::{
-    errors::StudyMaterialError,
-    rules::{validate_external_link, validate_title},
-};
+use crate::modules::materials::domain::{errors::StudyMaterialError, rules};
 
 /// Tipo de conteúdo disponibilizado por um material acadêmico.
 ///
@@ -411,9 +408,9 @@ impl StudyMaterial {
     ///
     /// Retorna um erro quando o título ou a origem do conteúdo forem inválidos.
     pub fn validate(&self) -> Result<(), StudyMaterialError> {
-        validate_title(&self.title)?;
+        rules::validate_title(&self.title)?;
         if let StudyMaterialContent::ExternalLink { url } = &self.content {
-            validate_external_link(url)?;
+            rules::validate_external_link(url)?;
         }
 
         Ok(())

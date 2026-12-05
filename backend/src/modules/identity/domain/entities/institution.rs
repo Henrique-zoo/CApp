@@ -3,10 +3,7 @@
 use std::{error::Error, fmt};
 use uuid::Uuid;
 
-use crate::modules::identity::domain::{
-    CatalogStatus,
-    rules::institution::{validate_institution_acronym, validate_institution_name},
-};
+use crate::modules::identity::domain::{CatalogStatus, rules::institution};
 
 /// Erros de validação e criação de instituição.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,8 +56,8 @@ impl Institution {
         microsoft_student_group_id: Uuid,
         status: CatalogStatus,
     ) -> Result<Self, InstitutionError> {
-        let validated_name = validate_institution_name(&name)?;
-        let validated_acronym = validate_institution_acronym(acronym.as_deref())?;
+        let validated_name = institution::validate_institution_name(&name)?;
+        let validated_acronym = institution::validate_institution_acronym(acronym.as_deref())?;
 
         Ok(Self {
             id,

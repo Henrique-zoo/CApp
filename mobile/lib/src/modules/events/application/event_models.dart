@@ -3,6 +3,12 @@ library;
 
 import 'package:uuid/uuid.dart';
 
+/// Valor reservado pelo contrato de eventos para o espaço físico do CA.
+const academicCenterVenue = 'academic_center';
+
+/// Nome apresentado para o local reservado.
+const academicCenterVenueLabel = 'Ambiente físico do próprio CA';
+
 /// Estado de publicação de um evento no Centro Acadêmico.
 enum EventPublicationStatus {
   draft,
@@ -266,6 +272,7 @@ final class PublishedEvent {
     required this.title,
     required this.description,
     required this.location,
+    this.revision = 1,
     required this.startsAt,
     required this.endsAt,
     required this.status,
@@ -284,6 +291,11 @@ final class PublishedEvent {
   final String title;
   final String description;
   final String location;
+  final int revision;
+
+  /// Local para exibição a estudantes e gestores.
+  String get locationLabel =>
+      location == academicCenterVenue ? academicCenterVenueLabel : location;
   final DateTime startsAt;
   final DateTime endsAt;
   final EventPublicationStatus status;
@@ -364,6 +376,7 @@ final class PublishedEvent {
       title: title ?? this.title,
       description: description ?? this.description,
       location: location ?? this.location,
+      revision: revision,
       startsAt: startsAt ?? this.startsAt,
       endsAt: endsAt ?? this.endsAt,
       status: status ?? this.status,

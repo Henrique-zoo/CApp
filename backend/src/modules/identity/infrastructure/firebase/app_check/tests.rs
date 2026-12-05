@@ -1,6 +1,7 @@
 //! Validação criptográfica real com chaves de teste, JWKS local e claims hostis.
 
 use super::*;
+use crate::config::HttpConfig;
 use jsonwebtoken::{EncodingKey, Header, encode};
 use serde_json::{Value, json};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
@@ -249,7 +250,7 @@ async fn jwks_failure_is_unavailability_with_backoff() {
         vec![APP.into()],
         Client::new(),
         format!("{}/jwks", server.uri()),
-        crate::config::HttpConfig::default_for_test(),
+        HttpConfig::default_for_test(),
     )
     .unwrap();
 

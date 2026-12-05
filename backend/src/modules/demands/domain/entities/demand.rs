@@ -3,13 +3,7 @@
 //! Encapsula o modelo de demanda acadêmica, histórico de alterações de status,
 //! fóruns de atuação (Institucional e Espaço Físico do CA) e suas invariantes.
 
-use crate::modules::demands::domain::rules::validate_description;
-use crate::modules::demands::domain::rules::validate_optional_category;
-use crate::modules::demands::domain::rules::validate_optional_comment;
-use crate::modules::demands::domain::rules::validate_optional_course_name;
-use crate::modules::demands::domain::rules::validate_optional_title;
-use crate::modules::demands::domain::rules::validate_status_transition;
-use crate::modules::demands::domain::rules::validate_timestamps;
+use crate::modules::demands::domain::rules;
 use chrono::DateTime;
 use chrono::Utc;
 use std::error::Error;
@@ -364,7 +358,7 @@ impl DemandStatusHistoryEntry {
         let trimmed_comment = match comment {
             Some(ref c) => {
                 let t = c.trim();
-                validate_optional_comment(Some(t))?;
+                rules::validate_optional_comment(Some(t))?;
                 Some(t.to_string())
             }
             None => None,
@@ -468,12 +462,12 @@ impl Demand {
         created_at: DateTime<Utc>,
     ) -> Result<Self, DemandError> {
         let trimmed_desc = description.trim();
-        validate_description(trimmed_desc)?;
+        rules::validate_description(trimmed_desc)?;
 
         let trimmed_title = match title {
             Some(ref t) => {
                 let s = t.trim();
-                validate_optional_title(Some(s))?;
+                rules::validate_optional_title(Some(s))?;
                 Some(s.to_string())
             }
             None => None,
@@ -482,7 +476,7 @@ impl Demand {
         let trimmed_cat = match category {
             Some(ref c) => {
                 let s = c.trim();
-                validate_optional_category(Some(s))?;
+                rules::validate_optional_category(Some(s))?;
                 Some(s.to_string())
             }
             None => None,
@@ -491,7 +485,7 @@ impl Demand {
         let trimmed_course = match course_name {
             Some(ref c) => {
                 let s = c.trim();
-                validate_optional_course_name(Some(s), forum)?;
+                rules::validate_optional_course_name(Some(s), forum)?;
                 Some(s.to_string())
             }
             None => None,
@@ -536,15 +530,15 @@ impl Demand {
         updated_at: DateTime<Utc>,
         status_history: Vec<DemandStatusHistoryEntry>,
     ) -> Result<Self, DemandError> {
-        validate_timestamps(created_at, updated_at)?;
+        rules::validate_timestamps(created_at, updated_at)?;
 
         let trimmed_desc = description.trim();
-        validate_description(trimmed_desc)?;
+        rules::validate_description(trimmed_desc)?;
 
         let trimmed_title = match title {
             Some(ref t) => {
                 let s = t.trim();
-                validate_optional_title(Some(s))?;
+                rules::validate_optional_title(Some(s))?;
                 Some(s.to_string())
             }
             None => None,
@@ -553,7 +547,7 @@ impl Demand {
         let trimmed_cat = match category {
             Some(ref c) => {
                 let s = c.trim();
-                validate_optional_category(Some(s))?;
+                rules::validate_optional_category(Some(s))?;
                 Some(s.to_string())
             }
             None => None,
@@ -562,7 +556,7 @@ impl Demand {
         let trimmed_course = match course_name {
             Some(ref c) => {
                 let s = c.trim();
-                validate_optional_course_name(Some(s), forum)?;
+                rules::validate_optional_course_name(Some(s), forum)?;
                 Some(s.to_string())
             }
             None => None,
@@ -617,7 +611,7 @@ impl Demand {
             });
         }
 
-        validate_status_transition(self.forum, self.status, new_status)?;
+        rules::validate_status_transition(self.forum, self.status, new_status)?;
 
         let history_entry = DemandStatusHistoryEntry::new(
             Uuid::new_v4(),

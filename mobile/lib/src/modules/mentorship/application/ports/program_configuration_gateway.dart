@@ -10,6 +10,9 @@ import '../models/reconfiguration_effect.dart';
 /// As implementações lançam `ProgramConfigurationFailure` para as recusas e
 /// indisponibilidades que a interface sabe tratar.
 abstract interface class ProgramConfigurationGateway {
+  /// Lista os programas gerenciáveis no CA indicado.
+  Future<List<MentorshipProgram>> listPrograms(String caId);
+
   /// Cria um programa em rascunho para o CA [caId].
   Future<MentorshipProgram> create(String caId, ProgramConfiguration config);
 

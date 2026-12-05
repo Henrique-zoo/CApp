@@ -15,9 +15,12 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub use crate::modules::ca::domain::entities::authorization_context::ActiveCaContext;
-use crate::modules::ca::{
-    application::ports::{AuthorizationServiceError, AuthorizationServicePort},
-    domain::entities::permission::Permission,
+use crate::{
+    api::state::AppState,
+    modules::ca::{
+        application::ports::{AuthorizationServiceError, AuthorizationServicePort},
+        domain::entities::permission::Permission,
+    },
 };
 
 /// Resposta JSON padronizada para falhas de autenticação e autorização HTTP.
@@ -167,7 +170,7 @@ pub trait HasAuthorizationService: Send + Sync {
     fn authorization_service(&self) -> Arc<dyn AuthorizationServicePort>;
 }
 
-impl HasAuthorizationService for crate::api::state::AppState {
+impl HasAuthorizationService for AppState {
     fn authorization_service(&self) -> Arc<dyn AuthorizationServicePort> {
         self.authorization.clone()
     }

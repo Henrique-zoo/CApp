@@ -9,11 +9,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use backend::{
-    api::state::AppState,
-    infrastructure::database::PgDatabase,
-    test_support::{academic_center_router, local_identity_clients},
-};
+use backend::{api::state::AppState, infrastructure::database::PgDatabase, test_support};
 use chrono::Utc;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde_json::{Value, json};
@@ -157,7 +153,7 @@ async fn academic_center_mandate_http_flows_with_real_database() {
 
     let state = AppState::new(
         PgDatabase::new(pool.clone()),
-        local_identity_clients(
+        test_support::local_identity_clients(
             PROJECT.into(),
             http,
             format!("{}/keys", jwks.uri()),
@@ -166,7 +162,7 @@ async fn academic_center_mandate_http_flows_with_real_database() {
         .unwrap(),
     );
 
-    let app = academic_center_router().with_state(state);
+    let app = test_support::academic_center_router().with_state(state);
 
     let tenant = Uuid::new_v4();
     let group = Uuid::new_v4();

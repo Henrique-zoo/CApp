@@ -9,7 +9,7 @@ pub mod handlers;
 
 use axum::{
     Router,
-    routing::{get, patch},
+    routing::{get, patch, post},
 };
 
 use crate::api::state::AppState;
@@ -30,6 +30,7 @@ pub fn news_routes() -> Router<AppState> {
             get(handlers::list_published_news_handler).post(editing::create),
         )
         .route("/news/{id}/publish", patch(handlers::publish_news_handler))
+        .route("/news/{id}/review", post(handlers::review))
         .route("/news/{id}/archive", patch(handlers::archive_news_handler))
         .route(
             "/news/{id}/submit-for-review",

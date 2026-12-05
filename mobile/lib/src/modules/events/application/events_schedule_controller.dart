@@ -18,6 +18,7 @@ final class EventsScheduleController extends ChangeNotifier {
     Set<UuidValue> initialRegisteredEventIds = const {},
     this.currentUserId,
     bool canManageEvents = false,
+    this.canApproveEvents = false,
     Set<UuidValue> manageableAcademicCenterIds = const {},
   }) : _academicCenters = List.unmodifiable(academicCenters),
        // ignore: prefer_initializing_formals
@@ -35,6 +36,9 @@ final class EventsScheduleController extends ChangeNotifier {
 
   /// Identificador do usuário autenticado na sessão atual (`null` se não autenticado).
   final UuidValue? currentUserId;
+
+  /// Permite decidir revisões pendentes no contexto fornecido pela sessão.
+  final bool canApproveEvents;
 
   final bool _canManageAllCenters;
   final Set<UuidValue> _manageableAcademicCenterIds;
@@ -295,6 +299,30 @@ final class EventsScheduleController extends ChangeNotifier {
       );
       _upsertEvent(published, notify: false);
       return published;
+    } finally {
+      _isSavingEvent = false;
+      notifyListeners();
+    }
+  }
+
+  /// Homologa ou rejeita a versão atualmente exibida.
+  Future<PublishedEvent> reviewEvent(
+    PublishedEvent event,
+    bool approved,
+  ) async {
+    if (!canApproveEvents ||
+        event.academicCenterId != _activeAcademicCenter?.id) {
+      throw const EventQueryException(
+        kind: EventQueryFailureKind.permissionDenied,
+        message: 'Você não tem permissão para homologar este evento.',
+      );
+    }
+    _isSavingEvent = true;
+    notifyListeners();
+    try {
+      final updated = await _gateway.reviewEvent(event, approved);
+      _upsertEvent(updated, notify: false);
+      return updated;
     } finally {
       _isSavingEvent = false;
       notifyListeners();

@@ -407,7 +407,7 @@ async fn should_persist_and_retrieve_mandate_with_pg_database() {
     assert_eq!(found.id(), mandate.id());
     assert_eq!(found.academic_center_id(), ca_id);
     assert_eq!(found.created_by_id(), user_id);
-    assert_eq!(found.title(), Some("Gestão 2026"));
+    assert_eq!(found.management_name(), Some("Gestão 2026"));
     assert_eq!(found.start_date(), start_date);
     assert_eq!(found.end_date(), end_date);
     assert_eq!(found.status(), MandateStatus::Active);
@@ -428,17 +428,6 @@ async fn should_persist_and_retrieve_mandate_with_pg_database() {
         .expect("should list all");
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].id(), mandate.id());
-
-    // Testa view plural academic_center_mandates
-    let view_row = sqlx::query(
-        "SELECT COUNT(*) as cnt FROM academic_center_mandates WHERE academic_center_id = $1",
-    )
-    .bind(ca_id)
-    .fetch_one(&db.pool)
-    .await
-    .expect("should query view");
-    let count: i64 = view_row.get("cnt");
-    assert_eq!(count, 1);
 
     db.close().await;
 }
@@ -477,8 +466,9 @@ async fn should_enforce_mandate_database_constraints() {
 
     // 1. Constraint CHECK: end_date <= start_date no SQL
     let invalid_dates_res = sqlx::query(
-        "INSERT INTO academic_center_mandate (academic_center_id, created_by_id, start_date, end_date, status) \
-         VALUES ($1, $2, '2026-12-31', '2026-01-01', 'active')",
+        "WITH management AS (INSERT INTO academic_center_management DEFAULT VALUES RETURNING id)
+         INSERT INTO academic_center_mandate (academic_center_id, management_id, created_by_id, start_date, end_date, status)
+         SELECT $1, id, $2, '2026-12-31'::date, '2026-01-01'::date, 'active' FROM management",
     )
     .bind(ca_id)
     .bind(user_id)
@@ -491,8 +481,9 @@ async fn should_enforce_mandate_database_constraints() {
 
     // 2. Constraint CHECK: status inválido
     let invalid_status_res = sqlx::query(
-        "INSERT INTO academic_center_mandate (academic_center_id, created_by_id, start_date, end_date, status) \
-         VALUES ($1, $2, '2026-01-01', '2026-12-31', 'invalid_status')",
+        "WITH management AS (INSERT INTO academic_center_management DEFAULT VALUES RETURNING id)
+         INSERT INTO academic_center_mandate (academic_center_id, management_id, created_by_id, start_date, end_date, status)
+         SELECT $1, id, $2, '2026-01-01'::date, '2026-12-31'::date, 'invalid_status' FROM management",
     )
     .bind(ca_id)
     .bind(user_id)

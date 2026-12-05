@@ -32,7 +32,7 @@ use backend::{
                 MentorshipMatch, MentorshipParticipant, MentorshipProgram, program::ProgramConfig,
             },
         },
-        infrastructure::{ProvisionalMentorshipAuthorization, VerifiedCourseLookup},
+        infrastructure::{AcademicCenterMentorshipAuthorization, VerifiedCourseLookup},
     },
 };
 use chrono::{DateTime, TimeZone, Utc};
@@ -41,19 +41,19 @@ use uuid::Uuid;
 
 /// Serviço de configuração ligado aos adaptadores PostgreSQL do cenário.
 pub(crate) type ConfigurationService =
-    ProgramConfigurationService<PgDatabase, ProvisionalMentorshipAuthorization>;
+    ProgramConfigurationService<PgDatabase, AcademicCenterMentorshipAuthorization>;
 
 /// Serviço de inscrição ligado aos adaptadores PostgreSQL do cenário.
 pub(crate) type EnrollmentService = ParticipantEnrollmentService<
     PgDatabase,
     PgDatabase,
     VerifiedCourseLookup,
-    ProvisionalMentorshipAuthorization,
+    AcademicCenterMentorshipAuthorization,
 >;
 
 /// Serviço de pareamento manual ligado aos adaptadores PostgreSQL do cenário.
 pub(crate) type PairingService =
-    ManualPairingService<PgDatabase, ProvisionalMentorshipAuthorization>;
+    ManualPairingService<PgDatabase, AcademicCenterMentorshipAuthorization>;
 
 /// Instante das operações de pareamento, depois das inscrições e dentro da vigência.
 pub(crate) fn pairing_time() -> DateTime<Utc> {
@@ -112,7 +112,7 @@ pub(crate) fn service(pool: &PgPool) -> ConfigurationService {
 
     ProgramConfigurationService::new(
         database.clone(),
-        ProvisionalMentorshipAuthorization::new(database),
+        AcademicCenterMentorshipAuthorization::new(database),
     )
 }
 
@@ -124,7 +124,7 @@ pub(crate) fn enrollment_service(pool: &PgPool) -> EnrollmentService {
         database.clone(),
         database.clone(),
         VerifiedCourseLookup::new(database.clone()),
-        ProvisionalMentorshipAuthorization::new(database),
+        AcademicCenterMentorshipAuthorization::new(database),
     )
 }
 
@@ -134,7 +134,7 @@ pub(crate) fn pairing_service(pool: &PgPool) -> PairingService {
 
     ManualPairingService::new(
         database.clone(),
-        ProvisionalMentorshipAuthorization::new(database),
+        AcademicCenterMentorshipAuthorization::new(database),
     )
 }
 

@@ -14,7 +14,7 @@ use crate::{
     modules::{
         identity::api::extractors::{AuthenticatedAccount, AuthenticatedInstitutionalIdentity},
         news::{
-            api::{dto::NewsArticleResponseDto, handlers::map_app_error},
+            api::{dto::NewsArticleResponseDto, handlers},
             application::commands::{CreateNewsArticleCommand, NewNewsStatus},
         },
     },
@@ -83,7 +83,7 @@ pub(super) async fn create(
             Json(NewsArticleResponseDto::from(article)),
         )
             .into_response(),
-        Err(error) => map_app_error(error).into_response(),
+        Err(error) => handlers::map_app_error(error).into_response(),
     }
 }
 
@@ -99,6 +99,6 @@ pub(super) async fn edit(
         .await
     {
         Ok(article) => Json(NewsArticleResponseDto::from(article)).into_response(),
-        Err(error) => map_app_error(error).into_response(),
+        Err(error) => handlers::map_app_error(error).into_response(),
     }
 }

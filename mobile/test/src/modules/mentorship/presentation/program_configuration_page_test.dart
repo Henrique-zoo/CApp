@@ -48,6 +48,9 @@ const _noEffect = ReconfigurationEffect(
 );
 
 final class _Gateway implements ProgramConfigurationGateway {
+  @override
+  Future<List<MentorshipProgram>> listPrograms(String caId) async => [];
+
   _Gateway(this.program);
 
   MentorshipProgram program;

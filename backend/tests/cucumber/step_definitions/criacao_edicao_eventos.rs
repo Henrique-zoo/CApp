@@ -26,10 +26,7 @@ use cucumber::{gherkin::Step, given, then, when};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use super::{
-    consulta_inscricao_eventos::{ca_uuid_from_name, ensure_academic_center_exists},
-    pending_step,
-};
+use super::consulta_inscricao_eventos;
 use crate::support::AppWorld;
 
 /// Permissão exigida para publicar e gerenciar eventos diretamente no CA.
@@ -123,41 +120,6 @@ fn extract_ca_acronym(ca_label: &str) -> String {
 
 /// Garante as tabelas auxiliares usadas pelos cenários de gestão de eventos no banco isolado.
 async fn ensure_bdd_event_tables(pool: &PgPool) {
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS bdd_event_role (
-            id BIGSERIAL PRIMARY KEY,
-            ca_id UUID NOT NULL REFERENCES academic_center(id) ON DELETE CASCADE,
-            name TEXT NOT NULL,
-            UNIQUE (ca_id, name)
-        )",
-    )
-    .execute(pool)
-    .await
-    .expect("deve criar tabela bdd_event_role no banco do cenário");
-
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS bdd_event_role_permission (
-            ca_role_id BIGINT NOT NULL REFERENCES bdd_event_role(id) ON DELETE CASCADE,
-            permission TEXT NOT NULL,
-            PRIMARY KEY (ca_role_id, permission)
-        )",
-    )
-    .execute(pool)
-    .await
-    .expect("deve criar tabela bdd_event_role_permission no banco do cenário");
-
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS bdd_event_management_member (
-            ca_id UUID NOT NULL REFERENCES academic_center(id) ON DELETE CASCADE,
-            user_id UUID NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
-            ca_role_id BIGINT NOT NULL REFERENCES bdd_event_role(id) ON DELETE RESTRICT,
-            PRIMARY KEY (ca_id, user_id)
-        )",
-    )
-    .execute(pool)
-    .await
-    .expect("deve criar tabela bdd_event_management_member no banco do cenário");
-
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS bdd_event_operation_outcome (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -262,11 +224,13 @@ async fn find_ca_id(pool: &PgPool, ca_identifier: &str) -> Uuid {
 }
 
 /// Garante que o cargo exista no CA e retorna seu identificador.
-async fn ensure_role_in_ca(pool: &PgPool, ca_id: Uuid, role_name: &str) -> i64 {
-    sqlx::query_scalar::<_, i64>(
-        "INSERT INTO bdd_event_role (ca_id, name)
-         VALUES ($1, $2)
-         ON CONFLICT (ca_id, name) DO UPDATE SET name = EXCLUDED.name
+async fn ensure_role_in_ca(pool: &PgPool, ca_id: Uuid, role_name: &str) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO academic_center_role
+            (academic_center_id, name, is_standard, is_mandatory, permissions, created_at, updated_at)
+         VALUES ($1, $2, false, false, ARRAY[]::text[], now(), now())
+         ON CONFLICT (academic_center_id, lower(name)) WHERE archived_at IS NULL
+         DO UPDATE SET name = EXCLUDED.name
          RETURNING id",
     )
     .bind(ca_id)
@@ -276,26 +240,56 @@ async fn ensure_role_in_ca(pool: &PgPool, ca_id: Uuid, role_name: &str) -> i64 {
     .expect("deve registrar ou localizar o cargo no CA")
 }
 
-/// Sincroniza a tabela real `ca_event_permissions` a partir dos cargos e permissões configurados no cenário.
-async fn sync_ca_event_permissions(pool: &PgPool) {
-    sqlx::query("DELETE FROM ca_event_permissions WHERE permission = $1")
+async fn assign_event_role(pool: &PgPool, ca_id: Uuid, user_id: Uuid, role_id: Uuid) {
+    let current = sqlx::query_scalar::<_, Uuid>(
+        "SELECT management_id FROM academic_center_mandate WHERE academic_center_id = $1 AND status = 'active'",
+    )
+    .bind(ca_id)
+    .fetch_optional(pool)
+    .await
+    .unwrap();
+    let management_id = match current {
+        Some(id) => id,
+        None => sqlx::query_scalar(
+            "WITH management AS (INSERT INTO academic_center_management DEFAULT VALUES RETURNING id)
+             INSERT INTO academic_center_mandate
+                 (academic_center_id, management_id, created_by_id, start_date, end_date)
+             SELECT $1, id, $2, CURRENT_DATE, CURRENT_DATE + 365 FROM management
+             RETURNING management_id",
+        )
+        .bind(ca_id)
+        .bind(user_id)
+        .fetch_one(pool)
+        .await
+        .unwrap(),
+    };
+
+    sqlx::query(
+        "INSERT INTO academic_center_role_assignment
+            (id, management_id, user_id, academic_center_id, role_id, member_name, role_name, is_active, assigned_at)
+         SELECT gen_random_uuid(), $1, u.id, $2, r.id, u.name, r.name, true, now()
+         FROM app_user u, academic_center_role r
+         WHERE u.id = $3 AND r.id = $4
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(management_id)
+    .bind(ca_id)
+    .bind(user_id)
+    .bind(role_id)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+pub(super) async fn grant_event_management(pool: &PgPool, ca_id: Uuid, user_id: Uuid) {
+    let role_id = ensure_role_in_ca(pool, ca_id, "Diretor de Eventos").await;
+    sqlx::query("UPDATE academic_center_role SET permissions = ARRAY[$2]::text[] WHERE id = $1")
+        .bind(role_id)
         .bind(MANAGE_EVENTS_PERMISSION)
         .execute(pool)
         .await
-        .expect("deve limpar permissões diretas de eventos antes da sincronização");
-
-    sqlx::query(
-        "INSERT INTO ca_event_permissions (academic_center_id, user_id, permission)
-         SELECT DISTINCT m.ca_id, m.user_id, $1
-         FROM bdd_event_management_member m
-         JOIN bdd_event_role_permission p ON p.ca_role_id = m.ca_role_id
-         WHERE p.permission = $1
-         ON CONFLICT (academic_center_id, user_id, permission) DO NOTHING",
-    )
-    .bind(MANAGE_EVENTS_PERMISSION)
-    .execute(pool)
-    .await
-    .expect("deve sincronizar permissões diretas de eventos em ca_event_permissions");
+        .unwrap();
+    assign_event_role(pool, ca_id, user_id, role_id).await;
 }
 
 /// Registra o resultado da última operação sobre eventos no cenário.
@@ -541,8 +535,8 @@ pub(super) async fn academic_center_is_registered(world: &mut AppWorld, ca_name:
     ensure_bdd_event_tables(pool).await;
 
     let acronym = extract_ca_acronym(&ca_name);
-    let ca_id = ca_uuid_from_name(&acronym);
-    ensure_academic_center_exists(pool, ca_id, &ca_name).await;
+    let ca_id = consulta_inscricao_eventos::ca_uuid_from_name(&acronym);
+    consulta_inscricao_eventos::ensure_academic_center_exists(pool, ca_id, &ca_name).await;
 
     sqlx::query("UPDATE academic_center SET name = $2, acronym = $3 WHERE id = $1")
         .bind(ca_id)
@@ -576,17 +570,15 @@ pub(super) async fn role_has_permission(world: &mut AppWorld, role: String, perm
     ensure_bdd_event_tables(pool).await;
 
     sqlx::query(
-        "INSERT INTO bdd_event_role_permission (ca_role_id, permission)
-         SELECT id, $2 FROM bdd_event_role WHERE name = $1
-         ON CONFLICT (ca_role_id, permission) DO NOTHING",
+        "UPDATE academic_center_role
+         SET permissions = array_append(permissions, $2)
+         WHERE name = $1 AND NOT ($2 = ANY(permissions))",
     )
     .bind(role.trim())
     .bind(permission.trim())
     .execute(pool)
     .await
     .expect("deve associar a permissão ao cargo");
-
-    sync_ca_event_permissions(pool).await;
 }
 
 /// Remove a permissão informada do cargo nos Centros Acadêmicos cadastrados.
@@ -599,17 +591,13 @@ pub(super) async fn role_does_not_have_permission(
     ensure_bdd_event_tables(pool).await;
 
     sqlx::query(
-        "DELETE FROM bdd_event_role_permission
-         WHERE permission = $2
-           AND ca_role_id IN (SELECT id FROM bdd_event_role WHERE name = $1)",
+        "UPDATE academic_center_role SET permissions = array_remove(permissions, $2) WHERE name = $1",
     )
     .bind(role.trim())
     .bind(permission.trim())
     .execute(pool)
     .await
     .expect("deve remover a permissão do cargo");
-
-    sync_ca_event_permissions(pool).await;
 }
 
 /// Vincula o estudante ao cargo indicado no Centro Acadêmico.
@@ -626,19 +614,7 @@ pub(super) async fn student_holds_role_in_ca(
     let role_id = ensure_role_in_ca(pool, ca_id, &role).await;
     let user_id = ensure_user_by_email(pool, &student_email).await;
 
-    sqlx::query(
-        "INSERT INTO bdd_event_management_member (ca_id, user_id, ca_role_id)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (ca_id, user_id) DO UPDATE SET ca_role_id = EXCLUDED.ca_role_id",
-    )
-    .bind(ca_id)
-    .bind(user_id)
-    .bind(role_id)
-    .execute(pool)
-    .await
-    .expect("deve vincular o estudante ao cargo no CA");
-
-    sync_ca_event_permissions(pool).await;
+    assign_event_role(pool, ca_id, user_id, role_id).await;
 }
 
 /// Garante que o estudante não possua cargo de gestão no CA indicado.
@@ -674,14 +650,12 @@ async fn student_has_profile_and_not_in_management(
     let ca_id = find_ca_id(pool, &ca).await;
     let user_id = ensure_user_by_email(pool, &student_email).await;
 
-    sqlx::query("DELETE FROM bdd_event_management_member WHERE ca_id = $1 AND user_id = $2")
+    sqlx::query("UPDATE academic_center_role_assignment SET is_active = false, revoked_at = now() WHERE academic_center_id = $1 AND user_id = $2 AND is_active")
         .bind(ca_id)
         .bind(user_id)
         .execute(pool)
         .await
         .expect("deve garantir que o estudante não integre a gestão do CA");
-
-    sync_ca_event_permissions(pool).await;
 }
 
 /// Prepara um evento em rascunho no CA criado pelo autor informado.
@@ -1419,7 +1393,9 @@ fn given_que_a_edicao_de_um_evento_publicado_em_valor_o_retirou_da_agenda_public
     _world: &mut AppWorld,
     _value_1: String,
 ) {
-    pending_step("que a edição de um evento publicado em {string} o retirou da agenda pública");
+    super::pending_step(
+        "que a edição de um evento publicado em {string} o retirou da agenda pública",
+    );
 }
 
 /// Pendente: que existe em {string} um evento no local {string} aguardando homologação.
@@ -1429,7 +1405,9 @@ fn given_que_existe_em_valor_um_evento_no_local_valor_aguardando_homologacao(
     _value_1: String,
     _value_2: String,
 ) {
-    pending_step("que existe em {string} um evento no local {string} aguardando homologação");
+    super::pending_step(
+        "que existe em {string} um evento no local {string} aguardando homologação",
+    );
 }
 
 /// Pendente: que existe em {string} um evento publicado em outro local.
@@ -1438,13 +1416,13 @@ fn given_que_existe_em_valor_um_evento_publicado_em_outro_local(
     _world: &mut AppWorld,
     _value_1: String,
 ) {
-    pending_step("que existe em {string} um evento publicado em outro local");
+    super::pending_step("que existe em {string} um evento publicado em outro local");
 }
 
 /// Pendente: que existe um evento em rascunho no local {string}.
 #[given(regex = r#"^que existe um evento em rascunho no local "([^"]*)"$"#)]
 fn given_que_existe_um_evento_em_rascunho_no_local_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("que existe um evento em rascunho no local {string}");
+    super::pending_step("que existe um evento em rascunho no local {string}");
 }
 
 /// Pendente: que o gestor {string} possui publicação direta de eventos em {string}.
@@ -1454,7 +1432,7 @@ fn given_que_o_gestor_valor_possui_publicacao_direta_de_eventos_em_valor(
     _value_1: String,
     _value_2: String,
 ) {
-    pending_step("que o gestor {string} possui publicação direta de eventos em {string}");
+    super::pending_step("que o gestor {string} possui publicação direta de eventos em {string}");
 }
 
 /// Pendente: que o integrante possui a permissão {string} em {string}.
@@ -1464,13 +1442,13 @@ fn given_que_o_integrante_possui_a_permissao_valor_em_valor(
     _value_1: String,
     _value_2: String,
 ) {
-    pending_step("que o integrante possui a permissão {string} em {string}");
+    super::pending_step("que o integrante possui a permissão {string} em {string}");
 }
 
 /// Pendente: a criação não publica automaticamente o evento.
 #[then(regex = r#"^a criação não publica automaticamente o evento$"#)]
 fn then_a_criacao_nao_publica_automaticamente_o_evento(_world: &mut AppWorld) {
-    pending_step("a criação não publica automaticamente o evento");
+    super::pending_step("a criação não publica automaticamente o evento");
 }
 
 /// Pendente: a opção {string} permanece identificada como seu local.
@@ -1479,79 +1457,79 @@ fn then_a_opcao_valor_permanece_identificada_como_seu_local(
     _world: &mut AppWorld,
     _value_1: String,
 ) {
-    pending_step("a opção {string} permanece identificada como seu local");
+    super::pending_step("a opção {string} permanece identificada como seu local");
 }
 
 /// Pendente: nenhum horário de término é inventado pelo sistema.
 #[then(regex = r#"^nenhum horário de término é inventado pelo sistema$"#)]
 fn then_nenhum_horario_de_termino_e_inventado_pelo_sistema(_world: &mut AppWorld) {
-    pending_step("nenhum horário de término é inventado pelo sistema");
+    super::pending_step("nenhum horário de término é inventado pelo sistema");
 }
 
 /// Pendente: o aplicativo identifica que a publicação exige homologação.
 #[then(regex = r#"^o aplicativo identifica que a publicação exige homologação$"#)]
 fn then_o_aplicativo_identifica_que_a_publicacao_exige_homologacao(_world: &mut AppWorld) {
-    pending_step("o aplicativo identifica que a publicação exige homologação");
+    super::pending_step("o aplicativo identifica que a publicação exige homologação");
 }
 
 /// Pendente: o evento aguarda uma ação explícita de homologação.
 #[then(regex = r#"^o evento aguarda uma ação explícita de homologação$"#)]
 fn then_o_evento_aguarda_uma_acao_explicita_de_homologacao(_world: &mut AppWorld) {
-    pending_step("o evento aguarda uma ação explícita de homologação");
+    super::pending_step("o evento aguarda uma ação explícita de homologação");
 }
 
 /// Pendente: o evento aparece na agenda pública de {string}.
 #[then(regex = r#"^o evento aparece na agenda pública de "([^"]*)"$"#)]
 fn then_o_evento_aparece_na_agenda_publica_de_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("o evento aparece na agenda pública de {string}");
+    super::pending_step("o evento aparece na agenda pública de {string}");
 }
 
 /// Pendente: o evento fica pendente de homologação em {string}.
 #[then(regex = r#"^o evento fica pendente de homologação em "([^"]*)"$"#)]
 fn then_o_evento_fica_pendente_de_homologacao_em_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("o evento fica pendente de homologação em {string}");
+    super::pending_step("o evento fica pendente de homologação em {string}");
 }
 
 /// Pendente: o evento fica pendente de nova homologação.
 #[then(regex = r#"^o evento fica pendente de nova homologação$"#)]
 fn then_o_evento_fica_pendente_de_nova_homologacao(_world: &mut AppWorld) {
-    pending_step("o evento fica pendente de nova homologação");
+    super::pending_step("o evento fica pendente de nova homologação");
 }
 
 /// Pendente: o evento não aparece na agenda pública antes da aprovação.
 #[then(regex = r#"^o evento não aparece na agenda pública antes da aprovação$"#)]
 fn then_o_evento_nao_aparece_na_agenda_publica_antes_da_aprovacao(_world: &mut AppWorld) {
-    pending_step("o evento não aparece na agenda pública antes da aprovação");
+    super::pending_step("o evento não aparece na agenda pública antes da aprovação");
 }
 
 /// Pendente: o evento não é publicado na agenda de {string}.
 #[then(regex = r#"^o evento não é publicado na agenda de "([^"]*)"$"#)]
 fn then_o_evento_nao_e_publicado_na_agenda_de_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("o evento não é publicado na agenda de {string}");
+    super::pending_step("o evento não é publicado na agenda de {string}");
 }
 
 /// Pendente: o evento passa a ficar pendente de homologação.
 #[then(regex = r#"^o evento passa a ficar pendente de homologação$"#)]
 fn then_o_evento_passa_a_ficar_pendente_de_homologacao(_world: &mut AppWorld) {
-    pending_step("o evento passa a ficar pendente de homologação");
+    super::pending_step("o evento passa a ficar pendente de homologação");
 }
 
 /// Pendente: o evento retorna à agenda pública com os dados homologados.
 #[then(regex = r#"^o evento retorna à agenda pública com os dados homologados$"#)]
 fn then_o_evento_retorna_a_agenda_publica_com_os_dados_homologados(_world: &mut AppWorld) {
-    pending_step("o evento retorna à agenda pública com os dados homologados");
+    super::pending_step("o evento retorna à agenda pública com os dados homologados");
 }
 
 /// Pendente: o evento é publicado na agenda de {string}.
 #[then(regex = r#"^o evento é publicado na agenda de "([^"]*)"$"#)]
 fn then_o_evento_e_publicado_na_agenda_de_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("o evento é publicado na agenda de {string}");
+    super::pending_step("o evento é publicado na agenda de {string}");
 }
 
 /// Pendente: o evento é registrado sem horário de término.
 #[then(regex = r#"^o evento é registrado sem horário de término$"#)]
 fn then_o_evento_e_registrado_sem_horario_de_termino(_world: &mut AppWorld) {
-    pending_step("o evento é registrado sem horário de término");
+    super::pending_step("o evento é registrado sem horário de término");
 }
 
 /// Pendente: o local do evento fica associado ao espaço do CA {string}.
@@ -1560,37 +1538,37 @@ fn then_o_local_do_evento_fica_associado_ao_espaco_do_ca_valor(
     _world: &mut AppWorld,
     _value_1: String,
 ) {
-    pending_step("o local do evento fica associado ao espaço do CA {string}");
+    super::pending_step("o local do evento fica associado ao espaço do CA {string}");
 }
 
 /// Pendente: o proponente pode identificar que a publicação foi rejeitada.
 #[then(regex = r#"^o proponente pode identificar que a publicação foi rejeitada$"#)]
 fn then_o_proponente_pode_identificar_que_a_publicacao_foi_rejeitada(_world: &mut AppWorld) {
-    pending_step("o proponente pode identificar que a publicação foi rejeitada");
+    super::pending_step("o proponente pode identificar que a publicação foi rejeitada");
 }
 
 /// Pendente: permanece fora da agenda pública.
 #[then(regex = r#"^permanece fora da agenda pública$"#)]
 fn then_permanece_fora_da_agenda_publica(_world: &mut AppWorld) {
-    pending_step("permanece fora da agenda pública");
+    super::pending_step("permanece fora da agenda pública");
 }
 
 /// Pendente: sai da agenda pública até que a alteração seja aprovada.
 #[then(regex = r#"^sai da agenda pública até que a alteração seja aprovada$"#)]
 fn then_sai_da_agenda_publica_ate_que_a_alteracao_seja_aprovada(_world: &mut AppWorld) {
-    pending_step("sai da agenda pública até que a alteração seja aprovada");
+    super::pending_step("sai da agenda pública até que a alteração seja aprovada");
 }
 
 /// Pendente: aprova a alteração do evento.
 #[when(regex = r#"^aprova a alteração do evento$"#)]
 fn when_aprova_a_alteracao_do_evento(_world: &mut AppWorld) {
-    pending_step("aprova a alteração do evento");
+    super::pending_step("aprova a alteração do evento");
 }
 
 /// Pendente: aprova a publicação do evento.
 #[when(regex = r#"^aprova a publicação do evento$"#)]
 fn when_aprova_a_publicacao_do_evento(_world: &mut AppWorld) {
-    pending_step("aprova a publicação do evento");
+    super::pending_step("aprova a publicação do evento");
 }
 
 /// Pendente: cria e publica diretamente um evento válido em um local diferente do ambiente físico do próprio CA.
@@ -1600,7 +1578,7 @@ fn when_aprova_a_publicacao_do_evento(_world: &mut AppWorld) {
 fn when_cria_e_publica_diretamente_um_evento_valido_em_um_local_diferente_do_ambiente_fisico_do_proprio_ca(
     _world: &mut AppWorld,
 ) {
-    pending_step(
+    super::pending_step(
         "cria e publica diretamente um evento válido em um local diferente do ambiente físico do próprio CA",
     );
 }
@@ -1611,7 +1589,7 @@ fn when_cria_um_evento_valido_com_o_local_valor_e_solicita_a_publicacao(
     _world: &mut AppWorld,
     _value_1: String,
 ) {
-    pending_step("cria um evento válido com o local {string} e solicita a publicação");
+    super::pending_step("cria um evento válido com o local {string} e solicita a publicação");
 }
 
 /// Pendente: cria um evento válido com o local {string} e solicita a publicação direta.
@@ -1620,7 +1598,9 @@ fn when_cria_um_evento_valido_com_o_local_valor_e_solicita_a_publicacao_direta(
     _world: &mut AppWorld,
     _value_1: String,
 ) {
-    pending_step("cria um evento válido com o local {string} e solicita a publicação direta");
+    super::pending_step(
+        "cria um evento válido com o local {string} e solicita a publicação direta",
+    );
 }
 
 /// Pendente: o gestor com publicação direta solicita a publicação desse rascunho em {string}.
@@ -1631,7 +1611,9 @@ fn when_o_gestor_com_publicacao_direta_solicita_a_publicacao_desse_rascunho_em_v
     _world: &mut AppWorld,
     _value_1: String,
 ) {
-    pending_step("o gestor com publicação direta solicita a publicação desse rascunho em {string}");
+    super::pending_step(
+        "o gestor com publicação direta solicita a publicação desse rascunho em {string}",
+    );
 }
 
 /// Pendente: o gestor {string} altera o local para {string}.
@@ -1641,7 +1623,7 @@ fn when_o_gestor_valor_altera_o_local_para_valor(
     _value_1: String,
     _value_2: String,
 ) {
-    pending_step("o gestor {string} altera o local para {string}");
+    super::pending_step("o gestor {string} altera o local para {string}");
 }
 
 /// Pendente: o gestor {string} seleciona {string} como local de um evento válido.
@@ -1651,11 +1633,11 @@ fn when_o_gestor_valor_seleciona_valor_como_local_de_um_evento_valido(
     _value_1: String,
     _value_2: String,
 ) {
-    pending_step("o gestor {string} seleciona {string} como local de um evento válido");
+    super::pending_step("o gestor {string} seleciona {string} como local de um evento válido");
 }
 
 /// Pendente: rejeita a publicação do evento.
 #[when(regex = r#"^rejeita a publicação do evento$"#)]
 fn when_rejeita_a_publicacao_do_evento(_world: &mut AppWorld) {
-    pending_step("rejeita a publicação do evento");
+    super::pending_step("rejeita a publicação do evento");
 }

@@ -12,3 +12,5 @@ export 'presentation/participation_page.dart' show ParticipationPage;
 export 'presentation/participants_management_page.dart'
     show ParticipantsManagementPage;
 export 'presentation/manual_pairing_page.dart' show ManualPairingPage;
+export 'presentation/mentorship_management_page.dart'
+    show MentorshipManagementPage;

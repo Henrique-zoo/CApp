@@ -16,26 +16,34 @@ use axum::{
 use backend::{
     api::{
         auth::{
-            ActiveCaContext, ApproveEventsPermission, ApproveNewsPermission,
+            self, ActiveCaContext, ApproveEventsPermission, ApproveNewsPermission,
             ManageMembersPermission, PublishEventsDirectPermission, PublishNewsDirectPermission,
-            RequirePermission, require_permission_middleware,
+            RequirePermission,
         },
-        state::AppState,
+        state::{AppState, Clients},
     },
-    modules::ca::{
-        application::{
-            ports::{
-                AuthorizationServiceError, AuthorizationServicePort, RoleAssignmentRepositoryPort,
-                RoleRepositoryPort,
+    infrastructure::database::PgDatabase,
+    modules::{
+        ca::{
+            application::{
+                ports::{
+                    AuthorizationServiceError, AuthorizationServicePort,
+                    RoleAssignmentRepositoryPort, RoleRepositoryPort,
+                },
+                services::authorization_service::{
+                    AuthorizationService, CACC_DIDACTIC_ID, CAER_DIDACTIC_ID,
+                    DIRETOR_COMUNICACAO_USER_ID, DIRETOR_EVENTOS_USER_ID, PRESIDENTE_CAER_USER_ID,
+                    STUDENT_WITHOUT_ROLE_USER_ID,
+                },
             },
-            services::authorization_service::{
-                AuthorizationService, CACC_DIDACTIC_ID, CAER_DIDACTIC_ID,
-                DIRETOR_COMUNICACAO_USER_ID, DIRETOR_EVENTOS_USER_ID, PRESIDENTE_CAER_USER_ID,
-                STUDENT_WITHOUT_ROLE_USER_ID,
+            domain::entities::{Permission, Role, Scope},
+            infrastructure::repository::{
+                InMemoryRoleAssignmentRepository, InMemoryRoleRepository,
             },
         },
-        domain::entities::{Permission, Role, Scope},
-        infrastructure::repository::{InMemoryRoleAssignmentRepository, InMemoryRoleRepository},
+        identity::infrastructure::{
+            firebase::FirebaseTokenVerifier, microsoft::MicrosoftGraphClient,
+        },
     },
 };
 use serde_json::Value;
@@ -49,16 +57,10 @@ fn create_test_state(auth_service: Arc<dyn AuthorizationServicePort>) -> AppStat
         .connect_lazy("postgres://capp:capp@localhost:5432/capp")
         .expect("pool preguiçoso para testes");
     let mut state = AppState::new(
-        backend::infrastructure::database::PgDatabase::new(pool),
-        backend::api::state::Clients::new(
-            backend::modules::identity::infrastructure::firebase::FirebaseTokenVerifier::new(
-                "capp-qa".into(),
-                reqwest::Client::new(),
-            )
-            .unwrap(),
-            backend::modules::identity::infrastructure::microsoft::MicrosoftGraphClient::new(
-                reqwest::Client::new(),
-            ),
+        PgDatabase::new(pool),
+        Clients::new(
+            FirebaseTokenVerifier::new("capp-qa".into(), reqwest::Client::new()).unwrap(),
+            MicrosoftGraphClient::new(reqwest::Client::new()),
         ),
     );
     state.authorization = auth_service;
@@ -406,7 +408,8 @@ async fn test_axum_require_permission_middleware() {
         .layer(from_fn(move |req, next| {
             let auth = auth_service_clone.clone();
             async move {
-                require_permission_middleware(auth, Permission::PublishNewsDirect, req, next).await
+                auth::require_permission_middleware(auth, Permission::PublishNewsDirect, req, next)
+                    .await
             }
         }));
 

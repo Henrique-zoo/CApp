@@ -14,14 +14,18 @@ use uuid::Uuid;
 
 use crate::{
     api::state::AppState,
-    modules::news::{
-        api::dto::{
-            ArchiveNewsRequestDto, ErrorResponseDto, ListNewsQueryParams, NewsArticleResponseDto,
-            PublishNewsRequestDto, SubmitForReviewRequestDto,
-        },
-        application::{
-            ArchiveNewsArticleCommand, NewsApplicationError, PublishNewsArticleCommand,
-            SubmitForReviewNewsArticleCommand,
+    modules::{
+        identity::api::extractors::AuthenticatedAccount,
+        news::{
+            api::dto::{
+                ArchiveNewsRequestDto, ErrorResponseDto, ListNewsQueryParams,
+                NewsArticleResponseDto, PublishNewsRequestDto, ReviewNewsRequest,
+                SubmitForReviewRequestDto,
+            },
+            application::{
+                ArchiveNewsArticleCommand, NewsApplicationError, PublishNewsArticleCommand,
+                SubmitForReviewNewsArticleCommand,
+            },
         },
     },
 };
@@ -37,7 +41,7 @@ async fn authenticate_actor(
         return extract_actor_id(headers, _body_actor_id);
     }
 
-    crate::modules::identity::api::extractors::AuthenticatedAccount::authenticate(headers, state)
+    AuthenticatedAccount::authenticate(headers, state)
         .await
         .map(|account| account.account_id())
         .map_err(|error| {
@@ -288,6 +292,7 @@ pub async fn submit_for_review_handler(
 /// Se o parâmetro `ca_id` estiver ausente, responde HTTP 400 Bad Request.
 pub async fn list_published_news_handler(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Query(params): Query<ListNewsQueryParams>,
 ) -> Response {
     let ca_id = match params.ca_id {
@@ -305,7 +310,16 @@ pub async fn list_published_news_handler(
     };
 
     let service = state.news_service();
-    match service.list_published_news_by_ca(ca_id).await {
+    let articles = if params.pending_review {
+        let actor = match authenticate_actor(&state, &headers, None).await {
+            Ok(actor) => actor,
+            Err(error) => return error.into_response(),
+        };
+        service.pending_for_review(ca_id, actor).await
+    } else {
+        service.list_published_news_by_ca(ca_id).await
+    };
+    match articles {
         Ok(articles) => {
             let dtos: Vec<NewsArticleResponseDto> = articles
                 .into_iter()
@@ -314,6 +328,23 @@ pub async fn list_published_news_handler(
             (StatusCode::OK, Json(dtos)).into_response()
         }
         Err(err) => map_app_error(err).into_response(),
+    }
+}
+
+/// Recebe uma decisão autenticada para a revisão vista pelo homologador.
+pub(super) async fn review(
+    State(state): State<AppState>,
+    actor: AuthenticatedAccount,
+    Path(id): Path<Uuid>,
+    Json(request): Json<ReviewNewsRequest>,
+) -> Response {
+    match state
+        .news_service()
+        .review(id, actor.account_id(), request.revision, request.approved)
+        .await
+    {
+        Ok(article) => Json(NewsArticleResponseDto::from(article)).into_response(),
+        Err(error) => map_app_error(error).into_response(),
     }
 }
 
@@ -349,9 +380,18 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::modules::news::{
-        domain::{NewsArticle, NewsStatus},
-        infrastructure::{InMemoryNewsRepository, StaticRoleNewsAuthorization},
+    use crate::{
+        api::state::Clients,
+        infrastructure::database::PgDatabase,
+        modules::{
+            identity::infrastructure::{
+                firebase::FirebaseTokenVerifier, microsoft::MicrosoftGraphClient,
+            },
+            news::{
+                domain::{NewsArticle, NewsStatus},
+                infrastructure::{InMemoryNewsRepository, StaticRoleNewsAuthorization},
+            },
+        },
     };
 
     fn preparar_app_teste(
@@ -368,16 +408,10 @@ mod tests {
             .unwrap();
 
         let mut state = AppState::new(
-            crate::infrastructure::database::PgDatabase::new(pool),
-            crate::api::state::Clients::new(
-                crate::modules::identity::infrastructure::firebase::FirebaseTokenVerifier::new(
-                    "capp-qa".into(),
-                    reqwest::Client::new(),
-                )
-                .unwrap(),
-                crate::modules::identity::infrastructure::microsoft::MicrosoftGraphClient::new(
-                    reqwest::Client::new(),
-                ),
+            PgDatabase::new(pool),
+            Clients::new(
+                FirebaseTokenVerifier::new("capp-qa".into(), reqwest::Client::new()).unwrap(),
+                MicrosoftGraphClient::new(reqwest::Client::new()),
             ),
         );
         state.news_repository = repo.clone();
@@ -398,16 +432,10 @@ mod tests {
             .unwrap();
 
         let mut state = AppState::new(
-            crate::infrastructure::database::PgDatabase::new(pool),
-            crate::api::state::Clients::new(
-                crate::modules::identity::infrastructure::firebase::FirebaseTokenVerifier::new(
-                    "capp-qa".into(),
-                    reqwest::Client::new(),
-                )
-                .unwrap(),
-                crate::modules::identity::infrastructure::microsoft::MicrosoftGraphClient::new(
-                    reqwest::Client::new(),
-                ),
+            PgDatabase::new(pool),
+            Clients::new(
+                FirebaseTokenVerifier::new("capp-qa".into(), reqwest::Client::new()).unwrap(),
+                MicrosoftGraphClient::new(reqwest::Client::new()),
             ),
         );
         state.news_repository = repo;

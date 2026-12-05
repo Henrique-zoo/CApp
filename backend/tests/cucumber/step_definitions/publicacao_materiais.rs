@@ -14,7 +14,10 @@ use uuid::Uuid;
 
 use crate::support::{
     AppWorld,
-    materials::{MaterialsScenario, ScenarioStorage, fixtures},
+    materials::{
+        MaterialsScenario, ScenarioStorage,
+        fixtures::{self, Fixture},
+    },
 };
 
 fn scenario(world: &mut AppWorld) -> &mut MaterialsScenario {
@@ -28,7 +31,7 @@ fn scenario(world: &mut AppWorld) -> &mut MaterialsScenario {
 async fn active_material_center(world: &mut AppWorld, active: String) {
     let ca_names = [active, "CA de Matemática".into()];
     let discipline_names = ["Cálculo I".into(), "Direito Constitucional".into()];
-    let fixture = fixtures::Fixture::new(
+    let fixture = Fixture::new(
         world.database_pool(),
         ca_names.each_ref().map(String::as_str),
         discipline_names.each_ref().map(String::as_str),

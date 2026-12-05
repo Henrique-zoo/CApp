@@ -167,6 +167,23 @@ final class BackendEventsGateway implements EventsGateway {
   }
 
   @override
+  Future<PublishedEvent> reviewEvent(
+    PublishedEvent event,
+    bool approved,
+  ) async {
+    try {
+      return _mapDtoToDomain(
+        await _api.reviewEvent(event.id, event.revision, approved),
+      );
+    } on DioException catch (error) {
+      throw _mapDioException(
+        error,
+        fallbackMessage: 'Não foi possível homologar o evento.',
+      );
+    }
+  }
+
+  @override
   Future<PublishedEvent> publishEventDirectly({
     required UuidValue academicCenterId,
     required UuidValue eventId,
@@ -252,6 +269,7 @@ final class BackendEventsGateway implements EventsGateway {
     title: dto.title,
     description: dto.description,
     location: dto.location,
+    revision: dto.revision,
     startsAt: dto.startsAt,
     endsAt: dto.endsAt,
     status: EventPublicationStatus.fromWire(dto.status),

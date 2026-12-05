@@ -170,6 +170,16 @@ final class DemandsController extends ChangeNotifier {
   }
 
   /// Alterna entre o fórum institucional e o fórum do espaço físico.
+  /// Abre a caixa de notificações da conta autenticada.
+  Future<List<DemandNotification>> listNotifications({
+    required int limit,
+    required int offset,
+  }) => _gateway.listNotifications(limit: limit, offset: offset);
+
+  /// Confirma a leitura antes de mostrar a demanda vinculada à notificação.
+  Future<void> markNotificationRead(UuidValue id) =>
+      _gateway.markNotificationRead(id);
+
   Future<void> selectForum(DemandForum forum) async {
     if (_selectedForum == forum && _listFailure == null) return;
     _selectedForum = forum;

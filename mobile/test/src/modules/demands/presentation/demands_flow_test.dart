@@ -230,8 +230,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(DemandDetailPage), findsOneWidget);
-      expect(find.text('Histórico de status'), findsOneWidget);
-      expect(find.text('Registro inicial: Aberta'), findsOneWidget);
+      expect(find.text('Linha do tempo'), findsOneWidget);
+      expect(find.text('Demanda registrada'), findsOneWidget);
 
       final commentField = find.widgetWithText(
         TextFormField,
@@ -343,12 +343,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.forum_outlined));
+      await tester.tap(find.byIcon(Icons.apartment_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Demandas'));
       await tester.pumpAndSettle();
 
       expect(find.text('Demanda na navegação principal'), findsOneWidget);
       expect(find.byType(DemandsHome), findsOneWidget);
 
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await tester.tap(
         find.descendant(
           of: find.byType(NavigationBar),

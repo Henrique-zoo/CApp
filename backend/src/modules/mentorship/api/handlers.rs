@@ -25,28 +25,42 @@ use crate::{
         mentorship::{
             api::{
                 dto::{ConfiguredProgramResponse, ProgramConfigurationRequest, ProgramResponse},
-                error::configuration_body_error,
+                error,
             },
             application::{
                 commands::{CloseProgram, ConfigureProgram, CreateProgram, OpenProgram},
                 queries::GetProgramConfiguration,
                 services::ProgramConfigurationService,
             },
-            infrastructure::ProvisionalMentorshipAuthorization,
+            infrastructure::AcademicCenterMentorshipAuthorization,
         },
     },
 };
 
-type Service = ProgramConfigurationService<PgDatabase, ProvisionalMentorshipAuthorization>;
+type Service = ProgramConfigurationService<PgDatabase, AcademicCenterMentorshipAuthorization>;
 
-/// Monta o serviço sobre o PostgreSQL compartilhado e a autorização provisória.
-///
-/// Quando o RBAC existir, só esta função troca a implementação da porta.
+/// Monta o serviço sobre PostgreSQL e os cargos vigentes do CA.
 fn service(state: &AppState) -> Service {
     ProgramConfigurationService::new(
         state.pg_database.clone(),
-        ProvisionalMentorshipAuthorization::new(state.pg_database.clone()),
+        AcademicCenterMentorshipAuthorization::new(state.pg_database.clone()),
     )
+}
+
+/// Lista os programas cadastrados no CA para a conta que tem permissão de gestão.
+pub(super) async fn list_programs(
+    State(state): State<AppState>,
+    account: AuthenticatedAccount,
+    Path(ca_id): Path<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let programs = service(&state)
+        .list_programs(account.account_id(), ca_id)
+        .await?;
+    let programs = programs
+        .iter()
+        .map(ProgramResponse::from)
+        .collect::<Vec<_>>();
+    Ok(no_store(Json(serde_json::json!({ "programs": programs }))))
 }
 
 /// `POST /ca/{ca_id}/mentorship/programs`: cria o programa em rascunho.
@@ -58,7 +72,7 @@ pub(super) async fn create_program(
     Path(ca_id): Path<Uuid>,
     body: Result<Json<ProgramConfigurationRequest>, JsonRejection>,
 ) -> ApiResult<impl IntoResponse> {
-    let Json(request) = body.map_err(configuration_body_error)?;
+    let Json(request) = body.map_err(error::configuration_body_error)?;
     let program = service(&state)
         .create(CreateProgram {
             actor: account.account_id(),
@@ -100,7 +114,7 @@ pub(super) async fn configure_program(
     Path(program_id): Path<Uuid>,
     body: Result<Json<ProgramConfigurationRequest>, JsonRejection>,
 ) -> ApiResult<impl IntoResponse> {
-    let Json(request) = body.map_err(configuration_body_error)?;
+    let Json(request) = body.map_err(error::configuration_body_error)?;
     let configured = service(&state)
         .configure(ConfigureProgram {
             actor: account.account_id(),

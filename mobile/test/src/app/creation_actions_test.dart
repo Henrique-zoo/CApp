@@ -93,6 +93,21 @@ void main() {
         await tester.tap(find.text('Ciência da Computação'));
         await tester.tap(find.text('Confirmar cursos'));
         await tester.pumpAndSettle();
+        final managementName = find.widgetWithText(
+          TextFormField,
+          'Nome da gestão (opcional)',
+        );
+        await tester.ensureVisible(managementName);
+        await tester.enterText(managementName, 'Gestão Ada');
+        final startDate = find.widgetWithText(
+          TextFormField,
+          'Início do mandato',
+        );
+        final endDate = find.widgetWithText(TextFormField, 'Fim do mandato');
+        await tester.ensureVisible(startDate);
+        await tester.enterText(startDate, '2025-02-01');
+        await tester.ensureVisible(endDate);
+        await tester.enterText(endDate, '2026-01-31');
         final create = find.widgetWithText(FilledButton, 'Criar CA');
         await tester.ensureVisible(create);
         await tester.tap(create);
@@ -118,16 +133,50 @@ void main() {
         await tester.tap(find.widgetWithText(ListTile, 'Marta'));
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(create);
+        final addPresident = find.descendant(
+          of: president,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is IconButton &&
+                widget.tooltip == 'Adicionar integrante',
+          ),
+        );
+        expect(tester.widget<IconButton>(addPresident).onPressed, isNull);
+
+        final createRole = find.text('Criar cargo');
+        await tester.ensureVisible(createRole);
+        await tester.tap(createRole);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Nome do cargo'),
+          'Comunicação',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Limite de integrantes'),
+          '2',
+        );
+        await tester.pump();
+        await tester.tap(find.widgetWithText(FilledButton, 'Adicionar cargo'));
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          create,
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.tap(create);
         await tester.pumpAndSettle();
 
         expect(ca.created?.name, 'Centro de Computação');
         expect(ca.created?.acronym, isNull);
         expect(ca.created?.courseIds, [_courseId]);
+        expect(ca.created?.mandateStartDate, '2025-02-01');
+        expect(ca.created?.mandateEndDate, '2026-01-31');
+        expect(ca.created?.managementName, 'Gestão Ada');
         final roles = ca.created!.initialManagement;
         expect(roles.first.members.single.id, _presidentId);
         expect(roles.last.members, isEmpty);
+        expect(roles.last.maxMembers, 2);
         expect(
           roles.expand((role) => role.members).map((member) => member.id),
           isNot(contains(author)),

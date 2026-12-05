@@ -40,7 +40,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('aba Apadrinhamento só existe com a configuração composta', (
+  testWidgets('abre a configuração de apadrinhamento pela página do CA', (
     tester,
   ) async {
     final h = IdentityHarness();
@@ -59,14 +59,19 @@ void main() {
       await tester.tap(find.text('Entrar com Microsoft'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(NavigationDestination), findsNWidgets(3));
+      expect(find.byType(NavigationDestination), findsNWidgets(5));
+      expect(find.byIcon(Icons.group_outlined), findsNothing);
       expect(find.text('Configuração do apadrinhamento'), findsNothing);
 
-      await tester.tap(find.byIcon(Icons.group_outlined));
+      await tester.tap(find.byIcon(Icons.apartment_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Configurar apadrinhamento'));
       await tester.pumpAndSettle();
       expect(find.text('Configuração do apadrinhamento'), findsOneWidget);
       expect(find.text('Eleição do Centro Acadêmico'), findsNothing);
 
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await openAccount(tester);
       expect(find.byType(AccountPage), findsOneWidget);
     } finally {
@@ -101,8 +106,11 @@ void main() {
       expect(find.text('Eleição do Centro Acadêmico'), findsOneWidget);
       expect(find.byType(AccountPage), findsNothing);
       expect(find.byType(NavigationBar), findsOneWidget);
-      expect(find.byIcon(Icons.school_outlined), findsNothing);
       expect(find.byType(LimitedStudentAccessNotice), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.apartment_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('Materiais'), findsNothing);
 
       await openAccount(tester);
 
@@ -152,9 +160,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Acervo estudantil'), findsNothing);
-      await tester.tap(find.byIcon(Icons.school_outlined));
+      await tester.tap(find.byIcon(Icons.apartment_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Materiais'));
       await tester.pumpAndSettle();
       expect(find.text('Acervo estudantil'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await openAccount(tester);
       expect(find.byType(AccountPage), findsOneWidget);
     } finally {

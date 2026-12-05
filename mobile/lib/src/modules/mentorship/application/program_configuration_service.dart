@@ -23,6 +23,10 @@ final class ProgramConfigurationService {
 
   final ProgramConfigurationGateway _gateway;
 
+  /// Consulta os programas da gestão do CA, incluindo rascunhos e encerrados.
+  Future<List<MentorshipProgram>> listPrograms(String caId) =>
+      _gateway.listPrograms(caId);
+
   /// Cria um programa em rascunho para o CA [caId].
   ///
   /// Lança [ProgramConfigurationFailure] com `invalidConfiguration` se

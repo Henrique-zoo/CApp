@@ -9,8 +9,28 @@ import '../models/demand_comment.dart';
 import '../models/demand_forum.dart';
 import '../models/demand_status.dart';
 
+/// Notificação da conta sobre uma atualização ou resposta em uma demanda.
+typedef DemandNotification = ({
+  UuidValue id,
+  UuidValue demandId,
+  UuidValue academicCenterId,
+  String title,
+  String message,
+  DateTime createdAt,
+  DateTime? readAt,
+});
+
 /// Porta consumida pelos casos de uso e controlador do módulo de demandas.
 abstract interface class DemandsGateway {
+  /// Consulta notificações da conta, inclusive as de outros CAs.
+  Future<List<DemandNotification>> listNotifications({
+    required int limit,
+    required int offset,
+  });
+
+  /// Confirma no servidor a leitura de uma notificação.
+  Future<void> markNotificationRead(UuidValue id);
+
   /// Lista as demandas de um Centro Acadêmico aplicando filtros opcionais.
   Future<List<Demand>> listDemands({
     required UuidValue academicCenterId,

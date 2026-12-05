@@ -28,6 +28,14 @@ final class BackendProgramConfigurationGateway
   final MentorshipApi _api;
 
   @override
+  Future<List<MentorshipProgram>> listPrograms(String caId) => _request(
+    () async {
+      final programs = await _api.listPrograms(UuidValue.withValidation(caId));
+      return programs.map(_toProgram).toList(growable: false);
+    },
+  );
+
+  @override
   Future<MentorshipProgram> create(String caId, ProgramConfiguration config) =>
       _request(() async {
         final response = await _api.createProgram(

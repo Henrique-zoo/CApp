@@ -66,6 +66,12 @@ impl From<AcademicCenterApplicationError> for ApiError {
                 error.to_string(),
                 None,
             ),
+            AcademicCenterApplicationError::InvalidInitialMandate(_) => Self::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_initial_mandate",
+                error.to_string(),
+                None,
+            ),
             AcademicCenterApplicationError::UnknownRoleTemplate => Self::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "unknown_role_template",
@@ -74,6 +80,9 @@ impl From<AcademicCenterApplicationError> for ApiError {
             ),
             AcademicCenterApplicationError::InvalidRoleName
             | AcademicCenterApplicationError::InvalidRolePermissions
+            | AcademicCenterApplicationError::InvalidManagementName(_)
+            | AcademicCenterApplicationError::InvalidRoleCapacity
+            | AcademicCenterApplicationError::RoleCapacityExceeded { .. }
             | AcademicCenterApplicationError::DuplicateRoleAssignment
             | AcademicCenterApplicationError::InitialPresidentRequired => Self::new(
                 StatusCode::UNPROCESSABLE_ENTITY,

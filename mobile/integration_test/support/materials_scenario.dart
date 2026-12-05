@@ -253,7 +253,8 @@ final class MaterialsScenario {
   Future<void> openMaterials() async {
     await _mount();
     if (find.byType(MaterialsPage).evaluate().isEmpty) {
-      await tap(find.byIcon(Icons.school_outlined));
+      await tap(find.byIcon(Icons.apartment_outlined));
+      await tap(find.text('Materiais'));
       expect(find.byType(MaterialsPage), findsOneWidget);
       await selectCenter(activeCenter);
     }
@@ -266,6 +267,8 @@ final class MaterialsScenario {
   }
 
   Future<void> leaveMaterials() async {
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await tap(find.byIcon(Icons.home_outlined));
     expect(find.byType(MaterialsPage), findsNothing);
     selectedDiscipline = null;

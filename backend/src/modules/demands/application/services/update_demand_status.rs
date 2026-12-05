@@ -19,7 +19,7 @@ use crate::modules::demands::{
     domain::{
         entities::{Demand, DemandError, DemandForum, DemandStatus},
         events::DemandStatusUpdatedEvent,
-        rules::validate_comment,
+        rules,
     },
 };
 
@@ -88,7 +88,7 @@ where
         if trimmed_opinion.is_empty() {
             return Err(DemandApplicationError::OpinionRequired);
         }
-        validate_comment(trimmed_opinion)?;
+        rules::validate_comment(trimmed_opinion)?;
 
         let affiliation = self
             .affiliation_port

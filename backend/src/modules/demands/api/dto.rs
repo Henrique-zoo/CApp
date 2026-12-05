@@ -3,9 +3,9 @@
 //! Encapsula os payloads JSON de requisição e resposta do módulo de demandas,
 //! mantendo o domínio estritamente livre de dependências de serialização.
 
-use crate::modules::demands::domain::entities::Demand;
 use crate::modules::demands::domain::entities::DemandComment;
 use crate::modules::demands::domain::entities::DemandNotification;
+use crate::modules::demands::domain::entities::{Demand, DemandStatusHistoryEntry};
 use chrono::DateTime;
 use chrono::Utc;
 use serde::Deserialize;
@@ -113,10 +113,8 @@ pub struct DemandStatusHistoryResponse {
     /// Instante UTC da alteração de status.
     pub created_at: DateTime<Utc>,
 }
-impl From<&crate::modules::demands::domain::entities::DemandStatusHistoryEntry>
-    for DemandStatusHistoryResponse
-{
-    fn from(entry: &crate::modules::demands::domain::entities::DemandStatusHistoryEntry) -> Self {
+impl From<&DemandStatusHistoryEntry> for DemandStatusHistoryResponse {
+    fn from(entry: &DemandStatusHistoryEntry) -> Self {
         Self {
             id: entry.id(),
             demand_id: entry.demand_id(),
@@ -129,10 +127,8 @@ impl From<&crate::modules::demands::domain::entities::DemandStatusHistoryEntry>
         }
     }
 }
-impl From<crate::modules::demands::domain::entities::DemandStatusHistoryEntry>
-    for DemandStatusHistoryResponse
-{
-    fn from(entry: crate::modules::demands::domain::entities::DemandStatusHistoryEntry) -> Self {
+impl From<DemandStatusHistoryEntry> for DemandStatusHistoryResponse {
+    fn from(entry: DemandStatusHistoryEntry) -> Self {
         Self::from(&entry)
     }
 }

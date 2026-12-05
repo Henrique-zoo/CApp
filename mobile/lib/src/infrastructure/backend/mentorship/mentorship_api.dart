@@ -54,6 +54,19 @@ final class MentorshipApi {
 
   final Dio _dio;
 
+  /// Lista os programas do CA que a conta tem permissão para gerenciar.
+  Future<List<ProgramResponse>> listPrograms(UuidValue caId) async {
+    final data = await _send(
+      'GET',
+      '/ca/${_id(caId)}/mentorship/programs',
+      expectedStatus: 200,
+    );
+    return (data['programs'] as List)
+        .cast<Map<String, dynamic>>()
+        .map(ProgramResponse.fromJson)
+        .toList(growable: false);
+  }
+
   /// Cria um programa em rascunho para o CA [caId] com a [request] inicial.
   ///
   /// Retorna o programa criado (HTTP 201). Lança [DioException] para falhas de

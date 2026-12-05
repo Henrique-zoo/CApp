@@ -29,8 +29,7 @@
 //!
 //! Todas exigem conta autenticada. Configuração, abertura, encerramento,
 //! listagem e remoção de participantes e pareamento exigem a permissão "Gerenciar o
-//! apadrinhamento", hoje decidida pela regra provisória (criador do programa ou
-//! do CA), que não é RBAC; as demais dependem apenas da elegibilidade
+//! apadrinhamento" na gestão vigente do CA. As demais dependem da elegibilidade
 //! estudantil da conta. Recusas: 401 sem credencial, 403 sem permissão
 //! (`mentorship_forbidden`) ou sem elegibilidade (`mentorship_not_eligible`, com
 //! `details.reason` `not_verified_student` ou `course_not_allowed`), 404 para
@@ -78,7 +77,7 @@ pub fn protected_routes() -> Router<AppState> {
     Router::new()
         .route(
             "/ca/{ca_id}/mentorship/programs",
-            post(handlers::create_program),
+            get(handlers::list_programs).post(handlers::create_program),
         )
         .route(
             "/mentorship/programs/{id}/configuration",

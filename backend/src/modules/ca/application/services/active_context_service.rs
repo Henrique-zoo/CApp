@@ -15,11 +15,7 @@ use crate::modules::{
                 active_context::{ActiveCaContext, ActiveContextError, ManagementRoleAssignment},
                 context_center::CAER_DIDACTIC_ID,
             },
-            rules::{
-                assert_favorite_preference_unaltered_by_context_switch,
-                has_administrative_permission_in_active_context, is_visitor_in_active_context,
-                validate_active_context_switch,
-            },
+            rules,
         },
         infrastructure::repository::{
             ActiveContextSessionStore, ContextCenterRepository, InMemoryActiveContextSessionStore,
@@ -123,7 +119,7 @@ impl ActiveContextService {
                 ActiveCaContext::new(user_id, CAER_DIDACTIC_ID).expect("valid fallback")
             });
 
-        validate_active_context_switch(&current_context, target_ca_id, &active_cas)?;
+        rules::validate_active_context_switch(&current_context, target_ca_id, &active_cas)?;
 
         let mut updated_context = current_context;
         updated_context.switch_to_registered(target_ca_id, &active_cas)?;
@@ -134,7 +130,7 @@ impl ActiveContextService {
 
         // Validação estrita da regra: confirma que a preferência persistida permaneceu inalterada
         if let Ok(Some(saved_preference)) = self.preference_repo.find_by_user_id(user_id).await {
-            assert_favorite_preference_unaltered_by_context_switch(
+            rules::assert_favorite_preference_unaltered_by_context_switch(
                 &saved_preference,
                 &updated_context,
             )?;
@@ -163,7 +159,7 @@ impl ActiveContextService {
             return false;
         };
         let lock = self.role_assignments.read().await;
-        has_administrative_permission_in_active_context(&context, &lock, permission)
+        rules::has_administrative_permission_in_active_context(&context, &lock, permission)
     }
 
     /// Confere se o estudante atual atua estritamente como visitante no contexto ativo (sem permissões de gestão).
@@ -172,7 +168,7 @@ impl ActiveContextService {
             return true;
         };
         let lock = self.role_assignments.read().await;
-        is_visitor_in_active_context(&context, &lock)
+        rules::is_visitor_in_active_context(&context, &lock)
     }
 }
 

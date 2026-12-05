@@ -28,25 +28,25 @@ use crate::{
                 dto::{
                     AssignPairingRequest, PairingListQuery, PairingListResponse, PairingResponse,
                 },
-                error::{pairing_body_error, pairing_query_error},
+                error,
             },
             application::{
                 commands::AssignPairing, queries::ListPairings, services::ManualPairingService,
             },
-            infrastructure::ProvisionalMentorshipAuthorization,
+            infrastructure::AcademicCenterMentorshipAuthorization,
         },
     },
 };
 
-type Service = ManualPairingService<PgDatabase, ProvisionalMentorshipAuthorization>;
+type Service = ManualPairingService<PgDatabase, AcademicCenterMentorshipAuthorization>;
 
 /// Monta o serviço sobre o PostgreSQL compartilhado.
 ///
-/// Quando o RBAC existir, só esta função troca a implementação da autorização.
+/// A autorização é conferida no mesmo CA em que o programa foi cadastrado.
 fn service(state: &AppState) -> Service {
     ManualPairingService::new(
         state.pg_database.clone(),
-        ProvisionalMentorshipAuthorization::new(state.pg_database.clone()),
+        AcademicCenterMentorshipAuthorization::new(state.pg_database.clone()),
     )
 }
 
@@ -65,7 +65,7 @@ pub(super) async fn assign_pairing(
     Path(program_id): Path<Uuid>,
     body: Result<Json<AssignPairingRequest>, JsonRejection>,
 ) -> ApiResult<impl IntoResponse> {
-    let Json(request) = body.map_err(pairing_body_error)?;
+    let Json(request) = body.map_err(error::pairing_body_error)?;
     let pairing = service(&state)
         .assign(AssignPairing {
             actor: account.account_id(),
@@ -92,7 +92,7 @@ pub(super) async fn list_pairings(
     Path(program_id): Path<Uuid>,
     filter: Result<Query<PairingListQuery>, QueryRejection>,
 ) -> ApiResult<impl IntoResponse> {
-    let Query(filter) = filter.map_err(pairing_query_error)?;
+    let Query(filter) = filter.map_err(error::pairing_query_error)?;
     let pairings = service(&state)
         .list_pairings(ListPairings {
             actor: account.account_id(),

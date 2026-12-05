@@ -5,7 +5,7 @@
 
 use backend::modules::identity::domain::{
     entities::{IdentityRetentionStatus, StudentIdentity},
-    rules::{anonymize_identity, is_grace_period_expired, validate_unb_single_institution},
+    rules,
 };
 use backend::shared::retention::{
     APPROVED_MATRICULAS, AnonymousBallot, DataCategory, DisposalMethod, DisposalStrategy,
@@ -262,12 +262,12 @@ fn test_unb_single_institution_invariance_prohibits_institution_id() {
     );
 
     assert_eq!(
-        validate_unb_single_institution(Some(Uuid::new_v4())),
+        rules::validate_unb_single_institution(Some(Uuid::new_v4())),
         Err(RetentionError::InstitutionIdProhibited)
     );
 
     assert!(PiiSanitizer::validate_no_institution_id::<String>(None).is_ok());
-    assert!(validate_unb_single_institution::<Uuid>(None).is_ok());
+    assert!(rules::validate_unb_single_institution::<Uuid>(None).is_ok());
 }
 
 #[test]
@@ -456,19 +456,19 @@ fn test_identity_domain_entity_and_grace_period_rules() {
     };
 
     // Aos 100 dias: dentro da tolerância
-    assert!(!is_grace_period_expired(
+    assert!(!rules::is_grace_period_expired(
         base_time,
         base_time + Duration::days(100)
     ));
 
     // Aos 181 dias: tolerância expirada, pronto para anonimização
-    assert!(is_grace_period_expired(
+    assert!(rules::is_grace_period_expired(
         base_time,
         base_time + Duration::days(181)
     ));
 
     // Executa anonimização na entidade de domínio
-    anonymize_identity(&mut identity, base_time + Duration::days(181)).unwrap();
+    rules::anonymize_identity(&mut identity, base_time + Duration::days(181)).unwrap();
     assert_eq!(identity.name, "Estudante Anonimizado");
     assert_eq!(
         identity.email,

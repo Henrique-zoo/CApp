@@ -5,10 +5,7 @@ use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use crate::{
-    config::{
-        HttpConfig, is_permanent_client_error, is_retryable_error, is_retryable_status,
-        parse_retry_after,
-    },
+    config::{self, HttpConfig},
     modules::identity::{
         application::{
             error::AuthenticationError,
@@ -137,7 +134,7 @@ impl MicrosoftGraphClient {
                         return Err(AuthenticationError::InvalidToken);
                     }
 
-                    if is_permanent_client_error(status) {
+                    if config::is_permanent_client_error(status) {
                         tracing::warn!(
                             %status,
                             "Microsoft Graph retornou erro definitivo do cliente; sem retentativa"
@@ -145,9 +142,10 @@ impl MicrosoftGraphClient {
                         return Err(AuthenticationError::ProviderUnavailable);
                     }
 
-                    if is_retryable_status(status) && retries < self.http_config.max_retries {
+                    if config::is_retryable_status(status) && retries < self.http_config.max_retries
+                    {
                         retries += 1;
-                        let retry_after = parse_retry_after(response.headers());
+                        let retry_after = config::parse_retry_after(response.headers());
                         let delay = self.http_config.compute_backoff(retries, retry_after);
                         tracing::warn!(
                             %status,
@@ -173,7 +171,8 @@ impl MicrosoftGraphClient {
                     });
                 }
                 Err(error) => {
-                    if is_retryable_error(&error) && retries < self.http_config.max_retries {
+                    if config::is_retryable_error(&error) && retries < self.http_config.max_retries
+                    {
                         retries += 1;
                         let delay = self.http_config.compute_backoff(retries, None);
                         tracing::warn!(

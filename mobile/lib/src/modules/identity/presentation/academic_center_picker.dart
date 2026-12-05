@@ -194,6 +194,7 @@ class _CenterResultsState extends State<_CenterResults> {
   static const _pageSize = 20;
 
   final _centers = <AcademicCenterOption>[];
+  final _scroll = ScrollController(keepScrollOffset: false);
   int _nextPage = 1;
   bool _hasMore = true;
   bool _loading = false;
@@ -202,7 +203,25 @@ class _CenterResultsState extends State<_CenterResults> {
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_onScroll);
     unawaited(_loadNextPage());
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_failed || !_scroll.hasClients) return;
+
+    final position = _scroll.position;
+    if (!position.hasContentDimensions) return;
+
+    if (position.extentAfter <= position.viewportDimension * 0.5) {
+      unawaited(_loadNextPage());
+    }
   }
 
   Future<void> _loadNextPage() async {
@@ -227,6 +246,10 @@ class _CenterResultsState extends State<_CenterResults> {
         _hasMore = centers.length == _pageSize;
         _loading = false;
       });
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _onScroll();
+      });
     } catch (_) {
       if (!mounted) return;
 
@@ -245,7 +268,7 @@ class _CenterResultsState extends State<_CenterResults> {
           )
         : TextButton(
             onPressed: _loadNextPage,
-            child: Text(_failed ? 'Tentar buscar novamente' : 'Carregar mais'),
+            child: Text('Tentar buscar novamente'),
           ),
   );
 
@@ -258,8 +281,9 @@ class _CenterResultsState extends State<_CenterResults> {
     }
 
     return ListView.builder(
+      controller: _scroll,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      itemCount: _centers.length + (_hasMore ? 1 : 0),
+      itemCount: _centers.length + ((_loading || _failed) ? 1 : 0),
       itemBuilder: (context, index) {
         if (index == _centers.length) return _pageControl();
 

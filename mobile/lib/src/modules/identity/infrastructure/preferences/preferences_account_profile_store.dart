@@ -159,6 +159,7 @@ final class PreferencesAccountProfileStore implements AccountProfileStore {
           name: name,
           acronym: acronym,
           representsCourse: false,
+          permissions: const <String>{},
         ),
       );
     }

@@ -26,9 +26,9 @@
 /// e são obrigatórios na composição Android atual. A URI precisa corresponder
 /// ao registro Microsoft e ao filtro de redirecionamento do AndroidManifest.xml.
 ///
-/// MENTORSHIP_PROGRAM_ID (ou, para criar o programa, MENTORSHIP_CA_ID) habilita
-/// a aba de configuração do apadrinhamento; sem eles a aba não aparece. A
-/// permissão continua sendo decidida pelo servidor.
+/// A gestão de apadrinhamento usa o CA ativo e as permissões do servidor. Os
+/// identificadores MENTORSHIP_PROGRAM_ID e MENTORSHIP_CA_ID ficam restritos ao
+/// modo de testes de desenvolvimento.
 ///
 /// MENTORSHIP_DEV_SESSION=true substitui a sessão institucional por uma tela de
 /// login e-mail/senha para testar o apadrinhamento sem o Microsoft. Lança erro
@@ -106,15 +106,6 @@ Future<void> main() async {
       dependencies: dependencies,
       electionId: const String.fromEnvironment('ELECTION_ID'),
       manifestHash: const String.fromEnvironment('ELECTION_MANIFEST_SHA256'),
-      managedAcademicCenterId: const String.fromEnvironment(
-        'ACADEMIC_CENTER_ID',
-      ),
-      isCaManager: const bool.fromEnvironment('IS_CA_MANAGER'),
-      canManageFaq: const bool.fromEnvironment('FAQ_CAN_MANAGE'),
-      mentorshipProgramId: const String.fromEnvironment(
-        'MENTORSHIP_PROGRAM_ID',
-      ),
-      mentorshipCaId: const String.fromEnvironment('MENTORSHIP_CA_ID'),
     ),
   );
 }

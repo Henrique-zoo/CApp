@@ -20,4 +20,5 @@ export 'application/models/demand_forum.dart' show DemandForum;
 export 'application/models/demand_status.dart' show DemandStatus;
 export 'application/models/demand_status_history_entry.dart'
     show DemandStatusHistoryEntry;
-export 'application/ports/demands_gateway.dart' show DemandsGateway;
+export 'application/ports/demands_gateway.dart'
+    show DemandNotification, DemandsGateway;

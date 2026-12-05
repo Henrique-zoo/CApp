@@ -17,6 +17,8 @@ use tower::ServiceExt;
 
 use super::{
     database::{SuiteDatabase, TestDatabase},
+    identity::IdentityScenario,
+    materials::{MaterialReadScenario, MaterialsScenario},
     mentorship::MentorshipScenario,
     results::{TestDatabaseMutation, TestResponse},
 };
@@ -34,11 +36,11 @@ use super::{
 #[derive(cucumber::World, Default)]
 pub(crate) struct AppWorld {
     /// Credenciais locais, Graph e respostas dos cenários de identidade.
-    pub(crate) identity: Option<super::identity::IdentityScenario>,
+    pub(crate) identity: Option<IdentityScenario>,
     /// Dados exclusivos dos cenários de publicação de materiais.
-    pub(crate) materials: Option<super::materials::MaterialsScenario>,
+    pub(crate) materials: Option<MaterialsScenario>,
     /// Router autenticado, dados e última resposta da consulta de materiais.
-    pub(crate) material_reads: Option<super::materials::MaterialReadScenario>,
+    pub(crate) material_reads: Option<MaterialReadScenario>,
     /// Banco associado pelo hook `before` e liberado pelo hook `after`.
     database: Option<TestDatabase>,
     /// Router real com o estado associado ao pool desse cenário.

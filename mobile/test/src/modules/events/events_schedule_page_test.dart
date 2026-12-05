@@ -22,6 +22,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:uuid/uuid.dart';
 
 final class _FakeEventsGateway implements EventsGateway {
+  @override
+  Future<PublishedEvent> reviewEvent(PublishedEvent event, bool approved) =>
+      throw UnimplementedError();
+
   final Map<UuidValue, List<PublishedEvent>> eventsByCa = {};
   bool shouldFailList = false;
   bool shouldFailDetail = false;

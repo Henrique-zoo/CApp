@@ -64,25 +64,38 @@ final class BackendAcademicCenterCreation
         if (draft.acronym != null) 'acronym': draft.acronym,
         'description': draft.description,
         'courseIds': [for (final id in draft.courseIds) id.uuid],
-        'initialManagement': [
-          for (final role in draft.initialManagement)
-            {
-              'definition': switch (role) {
-                TemplateRole(:final template) => {
-                  'kind': 'template',
-                  'templateId': template.id.uuid,
+        'initialMandate': {
+          'startDate': draft.mandateStartDate,
+          'endDate': draft.mandateEndDate,
+        },
+        'initialManagement': {
+          'name': ?draft.managementName,
+          'roles': [
+            for (final role in draft.initialManagement)
+              {
+                'definition': switch (role) {
+                  TemplateRole(:final template) => {
+                    'kind': 'template',
+                    'templateId': template.id.uuid,
+                  },
+                  CustomRole(
+                    :final name,
+                    :final permissions,
+                    :final maxMembers,
+                  ) =>
+                    {
+                      'kind': 'custom',
+                      'name': name,
+                      'maxMembers': maxMembers,
+                      'permissions': [
+                        for (final permission in permissions) permission.id,
+                      ],
+                    },
                 },
-                CustomRole(:final name, :final permissions) => {
-                  'kind': 'custom',
-                  'name': name,
-                  'permissions': [
-                    for (final permission in permissions) permission.id,
-                  ],
-                },
+                'userIds': [for (final member in role.members) member.id.uuid],
               },
-              'userIds': [for (final member in role.members) member.id.uuid],
-            },
-        ],
+          ],
+        },
       }),
     );
     return _uuid(response.data!);

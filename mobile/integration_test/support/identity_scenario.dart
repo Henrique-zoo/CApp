@@ -230,6 +230,13 @@ final class IdentityScenario {
 
   Future<void> openAccount() => tap(find.byIcon(Icons.person_outline));
 
+  Future<void> openAcademicCenter() async {
+    final navigation = tester.widget<NavigationBar>(find.byType(NavigationBar));
+    if (navigation.selectedIndex != 2) {
+      await tap(find.byIcon(Icons.apartment_outlined));
+    }
+  }
+
   Future<void> openSignOut() => tapText('Sair da conta');
 
   CheckboxListTile checkbox(String value) => tester.widget<CheckboxListTile>(

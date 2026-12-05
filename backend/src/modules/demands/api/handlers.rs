@@ -3,50 +3,50 @@
 //! Adapta as requisições HTTP aos casos de uso de aplicação de demandas,
 //! extraindo identificadores, validando autenticação e mapeando respostas.
 
-use crate::api::error::ApiError;
-use crate::api::error::ApiResult;
-use crate::api::state::AppState;
-use crate::modules::demands::api::dto::CreateDemandCommentRequest;
-use crate::modules::demands::api::dto::CreateDemandRequest;
-use crate::modules::demands::api::dto::DemandCommentResponse;
-use crate::modules::demands::api::dto::DemandNotificationResponse;
-use crate::modules::demands::api::dto::DemandResponse;
-use crate::modules::demands::api::dto::ListDemandNotificationsQueryParams;
-use crate::modules::demands::api::dto::ListDemandsQueryParams;
-use crate::modules::demands::api::dto::UpdateDemandStatusRequest;
-use crate::modules::demands::application::commands::CreateDemandCommand;
-use crate::modules::demands::application::commands::MarkDemandNotificationAsReadCommand;
-use crate::modules::demands::application::commands::PostDemandCommentCommand;
-use crate::modules::demands::application::commands::UpdateDemandStatusCommand;
-use crate::modules::demands::application::error::DemandApplicationError;
-use crate::modules::demands::application::queries::GetDemandQuery;
-use crate::modules::demands::application::queries::ListDemandCommentsQuery;
-use crate::modules::demands::application::queries::ListDemandNotificationsQuery;
-use crate::modules::demands::application::queries::ListDemandsQuery;
-use crate::modules::demands::application::services::create_demand;
-use crate::modules::demands::application::services::get_demand;
-use crate::modules::demands::application::services::list_demand_comments;
-use crate::modules::demands::application::services::list_demand_notifications;
-use crate::modules::demands::application::services::list_demands;
-use crate::modules::demands::application::services::mark_demand_notification_as_read;
-use crate::modules::demands::application::services::post_demand_comment;
-use crate::modules::demands::application::services::update_demand_status_with_notifications;
-use crate::modules::demands::domain::entities::DemandForum;
-use crate::modules::demands::domain::entities::DemandStatus;
-use crate::modules::identity::api::extractors;
-use crate::modules::identity::application::ports::UserRepository;
-use crate::modules::identity::application::services::authentication;
-use axum::Json;
-use axum::extract::Path;
-use axum::extract::Query;
-use axum::extract::State;
-use axum::extract::rejection::JsonRejection;
-use axum::http::HeaderMap;
-use axum::http::StatusCode;
-use axum::response::IntoResponse;
 use std::time::Duration;
+
+use axum::{
+    Json,
+    extract::{Path, Query, State, rejection::JsonRejection},
+    http::{HeaderMap, StatusCode},
+    response::IntoResponse,
+};
 use tokio::time::timeout;
 use uuid::Uuid;
+
+use crate::{
+    api::{
+        error::{ApiError, ApiResult},
+        state::AppState,
+    },
+    modules::{
+        demands::{
+            api::dto::{
+                CreateDemandCommentRequest, CreateDemandRequest, DemandCommentResponse,
+                DemandNotificationResponse, DemandResponse, ListDemandNotificationsQueryParams,
+                ListDemandsQueryParams, UpdateDemandStatusRequest,
+            },
+            application::{
+                commands::{
+                    CreateDemandCommand, MarkDemandNotificationAsReadCommand,
+                    PostDemandCommentCommand, UpdateDemandStatusCommand,
+                },
+                error::DemandApplicationError,
+                queries::{
+                    GetDemandQuery, ListDemandCommentsQuery, ListDemandNotificationsQuery,
+                    ListDemandsQuery,
+                },
+                services,
+            },
+            domain::entities::{DemandForum, DemandStatus},
+        },
+        identity::{
+            api::extractors,
+            application::{ports::UserRepository, services::authentication},
+        },
+    },
+};
+
 /// Extrai e valida a identidade do chamador autenticado a partir dos cabeçalhos.
 async fn authenticate_caller(state: &AppState, headers: &HeaderMap) -> ApiResult<Uuid> {
     if let Ok(token) = extractors::firebase_bearer_token(headers) {
@@ -165,7 +165,7 @@ pub async fn handle_create_demand(
         payload.course_name,
     );
 
-    let demand = create_demand(&state.pg_database, &state.pg_database, command).await?;
+    let demand = services::create_demand(&state.pg_database, &state.pg_database, command).await?;
 
     Ok((StatusCode::CREATED, Json(DemandResponse::from(demand))))
 }
@@ -232,7 +232,7 @@ pub async fn handle_list_demands(
         offset,
     );
 
-    let demands = list_demands(&state.pg_database, &state.pg_database, query).await?;
+    let demands = services::list_demands(&state.pg_database, &state.pg_database, query).await?;
 
     let response: Vec<DemandResponse> = demands.into_iter().map(DemandResponse::from).collect();
 
@@ -260,7 +260,7 @@ pub async fn handle_get_demand(
 
     let query = GetDemandQuery::new(academic_center_id, demand_id, user_id);
 
-    let demand = get_demand(&state.pg_database, &state.pg_database, query).await?;
+    let demand = services::get_demand(&state.pg_database, &state.pg_database, query).await?;
 
     Ok((StatusCode::OK, Json(DemandResponse::from(demand))))
 }
@@ -303,7 +303,7 @@ pub async fn handle_update_demand_status(
         opinion,
     );
 
-    let demand = update_demand_status_with_notifications(
+    let demand = services::update_demand_status_with_notifications(
         &state.pg_database,
         &state.pg_database,
         &state.pg_database,
@@ -365,7 +365,7 @@ pub async fn handle_post_comment(
     let command =
         PostDemandCommentCommand::new(academic_center_id, demand_id, author_id, payload.content);
 
-    let comment = post_demand_comment(
+    let comment = services::post_demand_comment(
         &state.pg_database,
         &state.pg_database,
         &state.pg_database,
@@ -401,7 +401,7 @@ pub async fn handle_list_comments(
 
     let query = ListDemandCommentsQuery::new(academic_center_id, demand_id, user_id);
 
-    let comments = list_demand_comments(
+    let comments = services::list_demand_comments(
         &state.pg_database,
         &state.pg_database,
         &state.pg_database,
@@ -453,7 +453,7 @@ pub async fn handle_list_notifications(
         offset,
     );
 
-    let notifications = list_demand_notifications(&state.pg_database, query).await?;
+    let notifications = services::list_demand_notifications(&state.pg_database, query).await?;
 
     let response: Vec<DemandNotificationResponse> = notifications
         .into_iter()
@@ -483,7 +483,8 @@ pub async fn handle_mark_notification_as_read(
 
     let command = MarkDemandNotificationAsReadCommand::new(notification_id, user_id);
 
-    let notification = mark_demand_notification_as_read(&state.pg_database, command).await?;
+    let notification =
+        services::mark_demand_notification_as_read(&state.pg_database, command).await?;
 
     Ok((
         StatusCode::OK,

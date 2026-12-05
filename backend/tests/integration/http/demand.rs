@@ -9,9 +9,8 @@ use axum::body::Body;
 use axum::body::to_bytes;
 use axum::http::Request;
 use axum::http::StatusCode;
-use backend::api::state::AppState;
 use backend::infrastructure::database::PgDatabase;
-use backend::test_support::local_identity_clients;
+use backend::{api::state::AppState, test_support};
 use chrono::Utc;
 use jsonwebtoken::Algorithm;
 use jsonwebtoken::EncodingKey;
@@ -172,7 +171,7 @@ async fn setup_app(db: &TestDatabase) -> (Router, MockServer) {
 
     let state = AppState::new(
         PgDatabase::new(db.pool.clone()),
-        local_identity_clients(
+        test_support::local_identity_clients(
             PROJECT.into(),
             http,
             format!("{}/keys", jwks.uri()),
@@ -2069,6 +2068,13 @@ async fn should_post_official_response_successfully_by_ca_management() {
     assert_eq!(comments[0]["authorRole"], "ca_management");
     assert_eq!(comments[0]["authorId"], manager_id.to_string());
 
+    let (status, notifications) =
+        get_request(&app, "/api/v1/demands/notifications", Some(&student_jwt)).await;
+    assert_eq!(status, StatusCode::OK, "{notifications}");
+    assert_eq!(notifications[0]["demandId"], demand_id);
+    assert_eq!(notifications[0]["eventType"], "official_response");
+    assert_eq!(notifications[0]["message"], c_body["content"]);
+
     db.close().await;
 }
 #[tokio::test]
@@ -2170,7 +2176,7 @@ async fn should_list_comments_in_chronological_order() {
     db.close().await;
 }
 #[tokio::test]
-async fn should_reject_comment_by_unauthorized_third_party_with_403() {
+async fn should_allow_a_student_to_comment_on_a_physical_demand_but_not_an_institutional_one() {
     let db = TestDatabase::new().await;
     let (app, _jwks) = setup_app(&db).await;
 
@@ -2208,19 +2214,50 @@ async fn should_reject_comment_by_unauthorized_third_party_with_403() {
 
     // Autor cria demanda
     let demands_path = format!("/api/v1/academic-centers/{ca_id}/demands");
-    let (_, demand_body) = request(
+    let (status, demand_body) = request(
         &app,
         &demands_path,
         Some(&author_jwt),
         Some(json!({
             "forum": "physical_space",
-            "description": "Demanda privada do autor"
+            "description": "A porta da sala está quebrada."
         })),
     )
     .await;
+    assert_eq!(status, StatusCode::CREATED, "{demand_body}");
     let demand_id = demand_body["id"].as_str().unwrap();
 
     let comment_path = format!("/api/v1/academic-centers/{ca_id}/demands/{demand_id}/comments");
+
+    let (status, comment) = request(
+        &app,
+        &comment_path,
+        Some(&third_party_jwt),
+        Some(json!({ "content": "O problema também foi observado pela minha turma." })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{comment}");
+    assert_eq!(comment["authorRole"], "student");
+
+    let (status, comments) = get_request(&app, &comment_path, Some(&third_party_jwt)).await;
+    assert_eq!(status, StatusCode::OK, "{comments}");
+    assert_eq!(comments[0]["id"], comment["id"]);
+
+    let (status, demand) = request(
+        &app,
+        &demands_path,
+        Some(&author_jwt),
+        Some(json!({
+            "forum": "institutional",
+            "title": "Revisão curricular",
+            "description": "Sugestão de atualização da bibliografia.",
+            "course_name": "Ciência da Computação"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{demand}");
+    let id = demand["id"].as_str().unwrap();
+    let comment_path = format!("/api/v1/academic-centers/{ca_id}/demands/{id}/comments");
 
     // Terceiro tenta comentar -> 403
     let (c_status, c_body) = request(

@@ -139,6 +139,20 @@ mod tests {
 
     #[async_trait]
     impl MandateRepository for MockMandateRepo {
+        async fn save_transition(
+            &self,
+            previous: Option<&Mandate>,
+            successor: &Mandate,
+            assignments: &[crate::modules::ca::application::ports::ManagementAssignment],
+        ) -> Result<Mandate, MandateRepositoryError> {
+            assert!(assignments.is_empty());
+            if let Some(previous) = previous {
+                self.save(previous).await?;
+            }
+            self.save(successor).await?;
+            Ok(successor.clone())
+        }
+
         async fn save(&self, mandate: &Mandate) -> Result<(), MandateRepositoryError> {
             let mut list = self.mandates.write().unwrap();
             list.retain(|m| m.id() != mandate.id());
@@ -230,7 +244,7 @@ mod tests {
 
         assert_eq!(result.academic_center_id(), ca_id);
         assert_eq!(result.created_by_id(), user_id);
-        assert_eq!(result.title(), Some("Gestão 2026-2027"));
+        assert_eq!(result.management_name(), Some("Gestão 2026-2027"));
         assert_eq!(result.duration_in_days(), 364);
         assert!(result.is_active());
 

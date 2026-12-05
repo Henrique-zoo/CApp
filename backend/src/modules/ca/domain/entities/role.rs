@@ -93,6 +93,7 @@ impl StandardRoleTemplate {
             description: Some(self.description.to_owned()),
             is_standard: true,
             is_mandatory: self.is_mandatory,
+            max_members: 1,
             permissions: self.permissions.iter().copied().collect(),
             created_at: now,
             updated_at: now,
@@ -141,6 +142,9 @@ pub struct Role {
     /// Indica se o cargo é obrigatório para a existência da gestão (ex: Presidente).
     pub is_mandatory: bool,
 
+    /// Número máximo de integrantes ativos que podem ocupar o cargo na mesma gestão.
+    pub max_members: i32,
+
     /// Conjunto de permissões ativas diretamente atribuídas ao cargo.
     pub permissions: HashSet<Permission>,
 
@@ -186,6 +190,7 @@ impl Role {
             description: None,
             is_standard: false,
             is_mandatory: false,
+            max_members: 1,
             permissions,
             created_at: now,
             updated_at: now,
@@ -226,6 +231,7 @@ impl Role {
             ),
             is_standard: false,
             is_mandatory: false,
+            max_members: 1,
             permissions,
             created_at: now,
             updated_at: now,
@@ -247,6 +253,7 @@ impl Role {
             ),
             is_standard: false,
             is_mandatory: false,
+            max_members: 1,
             permissions,
             created_at: now,
             updated_at: now,

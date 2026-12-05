@@ -338,6 +338,9 @@ impl FromStr for PublicationReviewDecision {
         }
     }
 }
+/// Local reservado para o ambiente físico do Centro Acadêmico do evento.
+pub const ACADEMIC_CENTER_VENUE: &str = "academic_center";
+
 /// Entidade que representa um registro de homologação (`event_review`) de uma versão do evento.
 ///
 /// Campos privados impedem adulteração de `reviewed_revision` ou `decision` fora dos
@@ -1421,15 +1424,18 @@ impl Event {
         Ok(())
     }
 
-    /// Publica diretamente um evento em rascunho ou pendente de revisão por gestor autorizado.
+    /// Publica um rascunho em local externo ou encaminha o local do CA para homologação.
     ///
     /// # Erros
     ///
-    /// Retorna [`EventDomainError::InvalidStatusTransition`] se o evento estiver cancelado ou rejeitado.
+    /// Uma revisão pendente deve passar por [`Self::apply_review`].
     pub fn publish_directly(&mut self) -> Result<(), EventDomainError> {
         match self.status {
             EventPublicationStatus::Published => Ok(()),
-            EventPublicationStatus::Draft | EventPublicationStatus::PendingReview => {
+            EventPublicationStatus::Draft if self.location == ACADEMIC_CENTER_VENUE => {
+                self.submit_for_review()
+            }
+            EventPublicationStatus::Draft => {
                 self.status = EventPublicationStatus::Published;
                 Ok(())
             }
@@ -1615,6 +1621,38 @@ mod tests {
             .expect("deve publicar diretamente o rascunho");
 
         assert_eq!(event.status(), EventPublicationStatus::Published);
+        assert!(event.is_published());
+    }
+
+    #[test]
+    fn publishing_in_the_academic_center_venue_requires_an_explicit_review() {
+        let (starts_at, ends_at) = sample_dates();
+        let mut event = Event::create_draft(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            "Assembleia",
+            "Reunião da comunidade acadêmica",
+            ACADEMIC_CENTER_VENUE,
+            starts_at,
+            ends_at,
+            None,
+            EventRegistrationPolicy::unrestricted(),
+        )
+        .unwrap();
+
+        event.publish_directly().unwrap();
+        assert_eq!(event.status(), EventPublicationStatus::PendingReview);
+        assert!(event.publish_directly().is_err());
+
+        let review = EventReview::approve(
+            event.id(),
+            Uuid::new_v4(),
+            event.revision(),
+            None,
+            Utc::now(),
+        )
+        .unwrap();
+        event.apply_review(&review).unwrap();
         assert!(event.is_published());
     }
 

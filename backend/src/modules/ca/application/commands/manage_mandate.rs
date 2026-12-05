@@ -9,7 +9,10 @@ use uuid::Uuid;
 use crate::modules::ca::{
     application::{
         error::MandateApplicationError,
-        ports::{AcademicCenterAuthorizationPort, AcademicCenterRepository, MandateRepository},
+        ports::{
+            AcademicCenterAuthorizationPort, AcademicCenterRepository, ManagementAssignment,
+            MandateRepository,
+        },
     },
     domain::entities::{AcademicCenterStatus, Mandate, MandateMember},
 };
@@ -81,6 +84,8 @@ pub struct TransitionMandateCommand {
     pub start_date: NaiveDate,
     /// Data de término do novo mandato (AAAA-MM-DD).
     pub end_date: NaiveDate,
+    /// Vínculos da gestão sucessora a cargos existentes do CA.
+    pub assignments: Vec<ManagementAssignment>,
 }
 
 /// Executa a transição entre gestões, preservando automaticamente o mandato anterior no histórico.
@@ -103,9 +108,7 @@ pub async fn transition_mandate(
         ));
     }
 
-    let is_permitted = auth_port
-        .is_user_permitted(command.actor_user_id, &ca)
-        .await?;
+    let is_permitted = auth_port.can_transition(command.actor_user_id, &ca).await?;
 
     if !is_permitted {
         return Err(MandateApplicationError::UserNotPermittedInCa {
@@ -123,16 +126,13 @@ pub async fn transition_mandate(
 
     let now = Utc::now();
 
-    // Preserva automaticamente o mandato ativo anterior, se houver
-    if let Some(mut previous) = mandate_repo
+    let mut previous = mandate_repo
         .find_active_by_academic_center_id(command.academic_center_id)
-        .await?
-    {
+        .await?;
+    if let Some(previous) = previous.as_mut() {
         previous.conclude(now)?;
-        mandate_repo.save(&previous).await?;
     }
 
-    // Cria e ativa a nova gestão
     let new_mandate = Mandate::new(
         command.academic_center_id,
         command.actor_user_id,
@@ -141,9 +141,10 @@ pub async fn transition_mandate(
         command.end_date,
     )?;
 
-    mandate_repo.save(&new_mandate).await?;
-
-    Ok(new_mandate)
+    mandate_repo
+        .save_transition(previous.as_ref(), &new_mandate, &command.assignments)
+        .await
+        .map_err(Into::into)
 }
 
 /// Dados para vinculação de integrante à gestão.
@@ -201,6 +202,10 @@ pub async fn add_mandate_member(
 
     if mandate.academic_center_id() != command.academic_center_id {
         return Err(MandateApplicationError::MandateNotFound(command.mandate_id));
+    }
+
+    if !mandate.is_active() {
+        return Err(MandateApplicationError::MandateInactive);
     }
 
     let member = MandateMember::new(&command.name, &command.role, command.member_user_id)?;
@@ -263,6 +268,10 @@ pub async fn disaffiliate_mandate_member(
         return Err(MandateApplicationError::MandateNotFound(command.mandate_id));
     }
 
+    if !mandate.is_active() {
+        return Err(MandateApplicationError::MandateInactive);
+    }
+
     let now = Utc::now();
     mandate.disaffiliate_member(command.member_id, now)?;
     mandate_repo.save(&mandate).await?;
@@ -317,6 +326,20 @@ mod tests {
 
     #[async_trait]
     impl MandateRepository for MockMandateRepo {
+        async fn save_transition(
+            &self,
+            previous: Option<&Mandate>,
+            successor: &Mandate,
+            assignments: &[ManagementAssignment],
+        ) -> Result<Mandate, MandateRepositoryError> {
+            assert!(assignments.is_empty());
+            if let Some(previous) = previous {
+                self.save(previous).await?;
+            }
+            self.save(successor).await?;
+            Ok(successor.clone())
+        }
+
         async fn save(&self, mandate: &Mandate) -> Result<(), MandateRepositoryError> {
             let mut list = self.mandates.write().unwrap();
             list.retain(|m| m.id() != mandate.id());
@@ -457,6 +480,7 @@ mod tests {
             title: Some("Gestão 2026".into()),
             start_date: NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
             end_date: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+            assignments: vec![],
         };
 
         let new_mandate = transition_mandate(&ca_repo, &mandate_repo, &auth, command)
@@ -464,7 +488,7 @@ mod tests {
             .expect("should transition");
 
         assert_eq!(new_mandate.status(), MandateStatus::Active);
-        assert_eq!(new_mandate.title(), Some("Gestão 2026"));
+        assert_eq!(new_mandate.management_name(), Some("Gestão 2026"));
 
         // Verifica que o mandato anterior foi preservado e concluído
         let saved_previous = mandate_repo

@@ -20,6 +20,7 @@
 //! ativação dos provedores e a fiscalização dos produtos Firebase são configuradas
 //! no Console, independentemente da fiscalização deste servidor Rust.
 
+use crate::config::HttpConfig;
 use jsonwebtoken::{Algorithm, Validation};
 use reqwest::Client;
 use serde::Deserialize;
@@ -74,12 +75,7 @@ impl AppCheckVerifier {
     /// Configura o projeto numérico e uma lista não vazia de App IDs desse projeto.
     /// Não realiza I/O; erros de configuração impedem a inicialização do servidor.
     pub fn new(project_number: String, app_ids: Vec<String>, http: Client) -> anyhow::Result<Self> {
-        Self::with_config(
-            project_number,
-            app_ids,
-            http,
-            crate::config::HttpConfig::default(),
-        )
+        Self::with_config(project_number, app_ids, http, HttpConfig::default())
     }
 
     /// Configura o verificador App Check com parâmetros customizados de timeouts e retentativas.
@@ -87,7 +83,7 @@ impl AppCheckVerifier {
         project_number: String,
         app_ids: Vec<String>,
         http: Client,
-        http_config: crate::config::HttpConfig,
+        http_config: HttpConfig,
     ) -> anyhow::Result<Self> {
         Self::build(project_number, app_ids, http, JWKS_URL.into(), http_config)
     }
@@ -105,7 +101,7 @@ impl AppCheckVerifier {
             app_ids,
             http,
             endpoint,
-            crate::config::HttpConfig::default(),
+            HttpConfig::default(),
         )
     }
 
@@ -116,7 +112,7 @@ impl AppCheckVerifier {
         app_ids: Vec<String>,
         http: Client,
         endpoint: String,
-        http_config: crate::config::HttpConfig,
+        http_config: HttpConfig,
     ) -> anyhow::Result<Self> {
         Self::build(project_number, app_ids, http, endpoint, http_config)
     }
@@ -126,7 +122,7 @@ impl AppCheckVerifier {
         app_ids: Vec<String>,
         http: Client,
         endpoint: String,
-        http_config: crate::config::HttpConfig,
+        http_config: HttpConfig,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             !project_number.starts_with('0')

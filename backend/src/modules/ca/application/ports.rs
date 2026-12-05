@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::modules::ca::{
     application::{
-        commands::InitialRole,
+        commands::{InitialManagement, InitialMandate},
         error::{InstitutionCourseRepositoryError, MandateApplicationError, PollApplicationError},
     },
     domain::{
@@ -63,12 +63,21 @@ pub enum MandateRepositoryError {
     Internal(String),
     /// Conflito de integridade relacional ou unicidade de mandato ativo.
     Conflict(String),
+    /// A gestão sucessora contém vínculos inválidos ou ficou sem presidência.
+    InvalidManagement,
+    /// A remoção deixaria a gestão sem integrantes autorizados a administrá-la.
+    LastManager,
+    /// O cargo já atingiu seu limite de integrantes nesta gestão.
+    RoleCapacityExceeded,
 }
 impl fmt::Display for MandateRepositoryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Internal(msg) => write!(f, "falha no repositório de mandatos: {msg}"),
             Self::Conflict(msg) => write!(f, "conflito no repositório de mandatos: {msg}"),
+            Self::InvalidManagement => f.write_str("gestão sucessora inválida"),
+            Self::LastManager => f.write_str("a gestão precisa manter um administrador"),
+            Self::RoleCapacityExceeded => f.write_str("o cargo atingiu o limite de integrantes"),
         }
     }
 }
@@ -90,7 +99,9 @@ pub struct NewAcademicCenter {
     /// Cursos distintos vinculados ao novo CA.
     pub course_ids: Vec<CourseId>,
     /// Definições de cargos validadas e contas que devem ocupá-los.
-    pub initial_management: Vec<InitialRole>,
+    pub initial_management: InitialManagement,
+    /// Datas e título validados do mandato da gestão inicial.
+    pub initial_mandate: InitialMandate,
 }
 
 /// Recuperação de Centros Acadêmicos.
@@ -101,12 +112,21 @@ pub trait AcademicCenterRepository: Send + Sync {
         &self,
         id: Uuid,
     ) -> Result<Option<AcademicCenter>, AcademicCenterRepositoryError>;
+
+    /// Permissões vigentes da conta neste CA para compor o contexto da interface.
+    async fn management_permissions(
+        &self,
+        _center_id: Uuid,
+        _user_id: Uuid,
+    ) -> Result<Vec<Permission>, AcademicCenterRepositoryError> {
+        Ok(Vec::new())
+    }
 }
 
-/// Persistência atômica do CA, de seus cursos e da gestão inicial.
+/// Persistência atômica do CA, dos cursos e da gestão com seu primeiro mandato.
 #[async_trait]
 pub trait AcademicCenterCreationRepository: Send + Sync {
-    /// Grava `academic_center`, os cursos e a gestão inicial atomicamente.
+    /// Grava o CA, os cursos, os cargos, a gestão e o primeiro mandato atomicamente.
     ///
     /// O banco gera o identificador e o retorna após o commit. Uma oferta
     /// removida durante o cadastro ou um vínculo inválido impede a gravação.
@@ -178,6 +198,15 @@ pub trait MandateRepository: Send + Sync {
     /// Persiste um novo mandato de gestão ou atualiza suas informações.
     async fn save(&self, mandate: &Mandate) -> Result<(), MandateRepositoryError>;
 
+    /// Conclui o mandato anterior e cadastra o sucessor com seus integrantes
+    /// na mesma transação. Uma falha preserva a gestão anterior ativa.
+    async fn save_transition(
+        &self,
+        previous: Option<&Mandate>,
+        successor: &Mandate,
+        assignments: &[ManagementAssignment],
+    ) -> Result<Mandate, MandateRepositoryError>;
+
     /// Recupera um mandato pelo seu identificador único.
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Mandate>, MandateRepositoryError>;
 
@@ -193,6 +222,15 @@ pub trait MandateRepository: Send + Sync {
         academic_center_id: Uuid,
     ) -> Result<Vec<Mandate>, MandateRepositoryError>;
 }
+
+/// Conta indicada para ocupar um dos cargos existentes do CA na próxima gestão.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ManagementAssignment {
+    /// Conta do integrante que assumirá o cargo.
+    pub account_id: AccountId,
+    /// Cargo do catálogo do próprio CA.
+    pub role_id: RoleId,
+}
 /// Contrato de verificação de autorização de gestão no Centro Acadêmico.
 #[async_trait]
 pub trait AcademicCenterAuthorizationPort: Send + Sync {
@@ -202,6 +240,15 @@ pub trait AcademicCenterAuthorizationPort: Send + Sync {
         user_id: Uuid,
         ca: &AcademicCenter,
     ) -> Result<bool, MandateApplicationError>;
+
+    /// Verifica a permissão específica para registrar a gestão sucessora.
+    async fn can_transition(
+        &self,
+        user_id: Uuid,
+        ca: &AcademicCenter,
+    ) -> Result<bool, MandateApplicationError> {
+        self.is_user_permitted(user_id, ca).await
+    }
 }
 /// Política padrão de autorização: o criador / responsável inicial do CA possui autorização.
 #[derive(Debug, Default, Clone, Copy)]
@@ -369,6 +416,10 @@ pub enum RoleAssignmentRepositoryError {
     #[error("Vinculação de cargo '{0}' não encontrada.")]
     NotFound(Uuid),
 
+    /// A gestão já atingiu o limite de integrantes para esse cargo.
+    #[error("O cargo atingiu o limite de integrantes nesta gestão.")]
+    RoleCapacityExceeded,
+
     /// Falha técnica no armazenamento de vinculações.
     #[error("Falha técnica no repositório de vinculações: {0}")]
     DatabaseFailure(String),
@@ -435,6 +486,7 @@ pub trait RoleAssignmentRepositoryPort: Send + Sync {
     async fn save_assignment(
         &self,
         assignment: &RoleAssignment,
+        max_members: i32,
     ) -> Result<(), RoleAssignmentRepositoryError>;
 
     /// Localiza um registro de vinculação pelo ID.

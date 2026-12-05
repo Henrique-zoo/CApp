@@ -22,7 +22,7 @@ use crate::modules::news::{
             ListPublishedNewsByCaUseCase,
         },
     },
-    domain::NewsArticle,
+    domain::{NewsArticle, NewsReview, NewsStatus},
 };
 
 /// Serviço coordenador das operações da aplicação de notícias.
@@ -171,6 +171,54 @@ where
 
         self.repository.save(&article).await?;
 
+        Ok(article)
+    }
+
+    /// Lista as propostas que aguardam uma decisão de gestão no CA.
+    pub async fn pending_for_review(
+        &self,
+        ca_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Vec<NewsArticle>, NewsApplicationError> {
+        if !self.authorization.can_publish_news(user_id, ca_id).await? {
+            return Err(NewsApplicationError::Forbidden {
+                user_id,
+                ca_id,
+                operation: "review",
+            });
+        }
+        Ok(self
+            .repository
+            .find_by_ca_and_status(ca_id, NewsStatus::PendingReview)
+            .await?)
+    }
+
+    /// Decide a revisão exibida na interface e grava a decisão junto com o novo estado.
+    pub async fn review(
+        &self,
+        id: Uuid,
+        user_id: Uuid,
+        revision: i32,
+        approved: bool,
+    ) -> Result<NewsArticle, NewsApplicationError> {
+        let mut article = self.get_news_by_id(id).await?;
+        let ca_id = article.ca_id;
+        if !self.authorization.can_publish_news(user_id, ca_id).await? {
+            return Err(NewsApplicationError::Forbidden {
+                user_id,
+                ca_id,
+                operation: "review",
+            });
+        }
+
+        let now = chrono::Utc::now();
+        let review = if approved {
+            NewsReview::approve(id, user_id, revision, now)?
+        } else {
+            NewsReview::reject(id, user_id, revision, None, now)?
+        };
+        article.apply_review(&review)?;
+        self.repository.record_review(&article, &review).await?;
         Ok(article)
     }
 

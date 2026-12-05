@@ -5,13 +5,10 @@ use uuid::Uuid;
 
 use crate::modules::ca::{
     application::{
-        commands::{
-            ClosePollCommand, CreatePollCommand, VotePollCommand, execute_close_poll,
-            execute_create_poll, execute_vote_poll,
-        },
+        commands::{self, ClosePollCommand, CreatePollCommand, VotePollCommand},
         error::PollApplicationError,
         ports::{DefaultPollAuthorization, PollRepository},
-        queries::{GetPollQuery, ListPollsQuery, execute_get_poll, execute_list_polls},
+        queries::{self, GetPollQuery, ListPollsQuery},
     },
     domain::entities::{AcademicCenter, AcademicCenterStatus, PollStatus},
     infrastructure::repository::{InMemoryAcademicCenterRepository, InMemoryPollRepository},
@@ -62,7 +59,7 @@ async fn should_create_poll_successfully_by_authorized_manager() {
         vote_modality: Some("identified".to_string()),
     };
 
-    let poll = execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd)
+    let poll = commands::execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd)
         .await
         .expect("should create poll");
 
@@ -110,7 +107,7 @@ async fn should_fail_create_poll_when_user_not_permitted() {
         vote_modality: None,
     };
 
-    let err = execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd.clone())
+    let err = commands::execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd.clone())
         .await
         .expect_err("should fail");
 
@@ -146,7 +143,7 @@ async fn should_fail_create_poll_when_ca_inactive_or_not_found() {
         vote_modality: None,
     };
 
-    let err = execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd.clone())
+    let err = commands::execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd.clone())
         .await
         .expect_err("should fail");
     assert!(matches!(
@@ -158,7 +155,7 @@ async fn should_fail_create_poll_when_ca_inactive_or_not_found() {
     let fake_ca_id = Uuid::new_v4();
     let mut cmd_fake = cmd.clone();
     cmd_fake.academic_center_id = fake_ca_id;
-    let err_not_found = execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd_fake)
+    let err_not_found = commands::execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd_fake)
         .await
         .expect_err("should fail");
     assert!(matches!(
@@ -193,7 +190,7 @@ async fn should_fail_create_poll_with_invalid_options_or_dates() {
         target_audience: None,
         vote_modality: None,
     };
-    let err_few = execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd_few)
+    let err_few = commands::execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd_few)
         .await
         .expect_err("should fail");
     assert!(matches!(
@@ -213,7 +210,7 @@ async fn should_fail_create_poll_with_invalid_options_or_dates() {
         target_audience: None,
         vote_modality: None,
     };
-    let err_dup = execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd_dup)
+    let err_dup = commands::execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd_dup)
         .await
         .expect_err("should fail");
     assert!(matches!(
@@ -234,7 +231,7 @@ async fn should_fail_create_poll_with_invalid_options_or_dates() {
         target_audience: None,
         vote_modality: None,
     };
-    let err_dates = execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd_dates)
+    let err_dates = commands::execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd_dates)
         .await
         .expect_err("should fail");
     assert!(matches!(
@@ -258,7 +255,7 @@ async fn should_vote_successfully_and_prevent_duplicate_vote() {
     ));
 
     let now = Utc::now();
-    let poll = execute_create_poll(
+    let poll = commands::execute_create_poll(
         &ca_repo,
         &poll_repo,
         &auth_port,
@@ -283,7 +280,7 @@ async fn should_vote_successfully_and_prevent_duplicate_vote() {
     let opt_2 = poll.options()[1].id();
 
     // Primeiro voto: estudante 1
-    let vote_1 = execute_vote_poll(
+    let vote_1 = commands::execute_vote_poll(
         &ca_repo,
         &poll_repo,
         &auth_port,
@@ -303,7 +300,7 @@ async fn should_vote_successfully_and_prevent_duplicate_vote() {
     assert_eq!(vote_1.user_id(), student_1);
 
     // Segundo voto: estudante 2 na opção 2
-    let vote_2 = execute_vote_poll(
+    let vote_2 = commands::execute_vote_poll(
         &ca_repo,
         &poll_repo,
         &auth_port,
@@ -320,7 +317,7 @@ async fn should_vote_successfully_and_prevent_duplicate_vote() {
     assert_eq!(vote_2.user_id(), student_2);
 
     // Tentativa de voto duplicado: estudante 1 tenta votar de novo
-    let err_dup = execute_vote_poll(
+    let err_dup = commands::execute_vote_poll(
         &ca_repo,
         &poll_repo,
         &auth_port,
@@ -341,7 +338,7 @@ async fn should_vote_successfully_and_prevent_duplicate_vote() {
     ));
 
     // Consulta de resultados
-    let (_, results) = execute_get_poll(
+    let (_, results) = queries::execute_get_poll(
         &ca_repo,
         &poll_repo,
         GetPollQuery {
@@ -384,7 +381,7 @@ async fn should_enforce_ca_isolation_strictly() {
     ));
 
     let now = Utc::now();
-    let poll_ca1 = execute_create_poll(
+    let poll_ca1 = commands::execute_create_poll(
         &ca_repo,
         &poll_repo,
         &auth_port,
@@ -406,7 +403,7 @@ async fn should_enforce_ca_isolation_strictly() {
     let student = Uuid::new_v4();
 
     // Tentativa de votar na consulta do CA 1 usando o caminho do CA 2 -> Deve retornar 404 (PollNotFound)
-    let err_iso_vote = execute_vote_poll(
+    let err_iso_vote = commands::execute_vote_poll(
         &ca_repo,
         &poll_repo,
         &auth_port,
@@ -427,7 +424,7 @@ async fn should_enforce_ca_isolation_strictly() {
     ));
 
     // Tentativa de obter detalhes da consulta do CA 1 usando caminho do CA 2
-    let err_iso_get = execute_get_poll(
+    let err_iso_get = queries::execute_get_poll(
         &ca_repo,
         &poll_repo,
         GetPollQuery {
@@ -444,7 +441,7 @@ async fn should_enforce_ca_isolation_strictly() {
     ));
 
     // Tentativa de fechar consulta do CA 1 pelo gestor do CA 2
-    let err_iso_close = execute_close_poll(
+    let err_iso_close = commands::execute_close_poll(
         &ca_repo,
         &poll_repo,
         &auth_port,
@@ -479,7 +476,7 @@ async fn should_close_poll_and_block_subsequent_votes() {
     ));
 
     let now = Utc::now();
-    let poll = execute_create_poll(
+    let poll = commands::execute_create_poll(
         &ca_repo,
         &poll_repo,
         &auth_port,
@@ -501,7 +498,7 @@ async fn should_close_poll_and_block_subsequent_votes() {
     let student = Uuid::new_v4();
 
     // Voto antes de fechar -> Sucesso
-    execute_vote_poll(
+    commands::execute_vote_poll(
         &ca_repo,
         &poll_repo,
         &auth_port,
@@ -517,7 +514,7 @@ async fn should_close_poll_and_block_subsequent_votes() {
     .expect("vote before close ok");
 
     // Gestor encerra a consulta
-    let closed_poll = execute_close_poll(
+    let closed_poll = commands::execute_close_poll(
         &ca_repo,
         &poll_repo,
         &auth_port,
@@ -535,7 +532,7 @@ async fn should_close_poll_and_block_subsequent_votes() {
 
     // Tentativa de novo voto após encerramento -> PollClosed
     let student_2 = Uuid::new_v4();
-    let err_after_close = execute_vote_poll(
+    let err_after_close = commands::execute_vote_poll(
         &ca_repo,
         &poll_repo,
         &auth_port,
@@ -569,7 +566,7 @@ async fn should_list_polls_of_academic_center() {
 
     let now = Utc::now();
     for i in 1..=3 {
-        execute_create_poll(
+        commands::execute_create_poll(
             &ca_repo,
             &poll_repo,
             &auth_port,
@@ -589,7 +586,7 @@ async fn should_list_polls_of_academic_center() {
         .unwrap();
     }
 
-    let list = execute_list_polls(
+    let list = queries::execute_list_polls(
         &ca_repo,
         &poll_repo,
         ListPollsQuery {

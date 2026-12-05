@@ -9,7 +9,6 @@ use chrono::{Duration, Utc};
 use mockall::predicate::eq;
 use uuid::Uuid;
 
-use super::{authenticate_institutional_request, verify_institutional_identity};
 use crate::modules::identity::{
     application::{
         error::{
@@ -17,7 +16,7 @@ use crate::modules::identity::{
             InstitutionalVerificationRepositoryError,
         },
         ports::{InstitutionalAffiliation, InstitutionalProfile, VerifiedIdentity},
-        services::accounts::restore,
+        services::accounts,
     },
     domain::{
         UserStatus,
@@ -131,7 +130,7 @@ async fn first_verification_persists_positive_evidence_with_all_identifiers() {
         .returning(|_| Ok(true));
 
     let before = Utc::now();
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &directory,
         &verifier,
         &repo,
@@ -172,7 +171,7 @@ async fn invalid_firebase_token_stops_before_any_graph_or_database_calls() {
         .times(1)
         .returning(|_| Err(AuthenticationError::InvalidToken));
 
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &directory,
         &verifier,
         &repo,
@@ -200,7 +199,7 @@ async fn missing_microsoft_identity_stops_before_graph() {
         })
     });
 
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &MockDirectory::new(),
         &verifier,
         &repositories(),
@@ -230,7 +229,7 @@ async fn malformed_microsoft_identity_is_rejected() {
         })
     });
 
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &MockDirectory::new(),
         &verifier,
         &repositories(),
@@ -254,7 +253,7 @@ async fn malformed_microsoft_identity_is_rejected() {
 async fn mismatched_graph_identity_stops_before_persistence() {
     let verifier = verifier_ok();
     let directory = directory_with_profile("11111111-2222-3333-4444-555555555555", true);
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &directory,
         &verifier,
         &repositories_institution(),
@@ -274,7 +273,7 @@ async fn mismatched_graph_identity_stops_before_persistence() {
 async fn malformed_graph_id_means_unavailable_profile() {
     let verifier = verifier_ok();
     let directory = directory_with_profile("invalid-uuid", true);
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &directory,
         &verifier,
         &repositories_institution(),
@@ -304,7 +303,7 @@ async fn unknown_tenant_is_a_business_rejection_not_a_database_failure() {
         .times(1)
         .returning(|_| Ok(None));
 
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &directory,
         &verifier,
         &repo,
@@ -335,7 +334,7 @@ async fn non_student_membership_is_saved_and_profile_is_returned() {
         .withf(|v| !v.student_membership_confirmed())
         .returning(|_| Ok(true));
 
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &directory,
         &verifier,
         &repo,
@@ -365,7 +364,7 @@ async fn positive_membership_cannot_authorize_when_evidence_was_not_saved() {
 
     repo.expect_save().times(1).returning(|_| Ok(false));
 
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &directory,
         &verifier,
         &repo,
@@ -395,7 +394,7 @@ async fn valid_persisted_evidence_allows_later_requests_without_graph() {
         .times(1)
         .returning(|_| Ok(Some(evidence(true, Duration::hours(1)))));
 
-    let authenticated = authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN)
+    let authenticated = super::authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN)
         .await
         .expect("verificação positiva válida deve liberar acesso");
 
@@ -419,7 +418,7 @@ async fn valid_non_student_evidence_allows_later_authentication() {
         .times(1)
         .returning(|_| Ok(Some(evidence(false, Duration::hours(1)))));
 
-    let authenticated = authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN)
+    let authenticated = super::authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN)
         .await
         .expect("evidência vigente de não estudante deve permitir autenticação");
 
@@ -441,7 +440,7 @@ async fn missing_evidence_requires_fresh_institutional_verification() {
         .times(1)
         .returning(|_| Ok(None));
 
-    let result = authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN).await;
+    let result = super::authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN).await;
 
     assert!(matches!(
         result,
@@ -479,7 +478,7 @@ async fn another_microsoft_account_cannot_reuse_saved_verification() {
             Ok(Some(v))
         });
 
-    let result = authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN).await;
+    let result = super::authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN).await;
 
     assert!(matches!(
         result,
@@ -501,7 +500,7 @@ async fn expired_evidence_cannot_be_reused_even_if_repository_returns_it() {
         .times(1)
         .returning(|_| Ok(Some(evidence(true, Duration::seconds(-1)))));
 
-    let result = authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN).await;
+    let result = super::authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN).await;
 
     assert!(matches!(
         result,
@@ -522,7 +521,7 @@ async fn firebase_expiration_error_is_propagated_without_graph() {
         .times(1)
         .returning(|_| Err(AuthenticationError::ExpiredToken));
 
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &MockDirectory::new(),
         &verifier,
         &repositories(),
@@ -549,7 +548,7 @@ async fn graph_profile_failure_does_not_persist_anything() {
         .times(1)
         .returning(|_, _| Err(AuthenticationError::ProviderUnavailable));
 
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &directory,
         &verifier,
         &repositories_institution(),
@@ -578,7 +577,7 @@ async fn tenant_lookup_failure_does_not_persist_anything() {
         .times(1)
         .returning(|_| Err(AuthenticationError::ProviderUnavailable));
 
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &directory,
         &verifier,
         &repositories(),
@@ -609,7 +608,7 @@ async fn institution_repository_failure_is_not_unknown_institution() {
         .times(1)
         .returning(|_| Err(InstitutionRepositoryError::InternalServer));
 
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &directory,
         &verifier,
         &repo,
@@ -638,7 +637,7 @@ async fn inconclusive_membership_check_must_not_replace_saved_evidence() {
         .returning(|_, _| Err(AuthenticationError::ProviderUnavailable));
 
     let repo = repositories_institution(); // save NÃO está configurado: falharia se chamado
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &directory,
         &verifier,
         &repo,
@@ -669,7 +668,7 @@ async fn non_student_verification_requires_persisted_evidence() {
         .withf(|v| !v.student_membership_confirmed())
         .returning(|_| Ok(false));
 
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &directory,
         &verifier,
         &repo,
@@ -698,7 +697,7 @@ async fn persistence_failure_never_returns_success() {
         .times(1)
         .returning(|_| Err(InstitutionalVerificationRepositoryError));
 
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &directory,
         &verifier,
         &repo,
@@ -726,7 +725,7 @@ async fn request_authentication_rejects_missing_linked_microsoft_id() {
     });
 
     let result =
-        authenticate_institutional_request(&verifier, &repositories(), FIREBASE_TOKEN).await;
+        super::authenticate_institutional_request(&verifier, &repositories(), FIREBASE_TOKEN).await;
 
     assert!(matches!(
         result,
@@ -747,7 +746,7 @@ async fn request_authentication_propagates_invalid_firebase_token() {
         .returning(|_| Err(AuthenticationError::InvalidToken));
 
     let result =
-        authenticate_institutional_request(&verifier, &repositories(), FIREBASE_TOKEN).await;
+        super::authenticate_institutional_request(&verifier, &repositories(), FIREBASE_TOKEN).await;
 
     assert!(matches!(result, Err(AuthenticationError::InvalidToken)));
 }
@@ -766,7 +765,7 @@ async fn request_authentication_propagates_repository_failure() {
         .times(1)
         .returning(|_| Err(InstitutionalVerificationRepositoryError));
 
-    let result = authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN).await;
+    let result = super::authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN).await;
 
     assert!(matches!(result, Err(AuthenticationError::Internal)));
 }
@@ -813,7 +812,7 @@ async fn missing_course_persists_limited_access_even_with_student_group() {
         .times(1)
         .returning(|_| Ok(true));
 
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &directory,
         &verifier,
         &repo,
@@ -847,7 +846,7 @@ async fn non_student_persistence_failure_never_returns_success() {
         .times(1)
         .returning(|_| Err(InstitutionalVerificationRepositoryError));
 
-    let result = verify_institutional_identity(
+    let result = super::verify_institutional_identity(
         &directory,
         &verifier,
         &repo,
@@ -874,7 +873,7 @@ async fn request_authentication_propagates_expired_firebase_token() {
         .times(1)
         .returning(|_| Err(AuthenticationError::ExpiredToken));
 
-    let result = authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN).await;
+    let result = super::authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN).await;
 
     assert!(matches!(result, Err(AuthenticationError::ExpiredToken)));
 }
@@ -900,7 +899,7 @@ async fn request_authentication_rejects_malformed_linked_microsoft_id() {
             Ok(identity)
         });
 
-    let result = authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN).await;
+    let result = super::authenticate_institutional_request(&verifier, &repo, FIREBASE_TOKEN).await;
 
     assert!(matches!(
         result,
@@ -943,7 +942,9 @@ async fn restore_downgrades_legacy_student_evidence_without_course() {
             .times(1)
             .returning(move |_| Ok(Some(legacy.clone())));
 
-        let result = restore(&verifier, &repo, FIREBASE_TOKEN).await.unwrap();
+        let result = accounts::restore(&verifier, &repo, FIREBASE_TOKEN)
+            .await
+            .unwrap();
 
         assert!(matches!(
             result.verification.unwrap().profile.affiliation,
@@ -995,7 +996,7 @@ async fn graph_email_is_transient_and_only_suggested_for_incomplete_accounts() {
         });
         repo.expect_save().times(1).returning(|_| Ok(true));
 
-        let result = verify_institutional_identity(
+        let result = super::verify_institutional_identity(
             &directory,
             &verifier,
             &repo,

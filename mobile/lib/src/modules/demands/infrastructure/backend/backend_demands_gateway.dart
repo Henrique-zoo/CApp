@@ -26,6 +26,35 @@ final class BackendDemandsGateway implements DemandsGateway {
   final DemandsApi _api;
 
   @override
+  Future<List<DemandNotification>> listNotifications({
+    required int limit,
+    required int offset,
+  }) async {
+    final rows = await _api.listNotifications(limit: limit, offset: offset);
+    return rows
+        .map<DemandNotification>(
+          (row) => (
+            id: UuidValue.withFormatValidation(row['id'] as String),
+            demandId: UuidValue.withFormatValidation(row['demandId'] as String),
+            academicCenterId: UuidValue.withFormatValidation(
+              row['academicCenterId'] as String,
+            ),
+            title: row['title'] as String,
+            message: row['message'] as String,
+            createdAt: DateTime.parse(row['createdAt'] as String),
+            readAt: row['readAt'] is String
+                ? DateTime.parse(row['readAt'] as String)
+                : null,
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  @override
+  Future<void> markNotificationRead(UuidValue id) =>
+      _api.markNotificationRead(id);
+
+  @override
   Future<List<Demand>> listDemands({
     required UuidValue academicCenterId,
     DemandForum? forum,

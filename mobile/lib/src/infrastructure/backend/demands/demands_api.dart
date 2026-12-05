@@ -29,6 +29,27 @@ final class DemandsApi {
     extra: _authExtra,
   );
 
+  /// Busca as notificações da conta autenticada, com paginação por deslocamento.
+  Future<List<Map<String, dynamic>>> listNotifications({
+    required int limit,
+    required int offset,
+  }) async {
+    final response = await _dio.get<List<dynamic>>(
+      '/api/v1/demands/notifications',
+      queryParameters: {'limit': limit, 'offset': offset},
+      options: _options(expectedStatus: 200),
+    );
+    return response.data!.cast<Map<String, dynamic>>();
+  }
+
+  /// Marca uma notificação de demanda como lida.
+  Future<void> markNotificationRead(UuidValue id) async {
+    await _dio.patch<Object?>(
+      '/api/v1/demands/notifications/${id.uuid}/read',
+      options: _options(expectedStatus: 200),
+    );
+  }
+
   /// Lista demandas do Centro Acadêmico com filtros opcionais.
   Future<List<DemandResponseDto>> listDemands({
     required UuidValue academicCenterId,

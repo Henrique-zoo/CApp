@@ -1,6 +1,6 @@
 //! Caso de uso: publicação de comentários e interações em demandas.
 //!
-//! Coordena a validação de autorização (apenas autor da demanda ou membros da gestão do CA),
+//! Coordena a validação de autorização (participantes do fórum do espaço físico, autor da demanda ou gestão do CA),
 //! identificação explícita do papel do autor (`student` vs. `ca_management`),
 //! validação de conteúdo e persistência no repositório.
 
@@ -47,9 +47,9 @@ where
     /// 2. O usuário autor deve possuir vínculo estudantil ativo na instituição.
     /// 3. A demanda deve existir e estar vinculada ao Centro Acadêmico indicado.
     /// 4. Permissão de interação:
-    ///    - Apenas o autor da demanda ou membros com cargo de gestão ativo no respectivo CA podem comentar.
+    ///    - Demandas institucionais aceitam comentários do autor e da gestão. O fórum de espaço físico também aceita outros estudantes com vínculo ativo.
     ///    - Se for membro da gestão do CA, o comentário é registrado com papel [`DemandCommentAuthorRole::CaManagement`].
-    ///    - Se for o estudante autor da demanda, é registrado com papel [`DemandCommentAuthorRole::Student`].
+    ///    - Se for outro estudante autorizado, é registrado com papel [`DemandCommentAuthorRole::Student`].
     ///    - Qualquer outro usuário tem a publicação rejeitada com [`DemandApplicationError::UserNotPermittedToComment`].
     /// 5. O conteúdo não pode ser vazio (nem apenas espaços) e não pode exceder o limite de 2000 caracteres.
     pub async fn execute(
@@ -98,7 +98,7 @@ where
         // 5. Determina o papel do autor e verifica permissão
         let author_role = if affiliation.is_ca_manager {
             DemandCommentAuthorRole::CaManagement
-        } else if command.author_id == demand.author_id() {
+        } else if demand.forum().is_physical_space() || command.author_id == demand.author_id() {
             DemandCommentAuthorRole::Student
         } else {
             return Err(DemandApplicationError::UserNotPermittedToComment);
@@ -278,7 +278,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_reject_comment_by_unauthorized_third_party_with_403() {
+    async fn should_accept_student_comment_in_a_public_physical_space_demand() {
         let (demand_repo, comment_repo, port, ca_id, author_id, _) = setup();
         let demand = create_sample_demand(&demand_repo, ca_id, author_id).await;
 
@@ -304,15 +304,12 @@ mod tests {
             "Tentativa de intromissão.".to_string(),
         );
 
-        let err = post_demand_comment(&demand_repo, &comment_repo, &port, command)
+        let comment = post_demand_comment(&demand_repo, &comment_repo, &port, command)
             .await
-            .unwrap_err();
-
-        assert!(matches!(
-            err,
-            DemandApplicationError::UserNotPermittedToComment
-        ));
-        assert_eq!(comment_repo.count(), 0);
+            .unwrap();
+        assert_eq!(comment.author_id(), third_party_id);
+        assert_eq!(comment.author_role(), DemandCommentAuthorRole::Student);
+        assert_eq!(comment_repo.count(), 1);
     }
 
     #[tokio::test]

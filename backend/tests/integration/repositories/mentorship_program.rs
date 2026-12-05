@@ -1,8 +1,8 @@
-//! Repositório PostgreSQL do programa de apadrinhamento e autorização provisória.
+//! Repositório PostgreSQL do programa de apadrinhamento e autorização pela gestão do CA.
 //!
 //! Valida o mapeamento contra o esquema real, o bloqueio `FOR UPDATE` que
 //! serializa alterações concorrentes, o descarte de transação sem gravar e a
-//! regra provisória de permissão (criador do programa ou do CA), além do serviço
+//! autorização pelos cargos da gestão, além do serviço
 //! de configuração ligado aos adaptadores PostgreSQL.
 
 use crate::support::TestDatabase;
@@ -22,7 +22,7 @@ use backend::modules::mentorship::domain::entities::program::ProgramConfig;
 use backend::modules::mentorship::domain::rules::ParticipationPolicy;
 use backend::modules::mentorship::domain::{MatchingStrategy, MentorshipProgramStatus};
 use backend::modules::mentorship::infrastructure::{
-    ProvisionalMentorshipAuthorization, VerifiedCourseLookup,
+    AcademicCenterMentorshipAuthorization, VerifiedCourseLookup,
 };
 use chrono::{DateTime, TimeZone, Utc};
 use sqlx::PgPool;
@@ -234,7 +234,7 @@ async fn should_apply_exactly_one_of_two_concurrent_openings() {
     let ca_id = new_ca(&db.pool, Some(creator)).await;
     let service = ProgramConfigurationService::new(
         database.clone(),
-        ProvisionalMentorshipAuthorization::new(database.clone()),
+        AcademicCenterMentorshipAuthorization::new(database.clone()),
     );
     let program = service
         .create(CreateProgram {
@@ -263,65 +263,81 @@ async fn should_apply_exactly_one_of_two_concurrent_openings() {
 }
 
 #[tokio::test]
-async fn should_apply_provisional_authorization_rule() {
+async fn should_follow_the_active_management_instead_of_program_or_center_ownership() {
     let db = TestDatabase::new().await;
-    let database = PgDatabase::new(db.pool.clone());
-    let authorization = ProvisionalMentorshipAuthorization::new(database.clone());
+    let authorization =
+        AcademicCenterMentorshipAuthorization::new(PgDatabase::new(db.pool.clone()));
     let ca_owner = new_user(&db.pool).await;
     let program_creator = new_user(&db.pool).await;
-    let stranger = new_user(&db.pool).await;
+    let manager = new_user(&db.pool).await;
     let ca_id = new_ca(&db.pool, Some(ca_owner)).await;
-    let ownerless_ca = new_ca(&db.pool, None).await;
     let program = draft(ca_id, program_creator);
 
-    // Criar: só quem criou o CA; CA inexistente ou sem criador nunca autoriza.
-    assert!(
-        authorization
-            .can_create_program(ca_owner, ca_id)
-            .await
-            .unwrap()
-    );
-    assert!(
-        !authorization
-            .can_create_program(program_creator, ca_id)
-            .await
-            .unwrap()
-    );
-    assert!(
-        !authorization
-            .can_create_program(stranger, ca_id)
-            .await
-            .unwrap()
-    );
-    assert!(
-        !authorization
-            .can_create_program(Uuid::new_v4(), ownerless_ca)
-            .await
-            .unwrap()
-    );
-    assert!(
-        !authorization
-            .can_create_program(ca_owner, Uuid::new_v4())
-            .await
-            .unwrap()
-    );
+    sqlx::query(
+        "WITH management AS (
+            INSERT INTO academic_center_management DEFAULT VALUES RETURNING id
+         ), mandate AS (
+            INSERT INTO academic_center_mandate
+                (academic_center_id, management_id, created_by_id, start_date, end_date)
+            SELECT $1, id, $2, CURRENT_DATE, CURRENT_DATE + 365 FROM management
+            RETURNING management_id
+         ), role AS (
+            INSERT INTO academic_center_role
+                (academic_center_id, name, is_standard, is_mandatory, permissions, created_at, updated_at)
+            VALUES ($1, 'Presidência', true, true, ARRAY['mentorship:manage'], now(), now())
+            RETURNING id
+         )
+         INSERT INTO academic_center_role_assignment
+             (id, management_id, user_id, academic_center_id, role_id, member_name, role_name, is_active, assigned_at)
+         SELECT gen_random_uuid(), mandate.management_id, $3, $1, role.id,
+                'Gestora', 'Presidência', true, now()
+         FROM mandate, role",
+    )
+    .bind(ca_id)
+    .bind(ca_owner)
+    .bind(manager)
+    .execute(&db.pool)
+    .await
+    .unwrap();
 
-    // Gerir: criador do programa ou criador do CA.
     assert!(
         authorization
-            .can_manage_program(program_creator, &program)
+            .can_create_program(manager, ca_id)
             .await
             .unwrap()
     );
     assert!(
         authorization
+            .can_manage_program(manager, &program)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !authorization
             .can_manage_program(ca_owner, &program)
             .await
             .unwrap()
     );
     assert!(
         !authorization
-            .can_manage_program(stranger, &program)
+            .can_manage_program(program_creator, &program)
+            .await
+            .unwrap()
+    );
+
+    sqlx::query(
+        "UPDATE academic_center_role_assignment
+         SET is_active = false, revoked_at = now()
+         WHERE academic_center_id = $1 AND user_id = $2",
+    )
+    .bind(ca_id)
+    .bind(manager)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    assert!(
+        !authorization
+            .can_manage_program(manager, &program)
             .await
             .unwrap()
     );
@@ -338,7 +354,7 @@ async fn should_run_configuration_lifecycle_through_postgres_adapters() {
     let ca_id = new_ca(&db.pool, Some(ca_owner)).await;
     let service = ProgramConfigurationService::new(
         database.clone(),
-        ProvisionalMentorshipAuthorization::new(database.clone()),
+        AcademicCenterMentorshipAuthorization::new(database.clone()),
     );
 
     let forbidden = service

@@ -13,7 +13,11 @@ use uuid::Uuid;
 use crate::modules::ca::{
     application::{
         AcademicCenterSummary, InitialMemberOption,
-        commands::{ConfigureInitialAcademicCenterCommand, InitialRole, InitialRoleDefinition},
+        commands::{
+            ConfigureInitialAcademicCenterCommand, InitialManagement, InitialMandate, InitialRole,
+            InitialRoleDefinition,
+        },
+        ports::ManagementAssignment,
         services::academic_centers::CreationOptions,
     },
     domain::{
@@ -21,7 +25,7 @@ use crate::modules::ca::{
             Mandate, MandateMember, Permission, PollOptionResult, PollResults, PollVote,
             StudentPoll,
         },
-        ids::{AcademicCenterId, AccountId, CourseId, RoleTemplateId},
+        ids::{AcademicCenterId, AccountId, CourseId, RoleId, RoleTemplateId},
     },
 };
 
@@ -49,6 +53,9 @@ pub(super) struct AcademicCenterSummaryResponse {
     /// Se o CA representa o curso verificado, quando a consulta calcula essa relação.
     #[serde(skip_serializing_if = "Option::is_none")]
     represents_course: Option<bool>,
+    /// Permissões efetivas da conta, incluídas na consulta do contexto pelo ID.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) permissions: Option<Vec<&'static str>>,
 }
 
 impl From<AcademicCenterSummary> for AcademicCenterSummaryResponse {
@@ -59,6 +66,7 @@ impl From<AcademicCenterSummary> for AcademicCenterSummaryResponse {
             name: summary.name,
             acronym: summary.acronym,
             represents_course: summary.represents_course,
+            permissions: None,
         }
     }
 }
@@ -77,7 +85,25 @@ pub(super) struct CreateAcademicCenterRequest {
     /// Cursos escolhidos no catálogo da instituição.
     course_ids: Vec<CourseId>,
     /// Cargos solicitados e integrantes indicados para a gestão inicial.
-    initial_management: Vec<InitialRoleRequest>,
+    initial_management: InitialManagementRequest,
+    /// Datas do mandato registrado junto com o Centro Acadêmico.
+    initial_mandate: InitialMandatePeriodRequest,
+}
+
+/// Nome público e composição da gestão cadastrada no primeiro mandato.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct InitialManagementRequest {
+    name: Option<String>,
+    roles: Vec<InitialRoleRequest>,
+}
+
+/// Datas civis do primeiro mandato, independentes da criação do CA no app.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct InitialMandatePeriodRequest {
+    start_date: NaiveDate,
+    end_date: NaiveDate,
 }
 
 impl From<CreateAcademicCenterRequest> for ConfigureInitialAcademicCenterCommand {
@@ -88,11 +114,19 @@ impl From<CreateAcademicCenterRequest> for ConfigureInitialAcademicCenterCommand
             acronym: request.acronym,
             description: request.description,
             course_ids: request.course_ids,
-            initial_management: request
-                .initial_management
-                .into_iter()
-                .map(InitialRole::from)
-                .collect(),
+            initial_management: InitialManagement {
+                name: request.initial_management.name,
+                roles: request
+                    .initial_management
+                    .roles
+                    .into_iter()
+                    .map(InitialRole::from)
+                    .collect(),
+            },
+            initial_mandate: InitialMandate {
+                start_date: request.initial_mandate.start_date,
+                end_date: request.initial_mandate.end_date,
+            },
         }
     }
 }
@@ -127,7 +161,14 @@ enum InitialRoleDefinitionRequest {
         name: String,
         /// Permissões de gestão escolhidas para o cargo.
         permissions: HashSet<Permission>,
+        /// Limite de ocupantes ativos por gestão. O padrão é uma pessoa.
+        #[serde(default = "default_max_members")]
+        max_members: i32,
     },
+}
+
+fn default_max_members() -> i32 {
+    1
 }
 
 impl From<InitialRoleRequest> for InitialRole {
@@ -137,9 +178,15 @@ impl From<InitialRoleRequest> for InitialRole {
             InitialRoleDefinitionRequest::Template { template_id } => {
                 InitialRoleDefinition::Template { template_id }
             }
-            InitialRoleDefinitionRequest::Custom { name, permissions } => {
-                InitialRoleDefinition::Custom { name, permissions }
-            }
+            InitialRoleDefinitionRequest::Custom {
+                name,
+                permissions,
+                max_members,
+            } => InitialRoleDefinition::Custom {
+                name,
+                permissions,
+                max_members,
+            },
         };
 
         Self {
@@ -279,6 +326,26 @@ pub struct TransitionMandateRequest {
     /// Título opcional representativo da nova chapa ou gestão.
     #[serde(default)]
     pub title: Option<String>,
+    /// Contas e cargos existentes que comporão a gestão sucessora.
+    #[serde(default)]
+    pub assignments: Vec<ManagementAssignmentRequest>,
+}
+
+/// Vínculo inicial de uma conta a um cargo já existente no CA.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ManagementAssignmentRequest {
+    user_id: AccountId,
+    role_id: RoleId,
+}
+
+impl From<ManagementAssignmentRequest> for ManagementAssignment {
+    fn from(request: ManagementAssignmentRequest) -> Self {
+        Self {
+            account_id: request.user_id,
+            role_id: request.role_id,
+        }
+    }
 }
 /// Corpo da requisição para vincular um integrante à gestão.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -375,7 +442,7 @@ impl From<Mandate> for MandateResponse {
             id: mandate.id(),
             academic_center_id: mandate.academic_center_id(),
             created_by_id: mandate.created_by_id(),
-            title: mandate.title().map(String::from),
+            title: mandate.management_name().map(String::from),
             start_date: start,
             end_date: end,
             starts_at: Some(start),

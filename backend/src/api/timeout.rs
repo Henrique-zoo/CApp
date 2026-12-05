@@ -53,13 +53,11 @@ mod tests {
     use serde_json::Value;
     use tower::ServiceExt;
 
-    use super::with_json_timeout;
-
     /// Garante que o prazo use o envelope da API sem atingir uma rota adicionada depois.
     #[tokio::test]
     async fn json_deadline_returns_the_api_error_and_only_covers_its_group() {
         let json = Router::new().route("/json", get(pending::<&'static str>));
-        let router = with_json_timeout(json, Duration::ZERO).route(
+        let router = super::with_json_timeout(json, Duration::ZERO).route(
             "/stream",
             get(|| async {
                 tokio::time::sleep(Duration::from_millis(5)).await;

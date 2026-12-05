@@ -301,7 +301,9 @@ void main() {
       expect(find.text('Início do CApp'), findsOneWidget);
       expect(find.byType(FaqPage), findsNothing);
 
-      await tester.tap(find.byIcon(Icons.help_outline));
+      await tester.tap(find.byIcon(Icons.apartment_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('FAQ'));
       await tester.pumpAndSettle();
 
       expect(find.byType(FaqPage), findsOneWidget);

@@ -62,6 +62,12 @@ A inicialização da aplicação atua como ponto de composição: instancia os a
 
 Os módulos que agrupam erros usam o nome `error`, inclusive quando definem vários tipos de erro.
 
+Ao chamar uma função livre de outro módulo do backend, importe o módulo e
+qualifique a chamada, como `commands::configure_initial_mandate(...)`. Importe
+structs, enums e traits diretamente e use seus nomes no código, como
+`ConfigureInitialMandateCommand` e `AcademicCenterStatus::Active`. Use um
+alias se dois módulos ou tipos tiverem o mesmo nome no arquivo.
+
 ---
 
 # Princípios arquiteturais
@@ -679,15 +685,11 @@ O `PUT` devolve `effect` (`strategyChanged`, `mentorsPerMenteeReduced`,
 `otherCoursesDisabled` e `requiresExistingReview`) para o gestor revisar o que
 já existe. Programa encerrado não pode ser reconfigurado.
 
-**Limitações provisórias**, cada uma isolada atrás de uma porta:
+A configuração, os participantes e o pareamento consultam a permissão
+`mentorship:manage` nos cargos vigentes do CA. A lista de programas usa
+a mesma rota do cadastro com o método GET.
 
-- **Autorização, não é RBAC.** Ainda não existem tabelas de cargos e permissões;
-  a permissão "Gerenciar o apadrinhamento" é aproximada em
-  `infrastructure/authorization.rs`: criar programa exige ter criado o CA, e
-  ler, configurar, abrir e encerrar exige ter criado o programa ou o CA. Um CA
-  sem `created_by_id` não autoriza ninguém a criar programas. Quando o RBAC
-  existir, basta outra implementação de `MentorshipAuthorization`; serviço, API
-  e testes de aplicação não mudam.
+**Limitação provisória**
 - **Curso do participante.** `academic_enrollment` existe só na forma mínima
   (`course_name`, sem a tabela `course`, `academic_status` nem vigência) e ainda
   não há `represented_course`. Em `infrastructure/course_lookup.rs`, os cursos
@@ -700,9 +702,6 @@ já existe. Programa encerrado não pode ser reconfigurado.
   em `mentorship_participant.enrollment_id`. Trocar `course_name` por
   `course_id` é uma migration futura mais uma nova implementação de
   `ParticipantCourseLookup`; `ParticipationPolicy` não muda.
-- **Autorização da gestão de participantes e do pareamento.** Listar e retirar
-  participantes e pareá-los usa a mesma regra provisória: criador do programa
-  ou do CA.
 
 Testes e rastreabilidade:
 

@@ -14,7 +14,10 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::{materials_fixtures as fixtures, support::TestDatabase};
+use crate::{
+    materials_fixtures::{self as fixtures, Fixture},
+    support::TestDatabase,
+};
 
 #[path = "../../fixtures/materials/auth.rs"]
 mod auth;
@@ -111,7 +114,7 @@ impl Drop for HttpFixture {
 #[tokio::test]
 async fn materials_authorize_publish_and_read_by_ca() {
     let db = TestDatabase::new().await;
-    let data = fixtures::Fixture::new(
+    let data = Fixture::new(
         &db.pool,
         ["Computação", "Matemática"],
         ["Cálculo I", "Álgebra"],
@@ -306,7 +309,7 @@ async fn materials_authorize_publish_and_read_by_ca() {
 #[tokio::test]
 async fn materials_serve_only_published_pdf_at_exact_limit() {
     let db = TestDatabase::new().await;
-    let data = fixtures::Fixture::new(
+    let data = Fixture::new(
         &db.pool,
         ["Computação", "Matemática"],
         ["Cálculo I", "Álgebra"],

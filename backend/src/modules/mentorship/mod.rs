@@ -12,7 +12,7 @@
 //! migration `20261129120000_create_mentorship_tables.sql`. [`application`]
 //! define os casos de uso de configuração do programa e suas portas;
 //! [`infrastructure`] os implementa em PostgreSQL (repositório com
-//! `SELECT ... FOR UPDATE` e autorização provisória, que não é RBAC). A camada
+//! `SELECT ... FOR UPDATE` e autorização pelos cargos da gestão do CA). A camada
 //! [`api`] expõe as rotas de configuração, abertura e encerramento do programa
 //! e as de inscrição, saída e gerenciamento de participantes.
 

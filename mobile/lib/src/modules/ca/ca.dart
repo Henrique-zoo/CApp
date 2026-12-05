@@ -1,4 +1,6 @@
-/// API de aplicação para preencher e enviar o cadastro de um CA.
+/// Contratos de aplicação para cadastro e consulta de um CA.
 library;
 
 export 'application/academic_center_creation.dart';
+export 'application/current_mandate.dart'
+    show CurrentMandate, CurrentMandateMember;

@@ -159,11 +159,15 @@ final class BackendInstitutionalIdentityGateway
     final name = row['name'];
     final acronym = row['acronym'];
     final representsCourse = row['representsCourse'];
+    final permissions = row['permissions'];
     if (id is! String ||
         name is! String ||
         name.trim().isEmpty ||
         (acronym != null && acronym is! String) ||
-        (representsCourse != null && representsCourse is! bool)) {
+        (representsCourse != null && representsCourse is! bool) ||
+        (permissions != null &&
+            (permissions is! List ||
+                permissions.any((value) => value is! String)))) {
       throw const FormatException('Centro Acadêmico inválido');
     }
     return (
@@ -171,6 +175,9 @@ final class BackendInstitutionalIdentityGateway
       name: name,
       acronym: acronym as String?,
       representsCourse: representsCourse == true,
+      permissions: Set.unmodifiable(
+        (permissions as List?)?.cast<String>() ?? const <String>[],
+      ),
     );
   }
 

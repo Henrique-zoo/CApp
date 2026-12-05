@@ -20,14 +20,18 @@ CREATE UNIQUE INDEX academic_center_role_active_name_key
 
 CREATE TABLE academic_center_role_assignment (
     id uuid PRIMARY KEY,
-    user_id uuid NOT NULL REFERENCES app_user (id) ON DELETE RESTRICT,
+    management_id uuid NOT NULL,
+    user_id uuid REFERENCES app_user (id) ON DELETE RESTRICT,
     academic_center_id uuid NOT NULL,
-    role_id uuid NOT NULL,
+    role_id uuid,
+    member_name text NOT NULL CHECK (btrim(member_name) <> ''),
     role_name text NOT NULL CHECK (btrim(role_name) <> ''),
     is_active boolean NOT NULL,
     assigned_at timestamptz NOT NULL,
     revoked_at timestamptz,
 
+    FOREIGN KEY (management_id, academic_center_id)
+        REFERENCES academic_center_mandate (management_id, academic_center_id) ON DELETE RESTRICT,
     FOREIGN KEY (academic_center_id, role_id)
         REFERENCES academic_center_role (academic_center_id, id) ON DELETE RESTRICT,
     CHECK (is_active = (revoked_at IS NULL)),
@@ -35,8 +39,11 @@ CREATE TABLE academic_center_role_assignment (
 );
 
 CREATE UNIQUE INDEX academic_center_role_assignment_active_key
-    ON academic_center_role_assignment (user_id, academic_center_id, role_id)
+    ON academic_center_role_assignment (user_id, management_id, role_id)
     WHERE is_active;
+
+CREATE INDEX academic_center_role_assignment_management_idx
+    ON academic_center_role_assignment (management_id, assigned_at, id);
 
 CREATE INDEX academic_center_role_assignment_role_idx
     ON academic_center_role_assignment (role_id, academic_center_id);

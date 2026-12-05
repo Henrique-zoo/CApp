@@ -18,13 +18,7 @@ use backend::{
     modules::{
         ca::{
             application::ActiveContextService,
-            domain::rules::{
-                assert_favorite_preference_unaltered_by_context_switch,
-                assert_navigation_only_active_context_scope,
-                has_academic_enrollment_via_active_context,
-                has_administrative_privileges_via_active_context,
-                is_eligible_to_vote_via_active_context,
-            },
+            domain::rules,
             infrastructure::{InMemoryActiveContextSessionStore, InMemoryContextCenterRepository},
         },
         identity::infrastructure::repository::{
@@ -57,8 +51,8 @@ async fn should_select_and_open_app_with_favorite_ca_context() {
     assert!(!context.confers_administrative_permissions());
     assert!(!context.confers_academic_enrollment());
     assert!(!context.confers_electoral_eligibility());
-    assert!(assert_navigation_only_active_context_scope(&context).is_ok());
-    assert!(!has_administrative_privileges_via_active_context(
+    assert!(rules::assert_navigation_only_active_context_scope(&context).is_ok());
+    assert!(!rules::has_administrative_privileges_via_active_context(
         &context,
         &CAER_DIDACTIC_ID
     ));
@@ -120,7 +114,7 @@ async fn should_switch_active_context_from_caer_to_cacc_without_overwriting_favo
 
     // Validação formal da regra de domínio de integridade
     assert!(
-        assert_favorite_preference_unaltered_by_context_switch(
+        rules::assert_favorite_preference_unaltered_by_context_switch(
             &stored_preference,
             &switched_context
         )
@@ -270,16 +264,16 @@ fn should_strictly_prohibit_academic_or_electoral_privilege_escalation_from_cont
     assert!(!context.confers_academic_enrollment());
     assert!(!context.confers_electoral_eligibility());
 
-    assert!(assert_navigation_only_active_context_scope(&context).is_ok());
-    assert!(!has_administrative_privileges_via_active_context(
+    assert!(rules::assert_navigation_only_active_context_scope(&context).is_ok());
+    assert!(!rules::has_administrative_privileges_via_active_context(
         &context,
         &CAER_DIDACTIC_ID
     ));
-    assert!(!has_academic_enrollment_via_active_context(
+    assert!(!rules::has_academic_enrollment_via_active_context(
         &context,
         &CAER_DIDACTIC_ID
     ));
-    assert!(!is_eligible_to_vote_via_active_context(
+    assert!(!rules::is_eligible_to_vote_via_active_context(
         &context,
         &CAER_DIDACTIC_ID
     ));

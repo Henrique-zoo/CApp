@@ -17,14 +17,16 @@ use uuid::Uuid;
 use super::{
     commands::{
         CancelEventRegistrationCommand, CreateEventCommand, PublishEventCommand,
-        RegisterInEventCommand, UpdateEventCommand,
+        RegisterInEventCommand, ReviewEventCommand, UpdateEventCommand,
     },
     queries::{
         GetEventByIdQuery, GetPublishedEventDetailQuery, ListCaEventsQuery,
         ListPublishedEventsByCaQuery,
     },
 };
-use crate::modules::events::domain::{Event, EventDomainError, EventRegistration};
+use crate::modules::events::domain::{
+    Event, EventDomainError, EventRegistration, EventReview, PublicationReviewDecision,
+};
 
 /// Erros produzidos pelos casos de uso da camada de aplicação de eventos.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -32,6 +34,10 @@ pub enum EventApplicationError {
     /// Violação de uma regra de negócio ou validação do modelo de domínio.
     #[error(transparent)]
     Domain(#[from] EventDomainError),
+
+    /// Outra operação alterou ou já homologou a revisão solicitada.
+    #[error("a revisão do evento mudou durante a homologação")]
+    ReviewConflict,
 
     /// O evento solicitado não foi encontrado ou não está disponível no contexto consultado.
     #[error("evento '{0}' não encontrado")]
@@ -111,6 +117,13 @@ pub trait EventRepository: Send + Sync {
 
     /// Atualiza os dados de um evento existente no armazenamento.
     async fn update(&self, event: &Event) -> Result<Event, EventApplicationError>;
+
+    /// Persiste a decisão e o estado do evento na mesma operação.
+    async fn record_review(
+        &self,
+        event: &Event,
+        review: &EventReview,
+    ) -> Result<Event, EventApplicationError>;
 
     /// Busca a inscrição de um participante em um evento específico.
     async fn find_registration(
@@ -222,6 +235,14 @@ impl EventRepository for InMemoryEventRepository {
                 .then_with(|| a.id().cmp(&b.id()))
         });
         Ok(results)
+    }
+
+    async fn record_review(
+        &self,
+        event: &Event,
+        _review: &EventReview,
+    ) -> Result<Event, EventApplicationError> {
+        self.update(event).await
     }
 
     async fn find_registration(
@@ -401,6 +422,15 @@ pub trait EventAuthorizationPort: Send + Sync {
         user_id: Uuid,
         academic_center_id: Uuid,
     ) -> Result<bool, EventApplicationError>;
+
+    /// Verifica se a conta pode decidir uma revisão pendente neste CA.
+    async fn can_approve(
+        &self,
+        _user_id: Uuid,
+        _academic_center_id: Uuid,
+    ) -> Result<bool, EventApplicationError> {
+        Ok(false)
+    }
 }
 
 /// Adaptador permissivo padrão para contextos onde o controle de acesso é avaliado externamente.
@@ -482,6 +512,23 @@ where
         }
     }
 
+    /// Confere se a conta pode consultar os eventos ainda fora da agenda pública.
+    pub async fn require_management_access(
+        &self,
+        actor: Uuid,
+        ca_id: Uuid,
+    ) -> Result<(), EventApplicationError> {
+        if self
+            .authorizer
+            .can_manage_and_publish_directly(actor, ca_id)
+            .await?
+        {
+            Ok(())
+        } else {
+            Err(EventApplicationError::PermissionDenied)
+        }
+    }
+
     /// Cria um novo evento (como rascunho ou publicado diretamente) após validar a permissão do autor
     /// no CA e todas as invariantes de domínio.
     ///
@@ -502,31 +549,20 @@ where
             return Err(EventApplicationError::PermissionDenied);
         }
 
-        let event = if command.publish_directly {
-            Event::create_published(
-                command.academic_center_id,
-                command.author_id,
-                command.title,
-                command.description,
-                command.location,
-                command.starts_at,
-                command.ends_at,
-                command.capacity,
-                command.registration,
-            )?
-        } else {
-            Event::create_draft(
-                command.academic_center_id,
-                command.author_id,
-                command.title,
-                command.description,
-                command.location,
-                command.starts_at,
-                command.ends_at,
-                command.capacity,
-                command.registration,
-            )?
-        };
+        let mut event = Event::create_draft(
+            command.academic_center_id,
+            command.author_id,
+            command.title,
+            command.description,
+            command.location,
+            command.starts_at,
+            command.ends_at,
+            command.capacity,
+            command.registration,
+        )?;
+        if command.publish_directly {
+            event.publish_directly()?;
+        }
 
         self.repository.create(&event).await
     }
@@ -620,6 +656,44 @@ where
 
         event.publish_directly()?;
         self.repository.update(&event).await
+    }
+
+    /// Homologa a revisão exibida ao gestor. Uma alteração posterior exige rever
+    /// o conteúdo atualizado antes de tomar outra decisão.
+    pub async fn review_event(
+        &self,
+        command: ReviewEventCommand,
+    ) -> Result<Event, EventApplicationError> {
+        let mut event = self
+            .repository
+            .find_by_id(command.event_id)
+            .await?
+            .ok_or(EventApplicationError::NotFound(command.event_id))?;
+
+        if !self
+            .authorizer
+            .can_approve(command.actor_id, event.academic_center_id())
+            .await?
+        {
+            return Err(EventApplicationError::PermissionDenied);
+        }
+
+        let decision = if command.approved {
+            PublicationReviewDecision::Approved
+        } else {
+            PublicationReviewDecision::Rejected
+        };
+        let review = EventReview::new(
+            Uuid::new_v4(),
+            command.event_id,
+            command.actor_id,
+            command.revision,
+            decision,
+            command.reason,
+            chrono::Utc::now(),
+        )?;
+        event.apply_review(&review)?;
+        self.repository.record_review(&event, &review).await
     }
 
     /// Obtém os detalhes de um evento pelo seu identificador.

@@ -12,10 +12,7 @@ use backend::{
         user_preference::UserPreference,
     },
     modules::identity::{
-        domain::rules::{
-            assert_navigation_only_scope, has_academic_enrollment_via_preference,
-            has_administrative_privileges_via_preference, is_eligible_to_vote_via_preference,
-        },
+        domain::rules,
         infrastructure::repository::{InMemoryUserPreferenceRepository, UserPreferenceRepository},
     },
 };
@@ -51,12 +48,14 @@ async fn should_persist_and_switch_favorite_ca_between_didactic_cas() {
     assert!(!saved.confers_academic_enrollment());
     assert!(!saved.confers_electoral_eligibility());
     assert!(!saved.confers_administrative_permissions());
-    assert!(assert_navigation_only_scope(&saved).is_ok());
-    assert!(!is_eligible_to_vote_via_preference(&saved, &caer.id));
-    assert!(!has_administrative_privileges_via_preference(
+    assert!(rules::assert_navigation_only_scope(&saved).is_ok());
+    assert!(!rules::is_eligible_to_vote_via_preference(&saved, &caer.id));
+    assert!(!rules::has_administrative_privileges_via_preference(
         &saved, &caer.id
     ));
-    assert!(!has_academic_enrollment_via_preference(&saved, &caer.id));
+    assert!(!rules::has_academic_enrollment_via_preference(
+        &saved, &caer.id
+    ));
 
     // 3. Alternância para CACC como contexto favorito
     pref.set_favorite_ca(cacc.id)

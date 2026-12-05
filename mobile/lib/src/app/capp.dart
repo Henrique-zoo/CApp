@@ -46,6 +46,7 @@ import 'package:capp/src/presentation/presentation.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../modules/ca/ca_widgets.dart';
 import '../modules/identity/identity.dart';
 import '../modules/identity/identity_widgets.dart';
 import 'backend_readiness_notice.dart';
@@ -102,17 +103,17 @@ class CApp extends StatelessWidget {
   /// Entrada do módulo de materiais vinculada à conta da sessão.
   final Widget Function(UuidValue)? materialsBuilder;
 
-  /// Construtor opcional da aba Demandas com acesso ao estado da sessão atual.
+  /// Entrada opcional de Demandas com acesso ao estado da sessão atual.
   final Widget Function(BuildContext context, SessionSignedIn state)?
   demandsHomeBuilder;
 
-  /// Conteúdo de FAQ apresentado na aba FAQ.
+  /// Conteúdo de FAQ acessível pela página do CA.
   final Widget? faqHome;
 
   /// Composição da navegação com o contexto acadêmico da sessão.
   final SignedInWorkspaceBuilder? workspaceBuilder;
 
-  /// Configuração do apadrinhamento (§ 9.4), apresentada em aba própria.
+  /// Configuração do apadrinhamento (§ 9.4), acessível pela página do CA.
   final Widget? mentorshipHome;
 
   /// Solicita saída apenas para uma conta conhecida e sem outra operação.
@@ -185,6 +186,10 @@ class CApp extends StatelessWidget {
         final accountId = state.user?.id;
         final student =
             state.verification?.profile.affiliation is StudentAffiliation;
+        final materials = materialsBuilder;
+        final demands = demandsHomeBuilder;
+        final faq = faqHome;
+        final mentorship = mentorshipHome;
 
         return _buildApplication(
           TemporaryWarning(
@@ -195,14 +200,20 @@ class CApp extends StatelessWidget {
                 MainPage(
                   state: state,
                   internalEmail: sessionController.internalEmail,
-                  electionHome: electionHome,
+                  home: electionHome,
                   eventsHomeBuilder: eventsHomeBuilder,
-                  demandsHomeBuilder: demandsHomeBuilder,
-                  materialsHome: student && accountId != null
-                      ? materialsBuilder?.call(accountId)
-                      : null,
-                  faqHome: faqHome,
-                  mentorshipHome: mentorshipHome,
+                  academicCenterHome: AcademicCenterPage(
+                    materials: student && accountId != null && materials != null
+                        ? (_) => materials(accountId)
+                        : null,
+                    demands: demands == null
+                        ? null
+                        : (context) => demands(context, state),
+                    faq: faq == null ? null : (_) => faq,
+                    mentorshipConfiguration: mentorship == null
+                        ? null
+                        : (_) => mentorship,
+                  ),
                   onSignOut: (mode) => _signOut(mode: mode),
                 ),
           ),

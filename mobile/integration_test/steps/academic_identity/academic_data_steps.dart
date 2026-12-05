@@ -73,13 +73,9 @@ final academicDataSteps = <StepDefinition>[
   ),
   identityStep(
     r'^essas informações ficam disponíveis para as regras de acesso do aplicativo$',
-    (s) {
-      final materials = find.byIcon(Icons.school_outlined);
-      expect(materials, findsOneWidget);
-      expect(
-        find.ancestor(of: materials, matching: find.byType(NavigationBar)),
-        findsOneWidget,
-      );
+    (s) async {
+      await s.openAcademicCenter();
+      expect(find.widgetWithText(ListTile, 'Materiais'), findsOneWidget);
     },
   ),
   identityStep(
@@ -104,7 +100,10 @@ final academicDataSteps = <StepDefinition>[
   ),
   identityStep(
     r'^as regras de acesso não tratam os dados ausentes como informações acadêmicas confirmadas$',
-    (s) => expect(find.byIcon(Icons.school_outlined), findsNothing),
+    (s) async {
+      await s.openAcademicCenter();
+      expect(find.widgetWithText(ListTile, 'Materiais'), findsNothing);
+    },
   ),
   identityStepWithArguments(
     r'^a informação "([^"]*)" não é apresentada como confirmada$',
@@ -123,9 +122,10 @@ final academicDataSteps = <StepDefinition>[
   ),
   identityStep(
     r'^o sistema não considera completo o contexto acadêmico do estudante$',
-    (s) {
+    (s) async {
       expect(find.byType(LimitedStudentAccessNotice), findsOneWidget);
-      expect(find.byIcon(Icons.school_outlined), findsNothing);
+      await s.openAcademicCenter();
+      expect(find.widgetWithText(ListTile, 'Materiais'), findsNothing);
     },
   ),
   identityStep(

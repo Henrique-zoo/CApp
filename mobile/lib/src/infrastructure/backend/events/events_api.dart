@@ -160,6 +160,27 @@ final class EventsApi {
     return EventDto.fromJson(data);
   }
 
+  /// Envia a decisão do gestor sobre a revisão exibida.
+  Future<EventDto> reviewEvent(
+    UuidValue id,
+    int revision,
+    bool approved,
+  ) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/api/v1/events/${id.uuid}/review',
+      data: {'revision': revision, 'approved': approved},
+      options: Options(
+        extra: const {'firebaseAuth': true, 'firebaseAppCheck': true},
+        followRedirects: false,
+      ),
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('Resposta vazia ao homologar o evento.');
+    }
+    return EventDto.fromJson(data);
+  }
+
   /// Publica diretamente um evento salvo em rascunho.
   ///
   /// Consome `POST /api/v1/events/{id}/publish`.

@@ -3,33 +3,32 @@
 //! Contém as implementações concreta ([`PostgresDemandRepository`]) e em memória
 //! ([`InMemoryDemandRepository`] e [`InMemoryAcademicAffiliationPort`]).
 
-use crate::modules::ca::{
-    domain::entities::Permission, infrastructure::repository::has_management_permission,
+use std::{
+    collections::HashMap,
+    sync::{Arc, RwLock},
 };
-use crate::modules::demands::application::error::AffiliationError;
-use crate::modules::demands::application::error::DemandRepositoryError;
-use crate::modules::demands::application::ports::AcademicAffiliation;
-use crate::modules::demands::application::ports::AcademicAffiliationPort;
-use crate::modules::demands::application::ports::DemandCommentRepository;
-use crate::modules::demands::application::ports::DemandFilter;
-use crate::modules::demands::application::ports::DemandNotificationRepository;
-use crate::modules::demands::application::ports::DemandRepository;
-use crate::modules::demands::domain::entities::Demand;
-use crate::modules::demands::domain::entities::DemandComment;
-use crate::modules::demands::domain::entities::DemandCommentAuthorRole;
-use crate::modules::demands::domain::entities::DemandForum;
-use crate::modules::demands::domain::entities::DemandNotification;
-use crate::modules::demands::domain::entities::DemandNotificationEventType;
-use crate::modules::demands::domain::entities::DemandStatus;
-use crate::modules::demands::domain::entities::DemandStatusHistoryEntry;
-use chrono::DateTime;
-use chrono::Utc;
-use sqlx::PgPool;
-use sqlx::Row;
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::sync::RwLock;
+
+use chrono::{DateTime, Utc};
+use sqlx::{PgPool, Row};
 use uuid::Uuid;
+
+use crate::modules::{
+    ca::{domain::entities::Permission, infrastructure::repository},
+    demands::{
+        application::{
+            error::{AffiliationError, DemandRepositoryError},
+            ports::{
+                AcademicAffiliation, AcademicAffiliationPort, DemandCommentRepository,
+                DemandFilter, DemandNotificationRepository, DemandRepository,
+            },
+        },
+        domain::entities::{
+            Demand, DemandComment, DemandCommentAuthorRole, DemandForum, DemandNotification,
+            DemandNotificationEventType, DemandStatus, DemandStatusHistoryEntry,
+        },
+    },
+};
+
 /// Estrutura de linha dedicada para mapeamento relacional da tabela `demand`.
 #[derive(Debug, sqlx::FromRow)]
 struct DemandRow {
@@ -647,7 +646,7 @@ impl AcademicAffiliationPort for PostgresDemandRepository {
         let has_active_student_membership =
             student_confirmed.unwrap_or(false) && expires_at.is_some_and(|exp| exp > Utc::now());
 
-        let is_ca_manager = has_management_permission(
+        let is_ca_manager = repository::has_management_permission(
             &self.pool,
             academic_center_id,
             author_id,
@@ -686,9 +685,17 @@ impl PostgresDemandCommentRepository {
 impl DemandCommentRepository for PostgresDemandCommentRepository {
     async fn create(&self, comment: &DemandComment) -> Result<(), DemandRepositoryError> {
         sqlx::query(
-            "INSERT INTO demand_comment (
-                id, demand_id, author_id, author_role, content, created_at
-            ) VALUES ($1, $2, $3, $4, $5, $6)",
+            "WITH posted AS (
+                INSERT INTO demand_comment (id, demand_id, author_id, author_role, content, created_at)
+                VALUES ($1, $2, $3, $4, $5, $6)
+                RETURNING demand_id, author_id, author_role, content, created_at
+             )
+             INSERT INTO demand_notification
+                (id, demand_id, recipient_user_id, academic_center_id, event_type, title, message, created_at)
+             SELECT gen_random_uuid(), d.id, d.author_id, d.academic_center_id,
+                    'official_response', 'A gestão respondeu à sua demanda', posted.content, posted.created_at
+             FROM posted JOIN demand d ON d.id = posted.demand_id
+             WHERE posted.author_role = 'ca_management' AND d.author_id <> posted.author_id",
         )
         .bind(comment.id())
         .bind(comment.demand_id())

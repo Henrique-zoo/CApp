@@ -45,6 +45,9 @@ abstract interface class EventsGateway {
     UuidValue? actorId,
   });
 
+  /// Registra uma decisão de homologação da revisão específica.
+  Future<PublishedEvent> reviewEvent(PublishedEvent event, bool approved);
+
   /// Realiza a inscrição do participante autenticado no evento [eventId] do CA [academicCenterId].
   Future<EventRegistrationRecord> registerInEvent({
     required UuidValue academicCenterId,

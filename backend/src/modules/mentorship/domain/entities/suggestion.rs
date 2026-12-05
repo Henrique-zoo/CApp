@@ -5,10 +5,9 @@
 //! expirar não cria vínculo; aceitar só marca a sugestão e deixa a formação do
 //! vínculo para a entidade correspondente.
 
-use crate::modules::mentorship::domain::MatchingSuggestionStatus;
 use crate::modules::mentorship::domain::entities::participant::MentorshipParticipant;
 use crate::modules::mentorship::domain::entities::run::MatchingRun;
-use crate::modules::mentorship::domain::rules::participation::is_eligible_pair;
+use crate::modules::mentorship::domain::{MatchingSuggestionStatus, rules::participation};
 use uuid::Uuid;
 
 /// Fotografia persistida de uma sugestão de par. Não é um contrato HTTP.
@@ -178,7 +177,7 @@ fn validate_pair(
     mentee: &MentorshipParticipant,
 ) -> Result<(), InvalidSuggestion> {
     // Mesma elegibilidade de par da política de participação.
-    if !is_eligible_pair(run.program_id(), mentor, mentee) {
+    if !participation::is_eligible_pair(run.program_id(), mentor, mentee) {
         return Err(InvalidSuggestion);
     }
     Ok(())

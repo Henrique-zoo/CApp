@@ -19,7 +19,7 @@ use backend::{
         application::{ports::VoterRegistrationRepository, registration::VoterIdentity},
         domain::identifiers::{AccountId, ElectionId},
     },
-    test_support::{identity_router, local_identity_clients},
+    test_support,
 };
 use chrono::Utc;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
@@ -86,7 +86,7 @@ impl IdentityScenario {
             .mount(&jwks)
             .await;
 
-        let clients = local_identity_clients(
+        let clients = test_support::local_identity_clients(
             PROJECT.into(),
             HttpConfig::default_for_test().build_client().unwrap(),
             format!("{}/keys", jwks.uri()),
@@ -95,7 +95,7 @@ impl IdentityScenario {
         .unwrap();
 
         Self {
-            app: identity_router()
+            app: test_support::identity_router()
                 .with_state(AppState::new(PgDatabase::new(pool.clone()), clients)),
             pool,
             graph,

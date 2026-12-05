@@ -11,12 +11,10 @@ use chrono::Utc;
 use sqlx::{PgPool, types::Json};
 use uuid::Uuid;
 
+use crate::modules::ca::{domain::entities::Permission, infrastructure::repository};
 use crate::modules::events::{
     application::{EventApplicationError, EventAuthorizationPort, EventRepository},
-    domain::{
-        DIRECT_EVENT_MANAGEMENT_PERMISSION, Event, EventDomainError, EventPublicationStatus,
-        EventRegistration,
-    },
+    domain::{Event, EventDomainError, EventPublicationStatus, EventRegistration, EventReview},
 };
 
 /// Adaptador PostgreSQL para persistência de eventos na tabela `event`.
@@ -204,6 +202,41 @@ impl EventRepository for PostgresEventRepository {
         .ok_or(EventApplicationError::NotFound(event.id()))?;
 
         Ok(row)
+    }
+
+    async fn record_review(
+        &self,
+        event: &Event,
+        review: &EventReview,
+    ) -> Result<Event, EventApplicationError> {
+        let row = sqlx::query_as::<_, Event>(
+            "WITH reviewed AS (
+                UPDATE event
+                SET status = $3
+                WHERE id = $1 AND revision = $2 AND status = 'pending_review'
+                RETURNING *
+             ), decision AS (
+                INSERT INTO event_review
+                    (id, event_id, reviewer_id, reviewed_revision, decision, reason, decided_at)
+                SELECT $4, id, $5, revision, $6, $7, $8 FROM reviewed
+             )
+             SELECT id, ca_id, author_id, title, description, location, starts_at, ends_at,
+                    capacity, status, revision, registration_policy
+             FROM reviewed",
+        )
+        .bind(event.id())
+        .bind(review.reviewed_revision())
+        .bind(event.status())
+        .bind(review.id())
+        .bind(review.reviewer_id())
+        .bind(review.decision())
+        .bind(review.reason())
+        .bind(review.decided_at())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| EventApplicationError::Repository(error.to_string()))?;
+
+        row.ok_or(EventApplicationError::ReviewConflict)
     }
 
     async fn find_registration(
@@ -546,46 +579,8 @@ impl PostgresEventAuthorizationService {
     pub const fn new(pool: PgPool) -> Self {
         Self { pool }
     }
-
-    /// Concede a permissão [`DIRECT_EVENT_MANAGEMENT_PERMISSION`] a `user_id` na gestão de `academic_center_id`.
-    pub async fn grant_direct_event_permission(
-        &self,
-        academic_center_id: Uuid,
-        user_id: Uuid,
-    ) -> Result<(), EventApplicationError> {
-        sqlx::query(
-            "INSERT INTO ca_event_permissions (academic_center_id, user_id, permission)
-             VALUES ($1, $2, $3)
-             ON CONFLICT (academic_center_id, user_id, permission) DO NOTHING",
-        )
-        .bind(academic_center_id)
-        .bind(user_id)
-        .bind(DIRECT_EVENT_MANAGEMENT_PERMISSION)
-        .execute(&self.pool)
-        .await
-        .map_err(|err| EventApplicationError::Repository(err.to_string()))?;
-        Ok(())
-    }
-
-    /// Revoga a permissão [`DIRECT_EVENT_MANAGEMENT_PERMISSION`] de `user_id` em `academic_center_id`.
-    pub async fn revoke_direct_event_permission(
-        &self,
-        academic_center_id: Uuid,
-        user_id: Uuid,
-    ) -> Result<(), EventApplicationError> {
-        sqlx::query(
-            "DELETE FROM ca_event_permissions
-             WHERE academic_center_id = $1 AND user_id = $2 AND permission = $3",
-        )
-        .bind(academic_center_id)
-        .bind(user_id)
-        .bind(DIRECT_EVENT_MANAGEMENT_PERMISSION)
-        .execute(&self.pool)
-        .await
-        .map_err(|err| EventApplicationError::Repository(err.to_string()))?;
-        Ok(())
-    }
 }
+
 #[async_trait]
 impl EventAuthorizationPort for PostgresEventAuthorizationService {
     /// Confere a concessão de gestão de eventos do usuário no CA indicado pelo caso de uso.
@@ -594,22 +589,29 @@ impl EventAuthorizationPort for PostgresEventAuthorizationService {
         user_id: Uuid,
         academic_center_id: Uuid,
     ) -> Result<bool, EventApplicationError> {
-        let has_permission: bool = sqlx::query_scalar(
-            "SELECT EXISTS (
-                SELECT 1
-                FROM ca_event_permissions
-                WHERE academic_center_id = $1
-                  AND user_id = $2
-                  AND permission = $3
-            )",
-        )
-        .bind(academic_center_id)
-        .bind(user_id)
-        .bind(DIRECT_EVENT_MANAGEMENT_PERMISSION)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|err| EventApplicationError::Repository(err.to_string()))?;
+        self.has_permission(user_id, academic_center_id, Permission::PublishEventsDirect)
+            .await
+    }
 
-        Ok(has_permission)
+    async fn can_approve(
+        &self,
+        user_id: Uuid,
+        academic_center_id: Uuid,
+    ) -> Result<bool, EventApplicationError> {
+        self.has_permission(user_id, academic_center_id, Permission::ApproveEvents)
+            .await
+    }
+}
+
+impl PostgresEventAuthorizationService {
+    async fn has_permission(
+        &self,
+        user_id: Uuid,
+        academic_center_id: Uuid,
+        permission: Permission,
+    ) -> Result<bool, EventApplicationError> {
+        repository::has_management_permission(&self.pool, academic_center_id, user_id, permission)
+            .await
+            .map_err(|error| EventApplicationError::Repository(error.to_string()))
     }
 }

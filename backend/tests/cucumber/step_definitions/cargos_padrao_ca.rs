@@ -7,19 +7,18 @@
 
 use cucumber::{given, then, when};
 
-use super::pending_step;
 use crate::support::AppWorld;
 
 /// Pendente: esse cargo possui a permissão {string}.
 #[given(regex = r#"^esse cargo possui a permissão "([^"]*)"$"#)]
 fn given_esse_cargo_possui_a_permissao_valor(_world: &mut AppWorld, _value_1: String) {
-    pending_step("esse cargo possui a permissão {string}");
+    super::pending_step("esse cargo possui a permissão {string}");
 }
 
 /// Pendente: o administrador {string} administra a plataforma.
 #[given(regex = r#"^o administrador "([^"]*)" administra a plataforma$"#)]
 fn given_o_administrador_valor_administra_a_plataforma(_world: &mut AppWorld, _value_1: String) {
-    pending_step("o administrador {string} administra a plataforma");
+    super::pending_step("o administrador {string} administra a plataforma");
 }
 
 /// Pendente: o estudante {string} exerce o cargo {string} em {string}.
@@ -30,7 +29,7 @@ fn given_o_estudante_valor_exerce_o_cargo_valor_em_valor(
     _value_2: String,
     _value_3: String,
 ) {
-    pending_step("o estudante {string} exerce o cargo {string} em {string}");
+    super::pending_step("o estudante {string} exerce o cargo {string} em {string}");
 }
 
 /// Pendente: o gestor {string} remove {string} da gestão de {string}.
@@ -41,7 +40,7 @@ fn given_o_gestor_valor_remove_valor_da_gestao_de_valor(
     _value_2: String,
     _value_3: String,
 ) {
-    pending_step("o gestor {string} remove {string} da gestão de {string}");
+    super::pending_step("o gestor {string} remove {string} da gestão de {string}");
 }
 
 /// Pendente: que o estudante informa a si mesmo como Presidente da gestão inicial de {string}.
@@ -52,7 +51,7 @@ fn given_que_o_estudante_informa_a_si_mesmo_como_presidente_da_gestao_inicial_de
     _world: &mut AppWorld,
     _value_1: String,
 ) {
-    pending_step(
+    super::pending_step(
         "que o estudante informa a si mesmo como Presidente da gestão inicial de {string}",
     );
 }
@@ -67,7 +66,9 @@ fn given_que_o_historico_de_valor_registra_a_passagem_de_valor_pelo_cargo_valor(
     _value_2: String,
     _value_3: String,
 ) {
-    pending_step("que o histórico de {string} registra a passagem de {string} pelo cargo {string}");
+    super::pending_step(
+        "que o histórico de {string} registra a passagem de {string} pelo cargo {string}",
+    );
 }
 
 /// Pendente: que {string} foi cadastrado com {string} como Presidente da gestão inicial.
@@ -79,13 +80,15 @@ fn given_que_valor_foi_cadastrado_com_valor_como_presidente_da_gestao_inicial(
     _value_1: String,
     _value_2: String,
 ) {
-    pending_step("que {string} foi cadastrado com {string} como Presidente da gestão inicial");
+    super::pending_step(
+        "que {string} foi cadastrado com {string} como Presidente da gestão inicial",
+    );
 }
 
 /// Pendente: nenhum deles possui permissões administrativas no outro CA.
 #[then(regex = r#"^nenhum deles possui permissões administrativas no outro CA$"#)]
 fn then_nenhum_deles_possui_permissoes_administrativas_no_outro_ca(_world: &mut AppWorld) {
-    pending_step("nenhum deles possui permissões administrativas no outro CA");
+    super::pending_step("nenhum deles possui permissões administrativas no outro CA");
 }
 
 /// Pendente: o CA {string} continua possuindo os cargos {string}, {string} e {string}.
@@ -97,7 +100,7 @@ fn then_o_ca_valor_continua_possuindo_os_cargos_valor_valor_e_valor(
     _value_3: String,
     _value_4: String,
 ) {
-    pending_step("o CA {string} continua possuindo os cargos {string}, {string} e {string}");
+    super::pending_step("o CA {string} continua possuindo os cargos {string}, {string} e {string}");
 }
 
 /// Pendente: o CA {string} passa a possuir exatamente os cargos {string}, {string} e {string}.
@@ -111,7 +114,7 @@ fn then_o_ca_valor_passa_a_possuir_exatamente_os_cargos_valor_valor_e_valor(
     _value_3: String,
     _value_4: String,
 ) {
-    pending_step(
+    super::pending_step(
         "o CA {string} passa a possuir exatamente os cargos {string}, {string} e {string}",
     );
 }
@@ -122,13 +125,13 @@ fn then_o_ca_valor_permanece_com_um_unico_conjunto_de_cargos(
     _world: &mut AppWorld,
     _value_1: String,
 ) {
-    pending_step("o CA {string} permanece com um único conjunto de cargos");
+    super::pending_step("o CA {string} permanece com um único conjunto de cargos");
 }
 
 /// Pendente: o cadastro é recusado informando que o CA já existe.
 #[then(regex = r#"^o cadastro é recusado informando que o CA já existe$"#)]
 fn then_o_cadastro_e_recusado_informando_que_o_ca_ja_existe(_world: &mut AppWorld) {
-    pending_step("o cadastro é recusado informando que o CA já existe");
+    super::pending_step("o cadastro é recusado informando que o CA já existe");
 }
 
 /// Pendente: o cargo {string} apresenta o responsável informado na criação.
@@ -137,7 +140,7 @@ fn then_o_cargo_valor_apresenta_o_responsavel_informado_na_criacao(
     _world: &mut AppWorld,
     _value_1: String,
 ) {
-    pending_step("o cargo {string} apresenta o responsável informado na criação");
+    super::pending_step("o cargo {string} apresenta o responsável informado na criação");
 }
 
 /// Pendente: o cargo {string} de {string} não possui integrante vinculado.
@@ -147,7 +150,7 @@ fn then_o_cargo_valor_de_valor_nao_possui_integrante_vinculado(
     _value_1: String,
     _value_2: String,
 ) {
-    pending_step("o cargo {string} de {string} não possui integrante vinculado");
+    super::pending_step("o cargo {string} de {string} não possui integrante vinculado");
 }
 
 /// Pendente: o cargo {string} fica vinculado ao responsável informado na gestão inicial.
@@ -156,7 +159,9 @@ fn then_o_cargo_valor_fica_vinculado_ao_responsavel_informado_na_gestao_inicial(
     _world: &mut AppWorld,
     _value_1: String,
 ) {
-    pending_step("o cargo {string} fica vinculado ao responsável informado na gestão inicial");
+    super::pending_step(
+        "o cargo {string} fica vinculado ao responsável informado na gestão inicial",
+    );
 }
 
 /// Pendente: os cargos {string} e {string} estão disponíveis para vinculação por usuários autorizados.
@@ -168,7 +173,7 @@ fn then_os_cargos_valor_e_valor_estao_disponiveis_para_vinculacao_por_usuarios_a
     _value_1: String,
     _value_2: String,
 ) {
-    pending_step(
+    super::pending_step(
         "os cargos {string} e {string} estão disponíveis para vinculação por usuários autorizados",
     );
 }
@@ -180,7 +185,7 @@ fn then_os_cargos_valor_e_valor_ficam_disponiveis_para_novas_vinculacoes(
     _value_1: String,
     _value_2: String,
 ) {
-    pending_step("os cargos {string} e {string} ficam disponíveis para novas vinculações");
+    super::pending_step("os cargos {string} e {string} ficam disponíveis para novas vinculações");
 }
 
 /// Pendente: os registros anteriores do histórico administrativo de {string} permanecem disponíveis.
@@ -191,7 +196,7 @@ fn then_os_registros_anteriores_do_historico_administrativo_de_valor_permanecem_
     _world: &mut AppWorld,
     _value_1: String,
 ) {
-    pending_step(
+    super::pending_step(
         "os registros anteriores do histórico administrativo de {string} permanecem disponíveis",
     );
 }
@@ -204,7 +209,7 @@ fn then_valor_exerce_o_cargo_valor_em_valor(
     _value_2: String,
     _value_3: String,
 ) {
-    pending_step("{string} exerce o cargo {string} em {string}");
+    super::pending_step("{string} exerce o cargo {string} em {string}");
 }
 
 /// Pendente: o administrador {string} tenta excluir o cargo {string} em {string}.
@@ -215,7 +220,7 @@ fn when_o_administrador_valor_tenta_excluir_o_cargo_valor_em_valor(
     _value_2: String,
     _value_3: String,
 ) {
-    pending_step("o administrador {string} tenta excluir o cargo {string} em {string}");
+    super::pending_step("o administrador {string} tenta excluir o cargo {string} em {string}");
 }
 
 /// Pendente: o estudante {string} cadastra o Centro Acadêmico {string}.
@@ -225,7 +230,7 @@ fn when_o_estudante_valor_cadastra_o_centro_academico_valor(
     _value_1: String,
     _value_2: String,
 ) {
-    pending_step("o estudante {string} cadastra o Centro Acadêmico {string}");
+    super::pending_step("o estudante {string} cadastra o Centro Acadêmico {string}");
 }
 
 /// Pendente: o estudante {string} tenta cadastrar novamente o Centro Acadêmico {string}.
@@ -235,7 +240,9 @@ fn when_o_estudante_valor_tenta_cadastrar_novamente_o_centro_academico_valor(
     _value_1: String,
     _value_2: String,
 ) {
-    pending_step("o estudante {string} tenta cadastrar novamente o Centro Acadêmico {string}");
+    super::pending_step(
+        "o estudante {string} tenta cadastrar novamente o Centro Acadêmico {string}",
+    );
 }
 
 /// Pendente: o estudante {string} é vinculado ao cargo {string} em {string}.
@@ -246,7 +253,7 @@ fn when_o_estudante_valor_e_vinculado_ao_cargo_valor_em_valor(
     _value_2: String,
     _value_3: String,
 ) {
-    pending_step("o estudante {string} é vinculado ao cargo {string} em {string}");
+    super::pending_step("o estudante {string} é vinculado ao cargo {string} em {string}");
 }
 
 /// Pendente: o gestor {string} tenta vincular {string} ao cargo {string} de {string}.
@@ -258,7 +265,7 @@ fn when_o_gestor_valor_tenta_vincular_valor_ao_cargo_valor_de_valor(
     _value_3: String,
     _value_4: String,
 ) {
-    pending_step("o gestor {string} tenta vincular {string} ao cargo {string} de {string}");
+    super::pending_step("o gestor {string} tenta vincular {string} ao cargo {string} de {string}");
 }
 
 /// Pendente: o responsável consulta a estrutura inicial da gestão de {string}.
@@ -267,7 +274,7 @@ fn when_o_responsavel_consulta_a_estrutura_inicial_da_gestao_de_valor(
     _world: &mut AppWorld,
     _value_1: String,
 ) {
-    pending_step("o responsável consulta a estrutura inicial da gestão de {string}");
+    super::pending_step("o responsável consulta a estrutura inicial da gestão de {string}");
 }
 
 /// Pendente: {string} remove o cargo {string} de {string}.
@@ -278,7 +285,7 @@ fn when_valor_remove_o_cargo_valor_de_valor(
     _value_2: String,
     _value_3: String,
 ) {
-    pending_step("{string} remove o cargo {string} de {string}");
+    super::pending_step("{string} remove o cargo {string} de {string}");
 }
 
 /// Pendente: {string} tenta excluir o cargo {string} em {string}.
@@ -289,7 +296,7 @@ fn when_valor_tenta_excluir_o_cargo_valor_em_valor(
     _value_2: String,
     _value_3: String,
 ) {
-    pending_step("{string} tenta excluir o cargo {string} em {string}");
+    super::pending_step("{string} tenta excluir o cargo {string} em {string}");
 }
 
 /// Pendente: {string} tenta remover o cargo {string} de {string}.
@@ -300,5 +307,5 @@ fn when_valor_tenta_remover_o_cargo_valor_de_valor(
     _value_2: String,
     _value_3: String,
 ) {
-    pending_step("{string} tenta remover o cargo {string} de {string}");
+    super::pending_step("{string} tenta remover o cargo {string} de {string}");
 }

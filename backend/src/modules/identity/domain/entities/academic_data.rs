@@ -8,9 +8,7 @@
 use std::{error::Error, fmt, str::FromStr};
 use uuid::Uuid;
 
-use crate::modules::identity::domain::rules::academic_data::{
-    allows_student_access, determine_academic_standing, is_academic_context_complete,
-};
+use crate::modules::identity::domain::rules::academic_data;
 
 /// Erro de validação ou conversão de situação acadêmica.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,7 +106,8 @@ impl AcademicData {
         is_student_member: bool,
         course_name: Option<String>,
     ) -> Self {
-        let standing = determine_academic_standing(is_student_member, course_name.as_deref());
+        let standing =
+            academic_data::determine_academic_standing(is_student_member, course_name.as_deref());
         let course_name = if standing == AcademicStanding::ActiveStudent {
             course_name
                 .map(|c| c.trim().to_string())
@@ -152,12 +151,12 @@ impl AcademicData {
 
     /// Verifica se o contexto acadêmico está completo.
     pub fn is_complete(&self) -> bool {
-        is_academic_context_complete(self.course_name.as_deref(), self.standing)
+        academic_data::is_academic_context_complete(self.course_name.as_deref(), self.standing)
     }
 
     /// Verifica se as informações acadêmicas conferem acesso a regras estudantis.
     pub fn allows_academic_access(&self) -> bool {
-        allows_student_access(self.standing, self.course_name.as_deref())
+        academic_data::allows_student_access(self.standing, self.course_name.as_deref())
     }
 }
 

@@ -19,6 +19,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:uuid/uuid.dart';
 
 final class _FakeManagedEventsGateway implements EventsGateway {
+  @override
+  Future<PublishedEvent> reviewEvent(PublishedEvent event, bool approved) =>
+      throw UnimplementedError();
+
   final Map<UuidValue, List<PublishedEvent>> eventsByCa = {};
   EventQueryException? nextCreateError;
   EventQueryException? nextUpdateError;

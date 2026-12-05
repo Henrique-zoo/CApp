@@ -314,7 +314,11 @@ class _EventDetailPageState extends State<EventDetailPage> {
         _event = published;
         _error = null;
       });
-      _showFeedbackSnackBar('Evento "${published.title}" publicado na agenda.');
+      _showFeedbackSnackBar(
+        published.isPublished
+            ? 'Evento publicado na agenda.'
+            : 'Evento enviado para homologação.',
+      );
     } on EventQueryException catch (failure) {
       if (!mounted) return;
       _showFeedbackSnackBar(failure.message, isError: true);
@@ -327,12 +331,46 @@ class _EventDetailPageState extends State<EventDetailPage> {
     }
   }
 
+  Future<void> _review(PublishedEvent event, bool approved) async {
+    try {
+      final updated = await widget.controller.reviewEvent(event, approved);
+      if (!mounted) return;
+      setState(() => _event = updated);
+      _showFeedbackSnackBar(
+        approved ? 'Evento homologado.' : 'Evento rejeitado.',
+      );
+    } on EventQueryException catch (failure) {
+      if (mounted) _showFeedbackSnackBar(failure.message, isError: true);
+    }
+  }
+
   Widget? _buildDefaultBottomAction(
     BuildContext context,
     PublishedEvent event,
   ) {
     final controller = widget.controller;
     if (!event.isPublished) {
+      if (event.status == EventPublicationStatus.pendingApproval &&
+          controller.canApproveEvents) {
+        return Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 8,
+          children: [
+            OutlinedButton(
+              onPressed: controller.isSavingEvent
+                  ? null
+                  : () => _review(event, false),
+              child: const Text('Rejeitar'),
+            ),
+            FilledButton(
+              onPressed: controller.isSavingEvent
+                  ? null
+                  : () => _review(event, true),
+              child: const Text('Homologar'),
+            ),
+          ],
+        );
+      }
       if (event.isDraft && controller.canManageActiveAcademicCenter) {
         final isSaving = controller.isSavingEvent;
         return FilledButton.icon(
@@ -588,7 +626,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
                                       context: context,
                                       icon: Icons.place_outlined,
                                       label: 'Local',
-                                      value: event.location,
+                                      value: event.locationLabel,
                                     ),
                                     _buildInfoTile(
                                       context: context,

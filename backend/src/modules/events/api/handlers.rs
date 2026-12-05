@@ -17,7 +17,8 @@ use uuid::Uuid;
 
 use super::dto::{
     CreateEventRequest, EventDetailResponse, EventErrorResponse, EventRegistrationResponse,
-    EventResponse, ListEventsQueryParams, PublishEventRequest, UpdateEventRequest,
+    EventResponse, ListEventsQueryParams, PublishEventRequest, ReviewEventRequest,
+    UpdateEventRequest,
 };
 use crate::{
     api::state::AppState,
@@ -29,8 +30,9 @@ use crate::{
                 GetPublishedEventDetailQuery, GetPublishedEventDetailUseCase, ListCaEventsQuery,
                 ListPublishedEventsByCaQuery, ListPublishedEventsByCaUseCase, PublishEventCommand,
                 RegisterInEventCommand, RegisterParticipantInEventUseCase, UpdateEventCommand,
+                commands::ReviewEventCommand,
             },
-            domain::EventDomainError,
+            domain::{Event, EventDomainError},
             infrastructure::{PostgresEventAuthorizationService, PostgresEventRepository},
         },
         identity::api::AuthenticatedUser,
@@ -67,9 +69,13 @@ fn map_application_error(error: EventApplicationError) -> Response {
             EventDomainError::EventNotPublished => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "event_not_available")
             }
+            EventDomainError::ReviewRevisionMismatch { .. } => {
+                (StatusCode::CONFLICT, "review_conflict")
+            }
             EventDomainError::CapacityExceeded { .. } => (StatusCode::CONFLICT, "event_full"),
             _ => (StatusCode::BAD_REQUEST, "validation_error"),
         },
+        EventApplicationError::ReviewConflict => (StatusCode::CONFLICT, "review_conflict"),
         EventApplicationError::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
         EventApplicationError::EventNotAvailableForRegistration(_) => {
             (StatusCode::UNPROCESSABLE_ENTITY, "event_not_available")
@@ -144,7 +150,7 @@ pub async fn create_event_handler(
 }
 async fn response_event<R: EventRepository>(
     repo: &R,
-    event: crate::modules::events::domain::Event,
+    event: Event,
 ) -> Result<EventResponse, EventApplicationError> {
     let count = repo
         .list_registrations_by_event(event.id())
@@ -158,10 +164,7 @@ async fn response_event<R: EventRepository>(
     ))
 }
 
-async fn respond_events<R: EventRepository>(
-    repo: &R,
-    events: Vec<crate::modules::events::domain::Event>,
-) -> Response {
+async fn respond_events<R: EventRepository>(repo: &R, events: Vec<Event>) -> Response {
     let mut response = Vec::with_capacity(events.len());
     for event in events {
         match response_event(repo, event).await {
@@ -172,22 +175,42 @@ async fn respond_events<R: EventRepository>(
     Json(response).into_response()
 }
 
-async fn respond_event<R: EventRepository>(
-    repo: &R,
-    event: crate::modules::events::domain::Event,
-) -> Response {
+async fn respond_event<R: EventRepository>(repo: &R, event: Event) -> Response {
     match response_event(repo, event).await {
         Ok(event) => Json(event).into_response(),
         Err(error) => map_application_error(error),
     }
 }
 
+async fn require_management_access(
+    state: &AppState,
+    actor: Option<AuthenticatedUser>,
+    ca_id: Option<Uuid>,
+) -> Result<(), Response> {
+    let Some((actor, ca_id)) = actor.zip(ca_id) else {
+        return Err(map_application_error(
+            EventApplicationError::PermissionDenied,
+        ));
+    };
+    authorized_service(state)
+        .require_management_access(actor.user_id, ca_id)
+        .await
+        .map_err(map_application_error)
+}
+
 /// Handler `GET /api/v1/events?ca_id={ca_id}` para listar eventos publicados filtrados pelo CA ativo.
 pub async fn list_published_events_handler(
     State(state): State<AppState>,
+    actor: Option<AuthenticatedUser>,
     headers: HeaderMap,
     Query(params): Query<ListEventsQueryParams>,
 ) -> Response {
+    if !params.should_filter_only_published()
+        && let Err(response) =
+            require_management_access(&state, actor, extract_active_ca_id(&params, &headers)).await
+    {
+        return response;
+    }
     let repo = Arc::new(repository(&state));
     execute_list_published_events(repo, &params, &headers).await
 }
@@ -224,10 +247,17 @@ async fn execute_list_published_events<R: EventRepository>(
 /// `X-Academic-Center-Id`) e filtra apenas eventos publicados por padrão (`only_published = true`).
 pub async fn get_event_handler(
     State(state): State<AppState>,
+    actor: Option<AuthenticatedUser>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
     Query(params): Query<ListEventsQueryParams>,
 ) -> Response {
+    if !params.should_filter_only_published()
+        && let Err(response) =
+            require_management_access(&state, actor, extract_active_ca_id(&params, &headers)).await
+    {
+        return response;
+    }
     let repo = repository(&state);
     execute_get_event_by_id(repo, id, &params, &headers).await
 }
@@ -351,12 +381,38 @@ pub async fn publish_event_handler(
         Err(error) => map_application_error(error),
     }
 }
+/// Registra a aprovação ou rejeição da versão do evento examinada pelo gestor.
+pub async fn review_event_handler(
+    State(state): State<AppState>,
+    authenticated_user: AuthenticatedUser,
+    Path(id): Path<Uuid>,
+    Json(payload): Json<ReviewEventRequest>,
+) -> Response {
+    let command = ReviewEventCommand {
+        event_id: id,
+        actor_id: authenticated_user.user_id,
+        revision: payload.revision,
+        approved: payload.approved,
+        reason: payload.reason,
+    };
+    match authorized_service(&state).review_event(command).await {
+        Ok(event) => respond_event(&repository(&state), event).await,
+        Err(error) => map_application_error(error),
+    }
+}
+
 /// Handler `GET /api/v1/academic-centers/{ca_id}/events` para listar eventos de um Centro Acadêmico.
 pub async fn list_ca_events_handler(
     State(state): State<AppState>,
+    actor: Option<AuthenticatedUser>,
     Path(ca_id): Path<Uuid>,
     Query(params): Query<ListEventsQueryParams>,
 ) -> Response {
+    if !params.should_filter_only_published()
+        && let Err(response) = require_management_access(&state, actor, Some(ca_id)).await
+    {
+        return response;
+    }
     let repo = repository(&state);
     execute_list_ca_events(repo, ca_id, &params).await
 }

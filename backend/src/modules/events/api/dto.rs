@@ -122,6 +122,17 @@ pub struct PublishEventRequest {
     /// Identificador opcional do gestor que realiza a publicação direta.
     pub actor_id: Option<Uuid>,
 }
+/// Decisão autenticada sobre a versão exibida para homologação.
+#[derive(Debug, Deserialize)]
+pub struct ReviewEventRequest {
+    /// Número da revisão exibida.
+    pub revision: i32,
+    /// Indica se o evento foi aprovado.
+    pub approved: bool,
+    /// Justificativa opcional.
+    pub reason: Option<String>,
+}
+
 /// Parâmetros de query string para listagem e consulta de detalhes de eventos de um Centro Acadêmico.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ListEventsQueryParams {

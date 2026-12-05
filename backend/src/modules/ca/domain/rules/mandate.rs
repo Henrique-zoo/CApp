@@ -9,8 +9,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 
 use crate::modules::ca::domain::entities::{MandateError, MandateStatus};
 
-/// Comprimento máximo permitido para o título descritivo do mandato/gestão.
-pub const MAX_MANDATE_TITLE_LENGTH: usize = 120;
+/// Comprimento máximo permitido para o nome de uma gestão.
+pub const MAX_MANAGEMENT_NAME_LENGTH: usize = 120;
 
 /// Comprimento máximo permitido para o nome de um integrante da gestão.
 pub const MAX_MEMBER_NAME_LENGTH: usize = 150;
@@ -60,22 +60,22 @@ pub fn validate_member_dates(
     Ok(())
 }
 
-/// Valida o título descritivo opcional da chapa ou gestão.
+/// Valida o nome opcional da gestão.
 ///
 /// Espaços nas extremidades são removidos. Caso o texto resultante seja vazio,
-/// retorna `Err(MandateError::EmptyTitle)`. Exceder [`MAX_MANDATE_TITLE_LENGTH`]
-/// retorna `Err(MandateError::TitleTooLong)`.
-pub fn validate_mandate_title(title: Option<&str>) -> Result<Option<String>, MandateError> {
-    match title {
+/// retorna `Err(MandateError::EmptyManagementName)`. Exceder [`MAX_MANAGEMENT_NAME_LENGTH`]
+/// retorna `Err(MandateError::ManagementNameTooLong)`.
+pub fn validate_management_name(name: Option<&str>) -> Result<Option<String>, MandateError> {
+    match name {
         None => Ok(None),
         Some(t) => {
             let trimmed = t.trim();
             if trimmed.is_empty() {
-                return Err(MandateError::EmptyTitle);
+                return Err(MandateError::EmptyManagementName);
             }
-            if trimmed.chars().count() > MAX_MANDATE_TITLE_LENGTH {
-                return Err(MandateError::TitleTooLong {
-                    max: MAX_MANDATE_TITLE_LENGTH,
+            if trimmed.chars().count() > MAX_MANAGEMENT_NAME_LENGTH {
+                return Err(MandateError::ManagementNameTooLong {
+                    max: MAX_MANAGEMENT_NAME_LENGTH,
                 });
             }
             Ok(Some(trimmed.to_string()))
@@ -178,25 +178,25 @@ mod tests {
     }
 
     #[test]
-    fn should_trim_and_validate_title_correctly() {
-        assert_eq!(validate_mandate_title(None).unwrap(), None);
+    fn should_trim_and_validate_name_correctly() {
+        assert_eq!(validate_management_name(None).unwrap(), None);
         assert_eq!(
-            validate_mandate_title(Some("  Gestão 2026  ")).unwrap(),
+            validate_management_name(Some("  Gestão 2026  ")).unwrap(),
             Some("Gestão 2026".to_string())
         );
         assert_eq!(
-            validate_mandate_title(Some("   ")).unwrap_err(),
-            MandateError::EmptyTitle
+            validate_management_name(Some("   ")).unwrap_err(),
+            MandateError::EmptyManagementName
         );
     }
 
     #[test]
-    fn should_fail_title_when_exceeding_max_length() {
-        let long_title = "a".repeat(MAX_MANDATE_TITLE_LENGTH + 1);
+    fn should_fail_name_when_exceeding_max_length() {
+        let long_name = "a".repeat(MAX_MANAGEMENT_NAME_LENGTH + 1);
         assert_eq!(
-            validate_mandate_title(Some(&long_title)).unwrap_err(),
-            MandateError::TitleTooLong {
-                max: MAX_MANDATE_TITLE_LENGTH
+            validate_management_name(Some(&long_name)).unwrap_err(),
+            MandateError::ManagementNameTooLong {
+                max: MAX_MANAGEMENT_NAME_LENGTH
             }
         );
     }

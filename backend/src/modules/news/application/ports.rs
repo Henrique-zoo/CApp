@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use crate::modules::news::domain::{NewsArticle, NewsStatus};
+use crate::modules::news::domain::{NewsArticle, NewsReview, NewsStatus};
 
 /// Falhas ocorridas na persistência ou recuperação de dados de notícias.
 #[derive(Debug, thiserror::Error)]
@@ -80,12 +80,28 @@ pub trait NewsRepositoryPort: Send + Sync {
         archived_at: Option<DateTime<Utc>>,
     ) -> Result<NewsArticle, NewsRepositoryError>;
 
-    /// Lista os artigos com status publicado pertencentes a um Centro Acadêmico específico,
-    /// ordenados da data de publicação mais recente para a mais antiga (`published_at DESC`).
+    /// Lista artigos de um CA no estado editorial solicitado.
+    async fn find_by_ca_and_status(
+        &self,
+        ca_id: Uuid,
+        status: NewsStatus,
+    ) -> Result<Vec<NewsArticle>, NewsRepositoryError>;
+
+    /// Registra uma decisão e altera o estado do artigo somente na revisão examinada.
+    async fn record_review(
+        &self,
+        article: &NewsArticle,
+        review: &NewsReview,
+    ) -> Result<(), NewsRepositoryError>;
+
+    /// Lista artigos publicados, do mais recente ao mais antigo.
     async fn find_published_by_ca(
         &self,
         ca_id: Uuid,
-    ) -> Result<Vec<NewsArticle>, NewsRepositoryError>;
+    ) -> Result<Vec<NewsArticle>, NewsRepositoryError> {
+        self.find_by_ca_and_status(ca_id, NewsStatus::Published)
+            .await
+    }
 
     /// Lista os artigos publicados de um Centro Acadêmico, delegando para [`NewsRepositoryPort::find_published_by_ca`].
     async fn list_published_by_ca(

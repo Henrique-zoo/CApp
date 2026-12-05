@@ -22,6 +22,7 @@ typedef AcademicCenterOption = ({
   String name,
   String? acronym,
   bool representsCourse,
+  Set<String> permissions,
 });
 
 /// Saída da aplicação para ler e concluir a conta da autenticação Firebase atual.

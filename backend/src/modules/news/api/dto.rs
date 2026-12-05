@@ -35,6 +35,16 @@ pub struct SubmitForReviewRequestDto {
 pub struct ListNewsQueryParams {
     /// Identificador do Centro Acadêmico ativo.
     pub ca_id: Option<Uuid>,
+    /// Seleciona a fila privada de propostas pendentes de homologação.
+    #[serde(default)]
+    pub pending_review: bool,
+}
+
+/// Decisão sobre a versão apresentada ao homologador.
+#[derive(Debug, Deserialize)]
+pub(super) struct ReviewNewsRequest {
+    pub revision: i32,
+    pub approved: bool,
 }
 
 /// Representação pública de uma notícia no mural do Centro Acadêmico.

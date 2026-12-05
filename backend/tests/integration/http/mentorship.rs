@@ -19,8 +19,8 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use backend::{
-    api::state::AppState, infrastructure::database::PgDatabase,
-    modules::mentorship::api::protected_routes, test_support::local_identity_clients,
+    api::state::AppState, infrastructure::database::PgDatabase, modules::mentorship::api,
+    test_support,
 };
 use chrono::Utc;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
@@ -216,7 +216,7 @@ async fn app(pool: &PgPool, jwks: &MockServer) -> Router {
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap();
-    let clients = local_identity_clients(
+    let clients = test_support::local_identity_clients(
         PROJECT.into(),
         http,
         format!("{}/keys", jwks.uri()),
@@ -225,7 +225,7 @@ async fn app(pool: &PgPool, jwks: &MockServer) -> Router {
     )
     .unwrap();
 
-    protected_routes().with_state(AppState::new(PgDatabase::new(pool.clone()), clients))
+    api::protected_routes().with_state(AppState::new(PgDatabase::new(pool.clone()), clients))
 }
 
 #[tokio::test]

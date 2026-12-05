@@ -27,6 +27,9 @@ MentorshipProgram programOf(ProgramConfiguration configuration) =>
     );
 
 final class FakeGateway implements ProgramConfigurationGateway {
+  @override
+  Future<List<MentorshipProgram>> listPrograms(String caId) async => [];
+
   final calls = <String>[];
 
   @override

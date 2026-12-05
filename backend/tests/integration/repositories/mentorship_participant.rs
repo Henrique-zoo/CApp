@@ -30,7 +30,7 @@ use backend::modules::mentorship::domain::{
     MentorshipProgramStatus,
 };
 use backend::modules::mentorship::infrastructure::{
-    ProvisionalMentorshipAuthorization, VerifiedCourseLookup,
+    AcademicCenterMentorshipAuthorization, VerifiedCourseLookup,
 };
 use chrono::{DateTime, TimeZone, Utc};
 use sqlx::PgPool;
@@ -45,7 +45,7 @@ type Service = ParticipantEnrollmentService<
     PgDatabase,
     PgDatabase,
     VerifiedCourseLookup,
-    ProvisionalMentorshipAuthorization,
+    AcademicCenterMentorshipAuthorization,
 >;
 
 fn at(month: u32, day: u32) -> DateTime<Utc> {
@@ -153,16 +153,16 @@ fn service(database: &PgDatabase) -> Service {
         database.clone(),
         database.clone(),
         VerifiedCourseLookup::new(database.clone()),
-        ProvisionalMentorshipAuthorization::new(database.clone()),
+        AcademicCenterMentorshipAuthorization::new(database.clone()),
     )
 }
 
 fn configuration(
     database: &PgDatabase,
-) -> ProgramConfigurationService<PgDatabase, ProvisionalMentorshipAuthorization> {
+) -> ProgramConfigurationService<PgDatabase, AcademicCenterMentorshipAuthorization> {
     ProgramConfigurationService::new(
         database.clone(),
-        ProvisionalMentorshipAuthorization::new(database.clone()),
+        AcademicCenterMentorshipAuthorization::new(database.clone()),
     )
 }
 

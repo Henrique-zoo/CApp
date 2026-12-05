@@ -22,13 +22,10 @@ use crate::{
         ca::{
             api::dto::{CreatePollRequest, PollResponse, VotePollRequest, VoteResponse},
             application::{
-                commands::{
-                    ClosePollCommand, CreatePollCommand, VotePollCommand, execute_close_poll,
-                    execute_create_poll, execute_vote_poll,
-                },
+                commands::{self, ClosePollCommand, CreatePollCommand, VotePollCommand},
                 error::PollApplicationError,
                 ports::PollRepository,
-                queries::{GetPollQuery, ListPollsQuery, execute_get_poll, execute_list_polls},
+                queries::{self, GetPollQuery, ListPollsQuery},
             },
             domain::entities::PollError,
         },
@@ -186,7 +183,7 @@ pub(crate) async fn create_poll(
         vote_modality: payload.vote_modality,
     };
 
-    let poll = execute_create_poll(
+    let poll = commands::execute_create_poll(
         &state.pg_database,
         &state.pg_database,
         &state.pg_database,
@@ -212,7 +209,7 @@ pub(crate) async fn list_polls(
 ) -> ApiResult<Json<Vec<PollResponse>>> {
     let query = ListPollsQuery { academic_center_id };
 
-    let pairs = execute_list_polls(&state.pg_database, &state.pg_database, query)
+    let pairs = queries::execute_list_polls(&state.pg_database, &state.pg_database, query)
         .await
         .map_err(map_poll_app_error)?;
 
@@ -237,7 +234,7 @@ pub(crate) async fn get_poll(
         poll_id,
     };
 
-    let (poll, results) = execute_get_poll(&state.pg_database, &state.pg_database, query)
+    let (poll, results) = queries::execute_get_poll(&state.pg_database, &state.pg_database, query)
         .await
         .map_err(map_poll_app_error)?;
 
@@ -269,7 +266,7 @@ pub(crate) async fn vote_poll(
         voted_at: Utc::now(),
     };
 
-    let vote = execute_vote_poll(
+    let vote = commands::execute_vote_poll(
         &state.pg_database,
         &state.pg_database,
         &state.pg_database,
@@ -303,7 +300,7 @@ pub(crate) async fn close_poll(
         closed_at: Utc::now(),
     };
 
-    let closed_poll = execute_close_poll(
+    let closed_poll = commands::execute_close_poll(
         &state.pg_database,
         &state.pg_database,
         &state.pg_database,

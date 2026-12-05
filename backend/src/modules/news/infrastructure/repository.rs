@@ -18,7 +18,7 @@ use crate::modules::news::{
     application::ports::{
         NewsAuthorizationError, NewsAuthorizationPort, NewsRepositoryError, NewsRepositoryPort,
     },
-    domain::{NewsArticle, NewsStatus},
+    domain::{NewsArticle, NewsReview, NewsStatus},
 };
 
 /// Repositório de notícias em memória baseado em `RwLock<HashMap>`.
@@ -101,14 +101,36 @@ impl NewsRepositoryPort for InMemoryNewsRepository {
         Ok(article.clone())
     }
 
-    async fn find_published_by_ca(
+    async fn record_review(
+        &self,
+        article: &NewsArticle,
+        review: &NewsReview,
+    ) -> Result<(), NewsRepositoryError> {
+        let mut storage = self.storage.write().await;
+        let current = storage
+            .get_mut(&article.id)
+            .ok_or(NewsRepositoryError::NotFound(article.id))?;
+        if current.status != NewsStatus::PendingReview
+            || current.revision != review.reviewed_revision()
+        {
+            return Err(NewsRepositoryError::OptimisticLockConflict {
+                id: article.id,
+                expected: NewsStatus::PendingReview,
+            });
+        }
+        *current = article.clone();
+        Ok(())
+    }
+
+    async fn find_by_ca_and_status(
         &self,
         ca_id: Uuid,
+        status: NewsStatus,
     ) -> Result<Vec<NewsArticle>, NewsRepositoryError> {
         let guard = self.storage.read().await;
         let mut articles: Vec<NewsArticle> = guard
             .values()
-            .filter(|a| a.ca_id == ca_id && a.status == NewsStatus::Published)
+            .filter(|a| a.ca_id == ca_id && a.status == status)
             .cloned()
             .collect();
 
@@ -289,11 +311,48 @@ impl NewsRepositoryPort for PgNewsRepository {
         }
     }
 
-    async fn find_published_by_ca(
+    async fn record_review(
+        &self,
+        article: &NewsArticle,
+        review: &NewsReview,
+    ) -> Result<(), NewsRepositoryError> {
+        let result = sqlx::query(
+            "WITH reviewed AS (
+                UPDATE news_article SET status = $3, published_at = $4
+                WHERE id = $1 AND revision = $2 AND status = 'pending_review'
+                RETURNING id, revision
+             )
+             INSERT INTO news_review (id, news_id, reviewer_id, reviewed_revision, decision, reason, decided_at)
+             SELECT $5, id, $6, revision, $7, $8, $9 FROM reviewed",
+        )
+        .bind(article.id)
+        .bind(review.reviewed_revision())
+        .bind(article.status.as_str())
+        .bind(article.published_at)
+        .bind(review.id())
+        .bind(review.reviewer_id())
+        .bind(review.decision())
+        .bind(review.reason())
+        .bind(review.decided_at())
+        .execute(&self.pool)
+        .await
+        .map_err(|error| NewsRepositoryError::DatabaseError(error.to_string()))?;
+
+        if result.rows_affected() == 0 {
+            return Err(NewsRepositoryError::OptimisticLockConflict {
+                id: article.id,
+                expected: NewsStatus::PendingReview,
+            });
+        }
+        Ok(())
+    }
+
+    async fn find_by_ca_and_status(
         &self,
         ca_id: Uuid,
+        status: NewsStatus,
     ) -> Result<Vec<NewsArticle>, NewsRepositoryError> {
-        let status_str = NewsStatus::Published.as_str();
+        let status_str = status.as_str();
 
         let rows = sqlx::query(
             r#"

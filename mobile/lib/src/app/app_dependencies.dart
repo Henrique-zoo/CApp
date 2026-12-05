@@ -55,6 +55,7 @@ import 'package:uuid/uuid.dart';
 import '../infrastructure/backend/backend_api.dart';
 import '../modules/ca/ca.dart';
 import '../modules/ca/infrastructure/backend_academic_center_creation.dart';
+import '../modules/ca/infrastructure/backend_current_mandate.dart';
 import '../modules/demands/demands.dart';
 import '../modules/demands/infrastructure/backend/backend_demands_gateway.dart';
 import '../modules/elections/elections.dart';
@@ -82,6 +83,7 @@ import '../modules/materials/infrastructure/material_device.dart';
 import '../modules/materials/materials.dart';
 import '../modules/news/news.dart';
 import '../modules/news/infrastructure/backend_news_creation.dart';
+import '../modules/news/infrastructure/backend_news_feed.dart';
 import 'backend_readiness_controller.dart';
 
 /// Proprietário do transporte e dos controladores compartilhados.
@@ -107,10 +109,21 @@ final class AppDependencies {
   late final AcademicCenterCreationGateway academicCenterCreation =
       BackendAcademicCenterCreation(_backendApi.academicCenterCreation);
 
+  late final _currentMandate = BackendCurrentMandate(
+    _backendApi.academicCenterMandates,
+  );
+
+  /// Busca o mandato vigente ou retorna nulo quando o CA ainda não possui um.
+  Future<CurrentMandate?> currentMandateFor(UuidValue academicCenter) =>
+      _currentMandate.load(academicCenter);
+
   /// Fornece a gravação de notícias pelo transporte da conta atual.
   late final NewsCreationGateway newsCreation = BackendNewsCreation(
     _backendApi.news,
   );
+
+  /// Fornece o mural de notícias publicadas no CA selecionado.
+  late final NewsFeedGateway newsFeed = BackendNewsFeed(_backendApi.news);
 
   final FirebaseAccountAuth _accountAuth;
   final SharedPreferencesAsync _preferences;

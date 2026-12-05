@@ -30,14 +30,18 @@ use backend::{
         self,
         state::{AppState, Clients},
     },
+    config::{AppConfig, Config, ServerConfig},
     infrastructure::{
         database::{MIGRATOR, PgDatabase},
+        storage::DirectoryMaterialStorage,
         tls,
     },
-    modules::elections::{crypto_wire::ServerSigner, infrastructure::start_election_clock},
-    modules::identity::infrastructure::{
-        firebase::{AppCheckVerifier, FirebaseTokenVerifier},
-        microsoft::MicrosoftGraphClient,
+    modules::{
+        elections::{crypto_wire::ServerSigner, infrastructure},
+        identity::infrastructure::{
+            firebase::{AppCheckVerifier, FirebaseTokenVerifier},
+            microsoft::MicrosoftGraphClient,
+        },
     },
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -68,10 +72,10 @@ async fn main() -> anyhow::Result<()> {
 
     api::logging::init_logging()?;
 
-    let server_config = backend::config::ServerConfig::from_env()?;
+    let server_config = ServerConfig::from_env()?;
     let https_address = &server_config.bind_address;
-    let config = backend::config::Config::from_env().context("Configuração inválida")?;
-    let app_config = backend::config::AppConfig::from_env()?;
+    let config = Config::from_env().context("Configuração inválida")?;
+    let app_config = AppConfig::from_env()?;
     let database_url = app_config.database_url().expose_secret();
 
     let http = config
@@ -125,10 +129,9 @@ async fn main() -> anyhow::Result<()> {
     let state = AppState::new(PgDatabase::new(pool), Clients::new(firebase, microsoft));
     let state = match env::var_os("MATERIALS_STORAGE_DIR").filter(|path| !path.is_empty()) {
         Some(path) => {
-            let storage =
-                backend::infrastructure::storage::DirectoryMaterialStorage::new(path.into())
-                    .await
-                    .context("Não foi possível abrir o armazenamento privado de materiais")?;
+            let storage = DirectoryMaterialStorage::new(path.into())
+                .await
+                .context("Não foi possível abrir o armazenamento privado de materiais")?;
             state.with_material_storage(Arc::new(storage))
         }
         None => state,
@@ -143,7 +146,10 @@ async fn main() -> anyhow::Result<()> {
     let (state, election_clock) = match election_signer {
         Some(signer) => {
             let signer = Arc::new(signer);
-            let clock = start_election_clock(state.pg_database.clone(), Arc::clone(&signer));
+            let clock = infrastructure::start_election_clock(
+                state.pg_database.clone(),
+                Arc::clone(&signer),
+            );
             (state.with_election_signer(signer), Some(clock))
         }
         None => (state, None),

@@ -22,10 +22,7 @@ use crate::modules::ca::{
     domain::{
         entities::{permission::Permission, role::Role, role_assignment::RoleAssignment},
         ids::RoleId,
-        rules::{
-            AuthorizationRuleError, check_authorization_in_ca, evaluate_effective_permissions,
-            is_authorized_in_ca,
-        },
+        rules::{self, AuthorizationRuleError},
     },
     infrastructure::repository::{InMemoryRoleAssignmentRepository, InMemoryRoleRepository},
 };
@@ -104,6 +101,7 @@ impl AuthorizationService {
                                 "Presidente",
                             )
                             .unwrap(),
+                            role.max_members,
                         )
                         .await;
                 } else if role.name == "Diretor de Comunicação" {
@@ -117,6 +115,7 @@ impl AuthorizationService {
                                 "Diretor de Comunicação",
                             )
                             .unwrap(),
+                            role.max_members,
                         )
                         .await;
                 } else if role.name == "Diretor de Eventos" {
@@ -130,6 +129,7 @@ impl AuthorizationService {
                                 "Diretor de Eventos",
                             )
                             .unwrap(),
+                            role.max_members,
                         )
                         .await;
                 }
@@ -178,7 +178,7 @@ impl AuthorizationService {
             .map_err(|e| AuthorizationServiceError::Forbidden(e.to_string()))?;
 
         self.assignment_repo
-            .save_assignment(&assignment)
+            .save_assignment(&assignment, role.max_members)
             .await
             .map_err(|e| AuthorizationServiceError::RepositoryFailure(e.to_string()))?;
 
@@ -288,24 +288,26 @@ impl AuthorizationServicePort for AuthorizationService {
             }
         }
 
-        check_authorization_in_ca(user_id, &roles, ca_id, permission).map_err(|err| match err {
-            AuthorizationRuleError::AcademicCenterMismatch {
-                role_ca_id,
-                target_ca_id,
-            } => AuthorizationServiceError::AcademicCenterMismatch {
-                role_ca_id,
-                target_ca_id,
+        rules::check_authorization_in_ca(user_id, &roles, ca_id, permission).map_err(
+            |err| match err {
+                AuthorizationRuleError::AcademicCenterMismatch {
+                    role_ca_id,
+                    target_ca_id,
+                } => AuthorizationServiceError::AcademicCenterMismatch {
+                    role_ca_id,
+                    target_ca_id,
+                },
+                AuthorizationRuleError::PermissionDenied { required, ca_id } => {
+                    AuthorizationServiceError::Forbidden(format!(
+                        "Permissão '{}' não concedida para o Centro Acadêmico '{}'.",
+                        required, ca_id
+                    ))
+                }
+                AuthorizationRuleError::NoActiveRolesInAcademicCenter { user_id, ca_id } => {
+                    AuthorizationServiceError::NoActiveRoleInCa { user_id, ca_id }
+                }
             },
-            AuthorizationRuleError::PermissionDenied { required, ca_id } => {
-                AuthorizationServiceError::Forbidden(format!(
-                    "Permissão '{}' não concedida para o Centro Acadêmico '{}'.",
-                    required, ca_id
-                ))
-            }
-            AuthorizationRuleError::NoActiveRolesInAcademicCenter { user_id, ca_id } => {
-                AuthorizationServiceError::NoActiveRoleInCa { user_id, ca_id }
-            }
-        })
+        )
     }
 
     /// Consulta a permissão como decisão booleana, propagando falhas dos repositórios.
@@ -316,7 +318,7 @@ impl AuthorizationServicePort for AuthorizationService {
         permission: &Permission,
     ) -> Result<bool, AuthorizationServiceError> {
         let roles = self.list_active_roles(user_id, ca_id).await?;
-        Ok(is_authorized_in_ca(&roles, ca_id, permission))
+        Ok(rules::is_authorized_in_ca(&roles, ca_id, permission))
     }
 
     async fn get_effective_permissions(
@@ -325,7 +327,7 @@ impl AuthorizationServicePort for AuthorizationService {
         ca_id: Uuid,
     ) -> Result<HashSet<Permission>, AuthorizationServiceError> {
         let roles = self.list_active_roles(user_id, ca_id).await?;
-        Ok(evaluate_effective_permissions(&roles))
+        Ok(rules::evaluate_effective_permissions(&roles))
     }
 
     /// Reúne os cargos disponíveis a partir dos vínculos ativos para a conta no CA solicitado.

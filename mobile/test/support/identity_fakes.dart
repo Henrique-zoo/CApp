@@ -490,6 +490,7 @@ class FakeAccountGateway implements AccountGateway {
       name: 'CA de teste',
       acronym: 'CAT',
       representsCourse: false,
+      permissions: const <String>{},
     ),
   ];
 

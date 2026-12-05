@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::{
     api::state::{AppState, Clients},
+    config::HttpConfig,
     modules::identity::{
         api::extractors::AuthenticatedInstitutionalIdentity,
         infrastructure::{firebase::FirebaseTokenVerifier, microsoft::MicrosoftGraphClient},
@@ -36,7 +37,7 @@ pub fn local_identity_clients(
         http,
         jwks_url,
         graph_url,
-        crate::config::HttpConfig::default_for_test(),
+        HttpConfig::default_for_test(),
     )
 }
 
@@ -51,7 +52,7 @@ pub fn local_identity_clients_with_config(
     http: reqwest::Client,
     jwks_url: String,
     graph_url: String,
-    http_config: crate::config::HttpConfig,
+    http_config: HttpConfig,
 ) -> anyhow::Result<Clients> {
     Ok(Clients::new(
         FirebaseTokenVerifier::new_with_endpoint_and_config(

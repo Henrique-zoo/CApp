@@ -529,12 +529,27 @@ confiável pela plataforma, omita esse parâmetro.
 O [roteiro HTTPS](../deploy/https/README.md#executar-no-android) contém o
 comando completo e os endereços para emulador, Android físico via USB e Wi-Fi.
 
-### Eleição no Início
+### Navegação por Centro Acadêmico
 
-O Início lista as eleições do CA selecionado no cabeçalho. Toque na eleição
-para abrir a votação, a auditoria ou as operações de autoridade. Na demonstração
-Android, os parâmetros abaixo são opcionais e preenchem o hash da eleição
-correspondente.
+Com um CA selecionado no cabeçalho, o rodapé oferece **Início**, **Notícias**,
+**CA**, **Eventos** e **Conta**. O Início destaca votações abertas e programas
+de apadrinhamento com inscrições abertas. A página **CA** apresenta a gestão
+vigente e dá acesso a FAQ, Demandas, Materiais e aos catálogos de eleições e
+apadrinhamento, conforme disponíveis para a conta. Antes de selecionar um CA,
+o rodapé oferece **Início**, **Criar** e **Conta**.
+
+Ao criar um CA, informe as datas do primeiro mandato, o nome opcional da
+gestão e os ocupantes dos cargos. O início do mandato pode anteceder o
+cadastro. Presidente, vice-presidente e tesoureiro aceitam um ocupante cada.
+Ao criar um cargo personalizado, informe quantas pessoas podem ocupá-lo. A
+composição fica disponível na página **CA** após o cadastro.
+
+### Acesso às eleições
+
+Toque numa votação em destaque ou acesse **CA → Eleições** para consultar o
+catálogo e abrir a votação, a auditoria ou as operações de autoridade. Na
+demonstração Android, os parâmetros abaixo são opcionais e preenchem o hash
+da eleição correspondente.
 
 ~~~text
 --dart-define=ELECTION_ID=<uuid-da-eleicao>
@@ -600,9 +615,10 @@ sem alterar as dependências do aplicativo.
 
 ## Materiais acadêmicos
 
-Após entrar com uma conta estudantil, abra a aba **Materiais** e escolha um CA.
-A lista pode ser filtrada por disciplina. Abra um material para consultar a
-descrição e acessar o link externo ou salvar o PDF pelo seletor do sistema.
+Após entrar com uma conta estudantil, selecione um CA no cabeçalho e abra
+**CA → Materiais**. A lista pode ser filtrada por disciplina. Abra um material
+para consultar a descrição, acessar o link externo ou salvar o PDF pelo
+seletor do sistema.
 
 A conta autorizada no CA vê a opção **Publicar material**. Selecione a disciplina,
 informe o título e o link ou escolha um PDF de até 10 MiB. A opção PDF aparece

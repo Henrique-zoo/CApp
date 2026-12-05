@@ -12,7 +12,7 @@ use reqwest::StatusCode;
 use tokio::time::timeout;
 
 use crate::{
-    api::{app_check::require_app_check, state::AppState},
+    api::{app_check, state::AppState},
     modules::{
         ca::api as ca_api,
         demands::api as demands_api,
@@ -153,7 +153,10 @@ pub fn create_router(state: AppState, app_check: AppCheckVerifier) -> Router {
                 }
             }),
         )
-        .route_layer(middleware::from_fn_with_state(app_check, require_app_check))
+        .route_layer(middleware::from_fn_with_state(
+            app_check,
+            app_check::require_app_check,
+        ))
         .merge(elections_api::public_board_routes())
         .layer(crate::api::trace::create_trace_layer())
         .layer(middleware::from_fn(

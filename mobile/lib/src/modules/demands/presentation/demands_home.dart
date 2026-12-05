@@ -13,6 +13,7 @@ import '../application/models/demand_status.dart';
 import 'create_demand_sheet.dart';
 import 'demand_detail_page.dart';
 import 'demand_failure_message.dart';
+import 'demand_notifications_page.dart';
 import 'widgets/demand_card.dart';
 
 /// Apresenta os fóruns Institucional e Espaço Físico com filtros e navegação.
@@ -134,6 +135,17 @@ class _DemandsHomeState extends State<DemandsHome> {
                                 fontWeight: FontWeight.w600,
                               ),
                               overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Notificações de demandas',
+                            icon: const Icon(Icons.notifications_outlined),
+                            onPressed: () => Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) => DemandNotificationsPage(
+                                  controller: controller,
+                                ),
+                              ),
                             ),
                           ),
                           if (widget.onChangeAcademicCenter case final change?)

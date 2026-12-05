@@ -58,6 +58,14 @@ pub enum AcademicCenterApplicationError {
     #[error(transparent)]
     InvalidAcademicCenter(#[from] AcademicCenterError),
 
+    /// As datas do mandato informado no cadastro são inválidas.
+    #[error(transparent)]
+    InvalidInitialMandate(#[from] MandateError),
+
+    /// O nome da gestão precisa ser válido se for informado.
+    #[error(transparent)]
+    InvalidManagementName(MandateError),
+
     /// O modelo de cargo solicitado não está no catálogo predefinido.
     #[error("Modelo de cargo desconhecido.")]
     UnknownRoleTemplate,
@@ -69,6 +77,19 @@ pub enum AcademicCenterApplicationError {
     /// O cargo tentou incluir uma permissão fora do escopo da gestão.
     #[error("Os cargos do CA só podem ter permissões de gestão.")]
     InvalidRolePermissions,
+
+    /// O limite informado para um cargo personalizado é menor que um.
+    #[error("Informe pelo menos uma vaga para cada cargo.")]
+    InvalidRoleCapacity,
+
+    /// As indicações ultrapassam o limite de integrantes de um cargo.
+    #[error("O cargo {role} aceita no máximo {max_members} integrante(s).")]
+    RoleCapacityExceeded {
+        /// Nome exibido no cadastro.
+        role: String,
+        /// Quantidade máxima permitida na gestão.
+        max_members: i32,
+    },
 
     /// A mesma conta foi vinculada mais de uma vez ao mesmo cargo.
     #[error("O mesmo usuário foi indicado mais de uma vez para um cargo.")]
@@ -135,6 +156,17 @@ pub enum MandateApplicationError {
     /// O integrante informado não foi encontrado na gestão.
     MemberNotFound(Uuid),
 
+    /// A composição indicada para a gestão sucessora é inválida.
+    InvalidSuccessorManagement,
+
+    /// Um mandato encerrado foi informado para alteração de integrantes.
+    MandateInactive,
+
+    /// O vínculo corresponde ao último integrante com permissão de gestão.
+    LastManager,
+    /// A tentativa de vinculação ultrapassou a capacidade do cargo.
+    RoleCapacityExceeded,
+
     /// Violação de invariante de negócio do domínio.
     Domain(MandateError),
 
@@ -183,6 +215,12 @@ impl fmt::Display for MandateApplicationError {
             Self::MemberNotFound(id) => {
                 write!(f, "integrante '{id}' não encontrado na gestão")
             }
+            Self::InvalidSuccessorManagement => f.write_str(
+                "Indique a presidência e use apenas contas existentes e cargos ativos do próprio CA, sem repetir vínculos.",
+            ),
+            Self::MandateInactive => f.write_str("A gestão desse mandato já foi encerrada."),
+            Self::LastManager => f.write_str("A gestão precisa manter ao menos um administrador."),
+            Self::RoleCapacityExceeded => f.write_str("O cargo atingiu o limite de integrantes nesta gestão."),
             Self::Domain(err) => write!(f, "violação de regra de negócio: {err}"),
             Self::Repository(msg) => write!(f, "erro de persistência: {msg}"),
         }
@@ -211,6 +249,9 @@ impl From<MandateRepositoryError> for MandateApplicationError {
         match err {
             MandateRepositoryError::Conflict(msg) => Self::InvalidMandateDates(msg),
             MandateRepositoryError::Internal(msg) => Self::Repository(msg),
+            MandateRepositoryError::InvalidManagement => Self::InvalidSuccessorManagement,
+            MandateRepositoryError::LastManager => Self::LastManager,
+            MandateRepositoryError::RoleCapacityExceeded => Self::RoleCapacityExceeded,
         }
     }
 }

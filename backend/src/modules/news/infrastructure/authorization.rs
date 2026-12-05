@@ -16,7 +16,7 @@ use crate::{
         ca::{
             application::ports::{AcademicCenterRepository, AuthorizationServicePort},
             domain::entities::{AcademicCenter, AcademicCenterStatus, Permission},
-            infrastructure::repository::has_management_permission,
+            infrastructure::repository,
         },
         news::application::ports::{NewsAuthorizationError, NewsAuthorizationPort},
     },
@@ -51,7 +51,7 @@ impl AcademicCenterNewsAuthorization {
         ca: Uuid,
         permission: Permission,
     ) -> Result<bool, NewsAuthorizationError> {
-        has_management_permission(&self.db.pool, ca, actor, permission)
+        repository::has_management_permission(&self.db.pool, ca, actor, permission)
             .await
             .map_err(|error| NewsAuthorizationError::TechnicalFailure {
                 user_id: actor,

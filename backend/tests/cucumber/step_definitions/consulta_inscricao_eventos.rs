@@ -32,7 +32,7 @@ use sqlx::{FromRow, PgPool};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::support::{AppWorld, materials::auth, results::TestResponse};
+use crate::support::{AppWorld, materials::auth::LocalMaterialAuth, results::TestResponse};
 
 /// Identificador determinístico da instituição UnB na fixture (`api_bdd.sql`).
 const DEFAULT_INSTITUTION_ID: Uuid = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0000);
@@ -350,11 +350,9 @@ pub(super) async fn find_event_by_title(pool: &PgPool, active_ca_id: Uuid, title
 }
 
 /// Constrói um roteador HTTP real com verificadores JWT e AppCheck locais para o banco do cenário.
-pub(super) async fn build_local_authenticated_router(
-    pool: &PgPool,
-) -> (Router, auth::LocalMaterialAuth) {
+pub(super) async fn build_local_authenticated_router(pool: &PgPool) -> (Router, LocalMaterialAuth) {
     let project = std::env::var("FIREBASE_PROJECT_ID").unwrap_or_else(|_| "capp-test".to_owned());
-    let local_auth = auth::LocalMaterialAuth::new(pool, project, None).await;
+    let local_auth = LocalMaterialAuth::new(pool, project, None).await;
     let router = local_auth.app.clone();
     (router, local_auth)
 }

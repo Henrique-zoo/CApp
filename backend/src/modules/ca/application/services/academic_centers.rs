@@ -14,12 +14,15 @@ use crate::modules::{
             AcademicCenterApplicationError, AcademicCenterCatalog,
             AcademicCenterCreationRepository, AcademicCenterRepository, AcademicCenterSummary,
             InitialMemberOption, InstitutionCourseRepository, NewAcademicCenter, OfferedCourse,
-            commands::{ConfigureInitialAcademicCenterCommand, InitialRole, InitialRoleDefinition},
+            commands::{
+                ConfigureInitialAcademicCenterCommand, InitialManagement, InitialMandate,
+                InitialRole, InitialRoleDefinition,
+            },
         },
         domain::{
             entities::{AcademicCenterStatus, Permission, role::STANDARD_ROLE_TEMPLATES},
             ids::{AcademicCenterId, InstitutionId, RoleTemplateId},
-            rules::{validate_description, validate_name, validate_optional_acronym},
+            rules,
         },
     },
     identity::application::services::authentication::AuthenticatedIdentity,
@@ -166,19 +169,25 @@ pub async fn list_academic_centers(
 /// outra instituição. Falhas de leitura são propagadas.
 pub async fn get_active_academic_center(
     repository: &impl AcademicCenterRepository,
-    institution_id: Uuid,
+    actor: &AuthenticatedIdentity,
     id: Uuid,
-) -> Result<Option<AcademicCenterSummary>, AcademicCenterApplicationError> {
+) -> Result<Option<(AcademicCenterSummary, Vec<Permission>)>, AcademicCenterApplicationError> {
     let center = repository.find_by_id(id).await?.filter(|center| {
-        center.institution_id() == institution_id && center.status() == AcademicCenterStatus::Active
+        center.institution_id() == actor.institution_id
+            && center.status() == AcademicCenterStatus::Active
     });
+    let Some(center) = center else {
+        return Ok(None);
+    };
 
-    Ok(center.map(|center| AcademicCenterSummary {
+    let summary = AcademicCenterSummary {
         id: center.id(),
         name: center.name().to_owned(),
         acronym: center.acronym().map(str::to_owned),
         represents_course: None,
-    }))
+    };
+    let permissions = repository.management_permissions(id, actor.user_id).await?;
+    Ok(Some((summary, permissions)))
 }
 
 /// Cadastra um CA e devolve seu identificador após confirmar a transação.
@@ -220,10 +229,18 @@ pub async fn create_academic_center(
         return Err(Error::CoursesNotOfferedByInstitution);
     }
 
-    validate_name(&command.name)?;
-    validate_optional_acronym(command.acronym.as_deref())?;
-    validate_description(&command.description)?;
-    let initial_management = prepare_initial_management(command.initial_management)?;
+    rules::validate_name(&command.name)?;
+    rules::validate_optional_acronym(command.acronym.as_deref())?;
+    rules::validate_description(&command.description)?;
+    let InitialManagement { name, roles } = command.initial_management;
+    let name =
+        rules::validate_management_name(name.as_deref()).map_err(Error::InvalidManagementName)?;
+    let roles = prepare_initial_management(roles)?;
+    let InitialMandate {
+        start_date,
+        end_date,
+    } = command.initial_mandate;
+    rules::validate_mandate_dates(start_date, end_date)?;
 
     let new_center = NewAcademicCenter {
         institution_id,
@@ -232,7 +249,8 @@ pub async fn create_academic_center(
         acronym: command.acronym.as_deref().map(str::trim).map(str::to_owned),
         description: command.description.trim().to_owned(),
         course_ids,
-        initial_management,
+        initial_management: InitialManagement { name, roles },
+        initial_mandate: command.initial_mandate,
     };
 
     Ok(repository.create(new_center).await?)
@@ -275,7 +293,14 @@ fn prepare_initial_management(
                     .ok_or(Error::UnknownRoleTemplate)?;
                 roles[index].user_ids.extend(user_ids);
             }
-            InitialRoleDefinition::Custom { name, permissions } => {
+            InitialRoleDefinition::Custom {
+                name,
+                permissions,
+                max_members,
+            } => {
+                if max_members < 1 {
+                    return Err(Error::InvalidRoleCapacity);
+                }
                 if permissions
                     .iter()
                     .any(|permission| !permission.scope().is_ca_management())
@@ -284,7 +309,10 @@ fn prepare_initial_management(
                 }
 
                 let name = name.trim();
-                if name.is_empty() || !names.insert(name.to_lowercase()) {
+                if name.is_empty()
+                    || name.chars().count() > rules::MAX_MEMBER_ROLE_LENGTH
+                    || !names.insert(name.to_lowercase())
+                {
                     return Err(Error::InvalidRoleName);
                 }
 
@@ -292,6 +320,7 @@ fn prepare_initial_management(
                     definition: InitialRoleDefinition::Custom {
                         name: name.to_owned(),
                         permissions,
+                        max_members,
                     },
                     user_ids,
                 });
@@ -300,6 +329,25 @@ fn prepare_initial_management(
     }
 
     for role in &roles {
+        let (name, max_members) = match &role.definition {
+            InitialRoleDefinition::Template { template_id } => {
+                let template = STANDARD_ROLE_TEMPLATES
+                    .iter()
+                    .find(|template| template.id == *template_id)
+                    .ok_or(Error::UnknownRoleTemplate)?;
+                (template.name, 1)
+            }
+            InitialRoleDefinition::Custom {
+                name, max_members, ..
+            } => (name.as_str(), *max_members),
+        };
+        if role.user_ids.len() > max_members as usize {
+            return Err(Error::RoleCapacityExceeded {
+                role: name.to_owned(),
+                max_members,
+            });
+        }
+
         let mut assigned = HashSet::with_capacity(role.user_ids.len());
         for &user_id in &role.user_ids {
             if !assigned.insert(user_id) {

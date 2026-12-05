@@ -1,0 +1,170 @@
+/// Exercita os dados e as rotas que passam a compor Início, Notícias e CA.
+library;
+
+import 'dart:async';
+
+import 'package:capp/src/app/academic_center_home.dart';
+import 'package:capp/src/modules/ca/ca_widgets.dart';
+import 'package:capp/src/modules/elections/elections.dart';
+import 'package:capp/src/modules/mentorship/mentorship.dart';
+import 'package:capp/src/modules/news/news.dart';
+import 'package:capp/src/modules/news/news_widgets.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:uuid/uuid.dart';
+
+const _first = UuidValue.raw('00000000-0000-0000-0000-000000000031');
+const _second = UuidValue.raw('00000000-0000-0000-0000-000000000032');
+
+void main() {
+  testWidgets('Início destaca a votação aberta e abre o programa do CA', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final yesterday = now.subtract(const Duration(days: 1));
+    final tomorrow = now.add(const Duration(days: 1));
+    final active = (
+      id: _first,
+      status: 'published',
+      startsAt: yesterday,
+      endsAt: tomorrow,
+    );
+    final closed = (
+      id: _second,
+      status: 'closed',
+      startsAt: yesterday,
+      endsAt: tomorrow,
+    );
+    final future = (
+      id: _second,
+      status: 'published',
+      startsAt: tomorrow,
+      endsAt: tomorrow.add(const Duration(days: 1)),
+    );
+    ElectionSummary? openedElection;
+    var openedMentorship = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AcademicCenterHome(
+            loadElections: () async => [closed, active, future],
+            loadPrograms: () async => [
+              OpenProgram(
+                id: _second.uuid,
+                caId: _first.uuid,
+                name: 'Padrinhos de Computação',
+                mentorsPerMentee: 1,
+                allowOtherCourses: false,
+                startsAt: yesterday,
+                endsAt: tomorrow,
+              ),
+            ],
+            openElection: (_, election) => openedElection = election,
+            openMentorship: (_) => openedMentorship = true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final vote = find.text('Votação em andamento');
+    expect(vote, findsOneWidget);
+    await tester.tap(vote);
+    expect(openedElection, active);
+
+    await tester.tap(find.text('Padrinhos de Computação'));
+    expect(openedMentorship, isTrue);
+  });
+
+  testWidgets('página do CA apresenta a gestão vigente e abre a FAQ', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AcademicCenterPage(
+            name: 'Centro de Computação',
+            acronym: 'CACC',
+            loadMandate: () async => (
+              title: 'Gestão Ada',
+              startDate: DateTime(2026, 1),
+              endDate: DateTime(2027, 1),
+              members: [(name: 'Ada Lovelace', role: 'Presidente')],
+            ),
+            faq: (_) => const Text('Como usar o espaço do CA?'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Centro de Computação'), findsOneWidget);
+    expect(find.text('Gestão Ada'), findsOneWidget);
+    expect(find.text('Ada Lovelace'), findsOneWidget);
+    expect(find.text('Presidente'), findsOneWidget);
+
+    await tester.tap(find.text('FAQ'));
+    await tester.pumpAndSettle();
+    expect(find.text('Como usar o espaço do CA?'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Centro de Computação'), findsOneWidget);
+  });
+
+  testWidgets('mural abre o artigo e troca de CA sem exibir notícias antigas', (
+    tester,
+  ) async {
+    final gateway = _NewsFeed();
+    Future<void> show(UuidValue center) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: NewsFeedPage(gateway: gateway, academicCenterId: center),
+        ),
+      ),
+    );
+
+    await show(_first);
+    gateway.requests[_first]!.complete([
+      (
+        id: _second,
+        revision: 1,
+        title: 'Feira de cursos',
+        body: 'Veja a programação',
+        publishedAt: null,
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Feira de cursos'));
+    await tester.pumpAndSettle();
+    expect(find.text('Veja a programação'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await show(_second);
+    expect(find.text('Feira de cursos'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    gateway.requests[_second]!.complete([]);
+    await tester.pumpAndSettle();
+    expect(find.text('Nenhuma notícia publicada neste CA.'), findsOneWidget);
+    expect(gateway.requests.keys, [_first, _second]);
+  });
+}
+
+final class _NewsFeed implements NewsFeedGateway {
+  @override
+  Future<List<PublishedNews>> listPending(UuidValue academicCenterId) async =>
+      [];
+  @override
+  Future<void> edit(UuidValue id, String title, String body) async {}
+  @override
+  Future<void> review(PublishedNews article, bool approved) async {}
+
+  final requests = <UuidValue, Completer<List<PublishedNews>>>{};
+
+  @override
+  Future<List<PublishedNews>> listPublished(UuidValue academicCenterId) =>
+      requests.putIfAbsent(academicCenterId, Completer.new).future;
+}

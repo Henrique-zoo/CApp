@@ -10,10 +10,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use backend::{
-    api::state::AppState, infrastructure::database::PgDatabase,
-    test_support::local_identity_clients,
-};
+use backend::{api::state::AppState, infrastructure::database::PgDatabase, test_support};
 use chrono::Utc;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde_json::{Value, json};
@@ -120,7 +117,7 @@ async fn setup_app(db: &TestDatabase) -> (Router, MockServer, MockServer) {
 
     let state = AppState::new(
         PgDatabase::new(db.pool.clone()),
-        local_identity_clients(
+        test_support::local_identity_clients(
             PROJECT.into(),
             http,
             format!("{}/keys", jwks.uri()),

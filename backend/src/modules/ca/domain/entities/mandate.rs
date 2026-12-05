@@ -9,19 +9,16 @@ use std::{error::Error, fmt, str::FromStr};
 use chrono::{DateTime, NaiveDate, Utc};
 use uuid::Uuid;
 
-use crate::modules::ca::domain::rules::{
-    validate_mandate_dates, validate_mandate_status_transition, validate_mandate_timestamps,
-    validate_mandate_title, validate_member_dates, validate_member_name, validate_member_role,
-};
+use crate::modules::ca::domain::rules;
 
 /// Erros decorrentes de violações de regras de negócio ou validação de mandato.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MandateError {
-    /// O título da gestão/mandato não pode ser vazio quando fornecido.
-    EmptyTitle,
+    /// O nome da gestão não pode ser vazio quando fornecido.
+    EmptyManagementName,
 
-    /// O título da gestão ultrapassou o comprimento máximo permitido.
-    TitleTooLong {
+    /// O nome da gestão ultrapassou o comprimento máximo permitido.
+    ManagementNameTooLong {
         /// Limite máximo de caracteres.
         max: usize,
     },
@@ -86,11 +83,11 @@ pub enum MandateError {
 impl fmt::Display for MandateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::EmptyTitle => {
-                write!(f, "o título da gestão não pode ser vazio quando informado")
+            Self::EmptyManagementName => {
+                write!(f, "o nome da gestão não pode ser vazio quando informado")
             }
-            Self::TitleTooLong { max } => {
-                write!(f, "o título da gestão excede o limite de {max} caracteres")
+            Self::ManagementNameTooLong { max } => {
+                write!(f, "o nome da gestão excede o limite de {max} caracteres")
             }
             Self::InvalidDateRange {
                 start_date,
@@ -212,8 +209,8 @@ pub struct MandateMember {
 impl MandateMember {
     /// Cria um novo registro de integrante ativo para a gestão.
     pub fn new(name: &str, role: &str, user_id: Option<Uuid>) -> Result<Self, MandateError> {
-        let validated_name = validate_member_name(name)?;
-        let validated_role = validate_member_role(role)?;
+        let validated_name = rules::validate_member_name(name)?;
+        let validated_role = rules::validate_member_role(role)?;
         let now = Utc::now();
 
         Ok(Self {
@@ -237,9 +234,9 @@ impl MandateMember {
         joined_at: DateTime<Utc>,
         left_at: Option<DateTime<Utc>>,
     ) -> Result<Self, MandateError> {
-        let validated_name = validate_member_name(&name)?;
-        let validated_role = validate_member_role(&role)?;
-        validate_member_dates(joined_at, left_at)?;
+        let validated_name = rules::validate_member_name(&name)?;
+        let validated_role = rules::validate_member_role(&role)?;
+        rules::validate_member_dates(joined_at, left_at)?;
 
         Ok(Self {
             id,
@@ -289,7 +286,7 @@ impl MandateMember {
 
     /// Encerra o vínculo ativo do integrante com a gestão, preservando a participação histórica.
     pub fn disaffiliate(&mut self, left_at: DateTime<Utc>) -> Result<(), MandateError> {
-        validate_member_dates(self.joined_at, Some(left_at))?;
+        rules::validate_member_dates(self.joined_at, Some(left_at))?;
         self.is_active = false;
         self.left_at = Some(left_at);
         Ok(())
@@ -307,8 +304,8 @@ pub struct Mandate {
     academic_center_id: Uuid,
     /// Identificador do usuário que registrou a configuração inicial do mandato.
     created_by_id: Uuid,
-    /// Título opcional representativo da chapa ou gestão (ex.: "Gestão 2026-2027").
-    title: Option<String>,
+    /// Nome opcional da gestão vinculada (ex.: "Gestão 2026-2027").
+    management_name: Option<String>,
     /// Data de início do período do mandato.
     start_date: NaiveDate,
     /// Data de término do período do mandato (`end_date > start_date`).
@@ -330,16 +327,16 @@ impl Mandate {
     ///
     /// # Erros
     ///
-    /// Retorna [`MandateError`] se `end_date <= start_date` ou se o título for inválido.
+    /// Retorna [`MandateError`] se `end_date <= start_date` ou se o nome da gestão for inválido.
     pub fn new(
         academic_center_id: Uuid,
         created_by_id: Uuid,
-        title: Option<&str>,
+        management_name: Option<&str>,
         start_date: NaiveDate,
         end_date: NaiveDate,
     ) -> Result<Self, MandateError> {
-        let validated_title = validate_mandate_title(title)?;
-        validate_mandate_dates(start_date, end_date)?;
+        let validated_name = rules::validate_management_name(management_name)?;
+        rules::validate_mandate_dates(start_date, end_date)?;
 
         let now = Utc::now();
 
@@ -347,7 +344,7 @@ impl Mandate {
             id: Uuid::new_v4(),
             academic_center_id,
             created_by_id,
-            title: validated_title,
+            management_name: validated_name,
             start_date,
             end_date,
             status: MandateStatus::Active,
@@ -364,7 +361,7 @@ impl Mandate {
         id: Uuid,
         academic_center_id: Uuid,
         created_by_id: Uuid,
-        title: Option<String>,
+        management_name: Option<String>,
         start_date: NaiveDate,
         end_date: NaiveDate,
         status: MandateStatus,
@@ -373,19 +370,19 @@ impl Mandate {
         created_at: DateTime<Utc>,
         updated_at: DateTime<Utc>,
     ) -> Result<Self, MandateError> {
-        let validated_title = validate_mandate_title(title.as_deref())?;
-        validate_mandate_dates(start_date, end_date)?;
-        validate_mandate_timestamps(created_at, updated_at)?;
+        let validated_name = rules::validate_management_name(management_name.as_deref())?;
+        rules::validate_mandate_dates(start_date, end_date)?;
+        rules::validate_mandate_timestamps(created_at, updated_at)?;
 
         if let Some(concluded) = concluded_at {
-            validate_mandate_timestamps(created_at, concluded)?;
+            rules::validate_mandate_timestamps(created_at, concluded)?;
         }
 
         Ok(Self {
             id,
             academic_center_id,
             created_by_id,
-            title: validated_title,
+            management_name: validated_name,
             start_date,
             end_date,
             status,
@@ -411,9 +408,9 @@ impl Mandate {
         self.created_by_id
     }
 
-    /// Retorna o título opcional da gestão/chapa.
-    pub fn title(&self) -> Option<&str> {
-        self.title.as_deref()
+    /// Retorna o nome público da gestão vinculada ao mandato.
+    pub fn management_name(&self) -> Option<&str> {
+        self.management_name.as_deref()
     }
 
     /// Retorna a data de início do mandato.
@@ -488,8 +485,8 @@ impl Mandate {
 
     /// Transiciona o mandato para concluído, preservando o instante de conclusão.
     pub fn conclude(&mut self, now: DateTime<Utc>) -> Result<(), MandateError> {
-        validate_mandate_status_transition(self.status, MandateStatus::Concluded)?;
-        validate_mandate_timestamps(self.created_at, now)?;
+        rules::validate_mandate_status_transition(self.status, MandateStatus::Concluded)?;
+        rules::validate_mandate_timestamps(self.created_at, now)?;
         self.status = MandateStatus::Concluded;
         self.concluded_at = Some(now);
         self.updated_at = now;
@@ -498,8 +495,8 @@ impl Mandate {
 
     /// Transiciona o mandato para arquivado.
     pub fn archive(&mut self, now: DateTime<Utc>) -> Result<(), MandateError> {
-        validate_mandate_status_transition(self.status, MandateStatus::Archived)?;
-        validate_mandate_timestamps(self.created_at, now)?;
+        rules::validate_mandate_status_transition(self.status, MandateStatus::Archived)?;
+        rules::validate_mandate_timestamps(self.created_at, now)?;
         self.status = MandateStatus::Archived;
         self.updated_at = now;
         Ok(())
@@ -544,7 +541,7 @@ mod tests {
 
         assert_eq!(mandate.academic_center_id(), ca_id);
         assert_eq!(mandate.created_by_id(), user_id);
-        assert_eq!(mandate.title(), Some("Gestão 2026"));
+        assert_eq!(mandate.management_name(), Some("Gestão 2026"));
         assert_eq!(mandate.start_date(), start);
         assert_eq!(mandate.end_date(), end);
         assert_eq!(mandate.status(), MandateStatus::Active);
@@ -553,7 +550,7 @@ mod tests {
     }
 
     #[test]
-    fn should_create_valid_mandate_without_title() {
+    fn should_create_valid_mandate_without_management_name() {
         let ca_id = Uuid::new_v4();
         let user_id = Uuid::new_v4();
         let start = NaiveDate::from_ymd_opt(2026, 2, 1).unwrap();
@@ -561,7 +558,7 @@ mod tests {
 
         let mandate = Mandate::new(ca_id, user_id, None, start, end).expect("valid mandate");
 
-        assert_eq!(mandate.title(), None);
+        assert_eq!(mandate.management_name(), None);
         assert_eq!(mandate.duration_in_days(), 364);
     }
 
@@ -749,7 +746,7 @@ mod tests {
 
     #[test]
     fn should_implement_std_error_trait_for_mandate_error() {
-        let err: Box<dyn Error> = Box::new(MandateError::EmptyTitle);
+        let err: Box<dyn Error> = Box::new(MandateError::EmptyManagementName);
         assert!(err.to_string().contains("não pode ser vazio"));
     }
 }

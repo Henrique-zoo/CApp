@@ -6,6 +6,8 @@
 
 use std::collections::HashSet;
 
+use chrono::NaiveDate;
+
 use crate::modules::ca::domain::{
     entities::Permission,
     ids::{AccountId, CourseId, RoleTemplateId},
@@ -23,7 +25,27 @@ pub struct ConfigureInitialAcademicCenterCommand {
     /// IDs dos cursos da instituição autenticada que o CA representará.
     pub course_ids: Vec<CourseId>,
     /// Cargos e vínculos que deverão existir desde a criação do CA.
-    pub initial_management: Vec<InitialRole>,
+    pub initial_management: InitialManagement,
+    /// Período do primeiro mandato, informado independentemente da data do cadastro.
+    pub initial_mandate: InitialMandate,
+}
+
+/// Nome e ocupantes da gestão que será vinculada ao primeiro mandato.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InitialManagement {
+    /// Nome público da gestão, quando informado.
+    pub name: Option<String>,
+    /// Cargos iniciais e as respectivas contas.
+    pub roles: Vec<InitialRole>,
+}
+
+/// Datas do mandato que vincula a primeira gestão ao CA.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InitialMandate {
+    /// Primeiro dia do mandato, inclusive quando anterior ao cadastro do CA.
+    pub start_date: NaiveDate,
+    /// Último dia informado para o mandato, posterior ao início.
+    pub end_date: NaiveDate,
 }
 
 /// Um cargo da gestão inicial e as contas que devem ocupá-lo.
@@ -49,5 +71,7 @@ pub enum InitialRoleDefinition {
         name: String,
         /// Operações de gestão que o cargo concede no próprio CA.
         permissions: HashSet<Permission>,
+        /// Máximo de integrantes ativos por gestão.
+        max_members: i32,
     },
 }
