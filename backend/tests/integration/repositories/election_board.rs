@@ -18,28 +18,26 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use backend::modules::elections::{
-    application::{
-        board::BoardError, ports::ElectionBoardRepository, services::board as board_service,
-    },
-    crypto_wire::object_digest,
-};
 use backend::modules::identity::infrastructure::{
     firebase::{AppCheckVerifier, FirebaseTokenVerifier},
     microsoft::MicrosoftGraphClient,
 };
 use backend::{
-    api::{
-        router::create_router,
-        state::{AppState, Clients},
+    api::router,
+    modules::elections::{
+        application::{
+            board::BoardError, ports::ElectionBoardRepository, services::board as board_service,
+        },
+        crypto_wire,
     },
+};
+use backend::{
+    api::state::{AppState, Clients},
     infrastructure::database::PgDatabase,
 };
 use chrono::{Duration, Utc};
 use crypto_bigint::U2048;
-use fixtures::{
-    Origin, Voter, election_id, seed_academic_center, server, submit_vote, vector, vote_key,
-};
+use fixtures::{Origin, Voter};
 use serde_json::{Value, json};
 use tokio_stream::StreamExt;
 use tower::ServiceExt;
@@ -48,7 +46,7 @@ use uuid::Uuid;
 #[tokio::test]
 async fn paged_export_keeps_its_original_snapshot_while_another_vote_commits() {
     let db = TestDatabase::new().await;
-    let signer = server();
+    let signer = fixtures::server();
     let store = PgDatabase::new(db.pool.clone());
     let origin = Origin::during(&signer, Utc::now() + Duration::hours(1));
     let id = origin.election;
@@ -60,7 +58,7 @@ async fn paged_export_keeps_its_original_snapshot_while_another_vote_commits() {
                 .and_then(sqlx::Error::as_database_error)
                 .is_some_and(|error| error.is_foreign_key_violation())
     ));
-    seed_academic_center(&db.pool).await;
+    fixtures::seed_academic_center(&db.pool).await;
     board_service::publish(&store, &*signer, origin.frozen(false))
         .await
         .unwrap();
@@ -74,7 +72,7 @@ async fn paged_export_keeps_its_original_snapshot_while_another_vote_commits() {
         )
         .await;
         let raw = voter.sign(&origin, voter.payload.clone());
-        submit_vote(&store, id, voter.admitted(), &raw)
+        fixtures::submit_vote(&store, id, voter.admitted(), &raw)
             .await
             .unwrap();
     };
@@ -82,7 +80,7 @@ async fn paged_export_keeps_its_original_snapshot_while_another_vote_commits() {
         cast().await;
     }
     let database = PgDatabase::new(db.pool.clone());
-    let mut stream = board_service::stream_snapshot(&database, election_id(id))
+    let mut stream = board_service::stream_snapshot(&database, fixtures::election_id(id))
         .await
         .unwrap();
     cast().await;
@@ -95,9 +93,9 @@ async fn paged_export_keeps_its_original_snapshot_while_another_vote_commits() {
     assert_eq!(entries.len(), 33);
     assert_eq!(
         snapshot["checkpoint"]["payload"]["entryHash"],
-        object_digest(&entries[32]["payload"]).unwrap()
+        crypto_wire::object_digest(&entries[32]["payload"]).unwrap()
     );
-    let latest = board_service::read_checkpoint(&database, election_id(id))
+    let latest = board_service::read_checkpoint(&database, fixtures::election_id(id))
         .await
         .unwrap();
     assert_eq!(latest["payload"]["index"], 34);
@@ -116,7 +114,7 @@ async fn public_evidence(pool: &sqlx::PgPool, uri: &str, expected: StatusCode) -
         http,
     )
     .unwrap();
-    let router = create_router(
+    let router = router::create_router(
         AppState::new(PgDatabase::new(pool.clone()), clients),
         app_check,
     );
@@ -131,19 +129,22 @@ async fn public_evidence(pool: &sqlx::PgPool, uri: &str, expected: StatusCode) -
 #[tokio::test]
 async fn rollback_concurrency_and_recovery_preserve_one_chain() {
     let db = TestDatabase::new().await;
-    let signer = server();
+    let signer = fixtures::server();
     let store = PgDatabase::new(db.pool.clone());
     let origin = Origin::during(&signer, Utc::now() + Duration::hours(1));
     let id = origin.election;
-    seed_academic_center(&db.pool).await;
+    fixtures::seed_academic_center(&db.pool).await;
     let empty = board_service::publish(&store, &*signer, origin.frozen(false))
         .await
         .unwrap();
     assert!(empty.entries.is_empty() && empty.checkpoint.is_none());
     assert_eq!(
-        board_service::read_checkpoint(&PgDatabase::new(db.pool.clone()), election_id(id))
-            .await
-            .unwrap(),
+        board_service::read_checkpoint(
+            &PgDatabase::new(db.pool.clone()),
+            fixtures::election_id(id)
+        )
+        .await
+        .unwrap(),
         origin.manifest
     );
 
@@ -163,17 +164,20 @@ async fn rollback_concurrency_and_recovery_preserve_one_chain() {
     .await
     .unwrap();
     assert!(matches!(
-        submit_vote(&store, id, a.admitted(), &first).await,
+        fixtures::submit_vote(&store, id, a.admitted(), &first).await,
         Err(BoardError::Storage(_))
     ));
     assert!(
-        board_service::read_own_receipt(&PgDatabase::new(db.pool.clone()), vote_key(id, a.account))
-            .await
-            .unwrap()
-            .is_none()
+        board_service::read_own_receipt(
+            &PgDatabase::new(db.pool.clone()),
+            fixtures::vote_key(id, a.account)
+        )
+        .await
+        .unwrap()
+        .is_none()
     );
     assert_eq!(
-        serde_json::to_value(store.snapshot(election_id(id)).await.unwrap()).unwrap(),
+        serde_json::to_value(store.snapshot(fixtures::election_id(id)).await.unwrap()).unwrap(),
         serde_json::to_value(&empty).unwrap()
     );
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM election_vote")
@@ -187,10 +191,10 @@ async fn rollback_concurrency_and_recovery_preserve_one_chain() {
         .unwrap();
 
     let (one, retry, other, observed) = tokio::join!(
-        submit_vote(&store, id, a.admitted(), &first),
-        submit_vote(&store, id, a.admitted(), &first),
-        submit_vote(&store, id, b.admitted(), &second),
-        store.snapshot(election_id(id))
+        fixtures::submit_vote(&store, id, a.admitted(), &first),
+        fixtures::submit_vote(&store, id, a.admitted(), &first),
+        fixtures::submit_vote(&store, id, b.admitted(), &second),
+        store.snapshot(fixtures::election_id(id))
     );
     let (one, retry, other, observed) = (
         one.unwrap(),
@@ -213,7 +217,7 @@ async fn rollback_concurrency_and_recovery_preserve_one_chain() {
             .map(|e| e["payload"]["index"].as_u64().unwrap())
     );
 
-    let board = store.snapshot(election_id(id)).await.unwrap();
+    let board = store.snapshot(fixtures::election_id(id)).await.unwrap();
     assert_eq!(board.entries.len(), 2);
     let exported =
         public_evidence(&db.pool, &format!("/elections/{id}/board"), StatusCode::OK).await;
@@ -257,7 +261,7 @@ async fn rollback_concurrency_and_recovery_preserve_one_chain() {
         assert_eq!(entry["payload"]["index"], index + 1);
         assert_eq!(
             entry["payload"]["previousHash"],
-            object_digest(&previous["payload"]).unwrap()
+            crypto_wire::object_digest(&previous["payload"]).unwrap()
         );
     }
     // O corpus contém o produto esperado, calculado independentemente do store Rust.
@@ -267,7 +271,7 @@ async fn rollback_concurrency_and_recovery_preserve_one_chain() {
             .fetch_one(&db.pool)
             .await
             .unwrap();
-    let expected_components = vector("valid/aggregate")["ciphertexts"]
+    let expected_components = fixtures::vector("valid/aggregate")["ciphertexts"]
         .as_array()
         .unwrap()
         .iter()
@@ -285,7 +289,7 @@ async fn rollback_concurrency_and_recovery_preserve_one_chain() {
         .await
         .unwrap();
     let restarted = PgDatabase::new(fresh_pool.clone());
-    let saved = board_service::read_own_receipt(&restarted, vote_key(id, a.account))
+    let saved = board_service::read_own_receipt(&restarted, fixtures::vote_key(id, a.account))
         .await
         .unwrap()
         .unwrap();
@@ -298,7 +302,7 @@ async fn rollback_concurrency_and_recovery_preserve_one_chain() {
     )
     .await;
     assert!(
-        board_service::read_own_receipt(&restarted, vote_key(id, Uuid::new_v4()))
+        board_service::read_own_receipt(&restarted, fixtures::vote_key(id, Uuid::new_v4()))
             .await
             .unwrap()
             .is_none()
@@ -306,7 +310,7 @@ async fn rollback_concurrency_and_recovery_preserve_one_chain() {
     let resigned = a.sign(&origin, a.payload.clone());
     assert_ne!(resigned, first);
     assert_eq!(
-        submit_vote(&restarted, id, a.admitted(), &resigned)
+        fixtures::submit_vote(&restarted, id, a.admitted(), &resigned)
             .await
             .unwrap()
             .receipt,
@@ -315,7 +319,7 @@ async fn rollback_concurrency_and_recovery_preserve_one_chain() {
     let mut different = a.payload.clone();
     different["ciphertexts"] = b.payload["ciphertexts"].clone();
     assert!(matches!(
-        submit_vote(&restarted, id, a.admitted(), &a.sign(&origin, different)).await,
+        fixtures::submit_vote(&restarted, id, a.admitted(), &a.sign(&origin, different)).await,
         Err(BoardError::AlreadyParticipated)
     ));
     fresh_pool.close().await;
@@ -325,7 +329,7 @@ async fn rollback_concurrency_and_recovery_preserve_one_chain() {
 #[tokio::test]
 async fn close_freezes_the_accepted_vote_and_preserves_its_receipt() {
     let db = TestDatabase::new().await;
-    let signer = server();
+    let signer = fixtures::server();
     let store = PgDatabase::new(db.pool.clone());
     let voter = Voter::new(&db.pool, "valid/ballot-0").await;
     let late_voter = Voter::new(&db.pool, "valid/ballot-1").await;
@@ -336,20 +340,20 @@ async fn close_freezes_the_accepted_vote_and_preserves_its_receipt() {
         .await
         .unwrap();
     assert!(matches!(
-        board_service::close(&store, &*signer, election_id(id)).await,
+        board_service::close(&store, &*signer, fixtures::election_id(id)).await,
         Err(BoardError::NotYetEnded)
     ));
     let ballot = voter.sign(&origin, voter.payload.clone());
     assert!(matches!(
-        submit_vote(&store, id, late_voter.admitted(), &ballot).await,
+        fixtures::submit_vote(&store, id, late_voter.admitted(), &ballot).await,
         Err(BoardError::VoterMismatch)
     ));
     let mut competing = voter.payload.clone();
     competing["ciphertexts"] = late_voter.payload["ciphertexts"].clone();
     let competing = voter.sign(&origin, competing);
     let (left, right) = tokio::join!(
-        submit_vote(&store, id, voter.admitted(), &ballot),
-        submit_vote(&store, id, voter.admitted(), &competing)
+        fixtures::submit_vote(&store, id, voter.admitted(), &ballot),
+        fixtures::submit_vote(&store, id, voter.admitted(), &competing)
     );
     let (accepted, committed_ballot) = match (left, right) {
         (Ok(record), Err(BoardError::AlreadyParticipated)) => (record, ballot),
@@ -359,7 +363,7 @@ async fn close_freezes_the_accepted_vote_and_preserves_its_receipt() {
         }
     };
     assert!(matches!(
-        submit_vote(
+        fixtures::submit_vote(
             &store,
             id,
             voter.admitted(),
@@ -370,7 +374,7 @@ async fn close_freezes_the_accepted_vote_and_preserves_its_receipt() {
     ));
     sqlx::query("SELECT pg_sleep(GREATEST(0, EXTRACT(EPOCH FROM ($1::timestamptz - clock_timestamp())))::float8)")
         .bind(end).execute(&db.pool).await.unwrap();
-    let closed = board_service::close(&store, &*signer, election_id(id))
+    let closed = board_service::close(&store, &*signer, fixtures::election_id(id))
         .await
         .unwrap();
     let closure = &closed.closure.as_ref().unwrap()["payload"];
@@ -380,14 +384,17 @@ async fn close_freezes_the_accepted_vote_and_preserves_its_receipt() {
         accepted.receipt["payload"]["entryHash"]
     );
     let aggregate = &closed.aggregate.as_ref().unwrap()["payload"];
-    assert_eq!(aggregate["closureHash"], object_digest(closure).unwrap());
+    assert_eq!(
+        aggregate["closureHash"],
+        crypto_wire::object_digest(closure).unwrap()
+    );
     let committed: Value = serde_json::from_slice(&committed_ballot).unwrap();
     assert_eq!(
         aggregate["ciphertexts"],
         committed["payload"]["ciphertexts"]
     );
     assert_eq!(
-        board_service::close(&store, &*signer, election_id(id))
+        board_service::close(&store, &*signer, fixtures::election_id(id))
             .await
             .unwrap()
             .closure,
@@ -399,7 +406,7 @@ async fn close_freezes_the_accepted_vote_and_preserves_its_receipt() {
         .await
         .unwrap();
     assert_eq!(
-        submit_vote(&store, id, voter.admitted(), &committed_ballot)
+        fixtures::submit_vote(&store, id, voter.admitted(), &committed_ballot)
             .await
             .unwrap()
             .receipt,
@@ -407,7 +414,7 @@ async fn close_freezes_the_accepted_vote_and_preserves_its_receipt() {
     );
     let late = late_voter.sign(&origin, late_voter.payload.clone());
     assert!(matches!(
-        submit_vote(&store, id, late_voter.admitted(), &late).await,
+        fixtures::submit_vote(&store, id, late_voter.admitted(), &late).await,
         Err(BoardError::Closed)
     ));
     db.close().await;

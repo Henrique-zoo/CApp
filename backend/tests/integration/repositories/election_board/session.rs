@@ -7,11 +7,12 @@ use axum::{
     http::{HeaderValue, Request, StatusCode},
 };
 use backend::{
-    api::{router::create_router, state::AppState},
+    api::{router, state::AppState},
     infrastructure::database::PgDatabase,
-    modules::elections::crypto_wire::ServerSigner,
-    modules::identity::infrastructure::firebase::AppCheckVerifier,
-    test_support::local_identity_clients,
+    modules::{
+        elections::crypto_wire::ServerSigner, identity::infrastructure::firebase::AppCheckVerifier,
+    },
+    test_support,
 };
 use chrono::Utc;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
@@ -57,9 +58,13 @@ impl SessionApi {
             .mount(&jwks)
             .await;
         let http = reqwest::Client::new();
-        let clients =
-            local_identity_clients("board-test".into(), http.clone(), uri.clone(), jwks.uri())
-                .unwrap();
+        let clients = test_support::local_identity_clients(
+            "board-test".into(),
+            http.clone(),
+            uri.clone(),
+            jwks.uri(),
+        )
+        .unwrap();
         let app_id = "1:1234567890:android:capp";
         let app_check = AppCheckVerifier::new_with_endpoint(
             "1234567890".into(),
@@ -73,7 +78,7 @@ impl SessionApi {
             Some(signer) => state.with_election_signer(signer),
             None => state,
         };
-        let app = create_router(state, app_check);
+        let app = router::create_router(state, app_check);
         let now = Utc::now().timestamp();
         let attestation = jwt(
             json!({"sub":app_id, "iss":"https://firebaseappcheck.googleapis.com/1234567890",

@@ -8,7 +8,7 @@ use crate::modules::elections::domain::{
     choices::ElectionOption,
     counts::{OptionCount, VoterCount},
     error::InvalidCountConsistency,
-    rules::result_consistency::{CountConsistency, validate_result_counts},
+    rules::result_consistency::{self, CountConsistency},
 };
 
 /// Dados calculados na apuração para a eleição que será finalizada.
@@ -48,7 +48,7 @@ impl FinalTallyResult {
     ) -> Result<Self, InvalidCountConsistency> {
         match computation {
             TallyComputation::Totals(counts) => {
-                match validate_result_counts(options, &counts, voter_count)? {
+                match result_consistency::validate_result_counts(options, &counts, voter_count)? {
                     CountConsistency::Consistent => Ok(Self::Valid(counts)),
                     CountConsistency::SumMismatch { .. } => Ok(Self::AnnulledBySumMismatch(counts)),
                 }

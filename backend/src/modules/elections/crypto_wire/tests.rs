@@ -1,6 +1,7 @@
 //! Interoperabilidade com os vetores públicos e recusas adversariais do codec.
 
 use super::*;
+use crate::modules::elections::application::board::BoardSnapshot;
 use getrandom::SysRng;
 use rsa::Pss;
 
@@ -447,11 +448,11 @@ fn closure_requires_exact_snapshot() {
     );
 }
 
-fn tally_board(scope: &str) -> crate::modules::elections::application::board::BoardSnapshot {
+fn tally_board(scope: &str) -> BoardSnapshot {
     let periods = &corpus()["periods"][scope];
     let closure = envelope(vector(&format!("{scope}/closure")));
     let count = closure["payload"]["voterCount"].as_u64().unwrap();
-    crate::modules::elections::application::board::BoardSnapshot {
+    BoardSnapshot {
         starts_at: timestamp(periods["startsAt"].as_str().unwrap()).unwrap(),
         ends_at: timestamp(periods["endsAt"].as_str().unwrap()).unwrap(),
         manifest: envelope(vector(&format!("{scope}/manifest"))),

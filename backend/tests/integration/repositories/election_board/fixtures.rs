@@ -1,14 +1,13 @@
 //! Calendário dinâmico e cifras dos vetores públicos, com chaves exclusivas dos testes.
 
 use backend::modules::elections::{
-    application::registration::RegistrationProof,
     application::{
         board::{BoardError, FrozenBoard, RecordedBallot},
         ports::VoteRepository,
-        registration::VoterIdentity,
-        services::board::record_ballot,
+        registration::{RegistrationProof, VoterIdentity},
+        services::board,
     },
-    crypto_wire::{ServerSigner, object_digest, parse_strict_json},
+    crypto_wire::{self, ServerSigner},
     domain::{
         cryptography::elgamal::ElGamalCiphertext,
         entities::{
@@ -18,10 +17,7 @@ use backend::modules::elections::{
         },
         identifiers::{AccountId, ElectionId},
     },
-    infrastructure::{
-        RsaPssBallotVerifier,
-        codec::{decode_base64_url, decode_fingerprint},
-    },
+    infrastructure::{RsaPssBallotVerifier, codec},
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Duration, Timelike, Utc};
@@ -187,7 +183,8 @@ impl Voter {
         payload["electionId"] = json!(origin.election);
         // A conta da cédula pode ser a mesma mesmo quando o teste troca a chave.
         payload["publicKey"] = json!(self.key.public_key_base64().unwrap());
-        payload["manifestHash"] = json!(object_digest(&origin.manifest["payload"]).unwrap());
+        payload["manifestHash"] =
+            json!(crypto_wire::object_digest(&origin.manifest["payload"]).unwrap());
         self.sign_with_domain(payload, b"CAPP-ELECTIONS/BALLOT/1\0")
     }
 }
@@ -271,7 +268,7 @@ pub(super) async fn submit_vote(
     voter: VoterIdentity,
     raw: &[u8],
 ) -> Result<RecordedBallot, BoardError> {
-    let envelope = parse_strict_json(raw)?;
+    let envelope = crypto_wire::parse_strict_json(raw)?;
     let payload = &envelope["payload"];
     let ciphertexts = payload["ciphertexts"]
         .as_array()
@@ -290,15 +287,16 @@ pub(super) async fn submit_vote(
     let signed = SignedBallot::new(
         election_id(election),
         account_id(serde_json::from_value(payload["accountId"].clone()).unwrap()),
-        decode_base64_url(payload["publicKey"].as_str().unwrap()).unwrap(),
-        decode_base64_url(envelope["signature"].as_str().unwrap()).unwrap(),
+        codec::decode_base64_url(payload["publicKey"].as_str().unwrap()).unwrap(),
+        codec::decode_base64_url(envelope["signature"].as_str().unwrap()).unwrap(),
         BallotContent::Confidential {
-            manifest_hash: decode_fingerprint(payload["manifestHash"].as_str().unwrap()).unwrap(),
+            manifest_hash: codec::decode_fingerprint(payload["manifestHash"].as_str().unwrap())
+                .unwrap(),
             ciphertexts: BallotCiphertexts::try_new(ciphertexts).unwrap(),
         },
     );
 
-    record_ballot(
+    board::record_ballot(
         &RsaPssBallotVerifier,
         repository,
         server().as_ref(),

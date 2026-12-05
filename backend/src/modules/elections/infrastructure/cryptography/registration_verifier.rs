@@ -13,7 +13,7 @@ use crate::modules::elections::{
     domain::identifiers::{AccountId, ElectionId},
 };
 
-use super::{registration_codec::registration_message, rsa_key::decode_rsa_public_key};
+use super::{registration_codec, rsa_key};
 
 /// Implementação RSA-PSS/SHA-256 da verificação de provas de posse
 /// das chaves públicas dos eleitores.
@@ -30,9 +30,10 @@ impl VoterKeyProofVerifier for RsaPssVoterKeyProofVerifier {
         election_id: ElectionId,
         account_id: AccountId,
     ) -> Result<VerifiedRegistrationKey, RegistrationError> {
-        let key = decode_rsa_public_key(proof.public_key())
+        let key = rsa_key::decode_rsa_public_key(proof.public_key())
             .map_err(|_| RegistrationError::InvalidProof)?;
-        let message = registration_message(election_id, account_id, proof.public_key())?;
+        let message =
+            registration_codec::registration_message(election_id, account_id, proof.public_key())?;
         let digest = Sha256::digest(&message);
         key.pss_verify_prehash::<rsa::sha2::Sha256>(&digest, proof.signature())
             .map_err(|_| RegistrationError::InvalidProof)?;

@@ -17,7 +17,7 @@ use crate::modules::elections::{
     },
 };
 
-use super::registration::database_now;
+use super::registration;
 
 pub(super) async fn read_cancellation(
     connection: &mut PgConnection,
@@ -82,7 +82,7 @@ impl ElectionAdministrationRepository for PgDatabase {
             election,
             period: ElectionPeriod::try_new(start, end)
                 .map_err(|_| BoardError::InvalidArtifact("período da eleição"))?,
-            now: database_now(&mut transaction).await?,
+            now: registration::database_now(&mut transaction).await?,
             published: status == "published",
             closed: status == "closed",
             cancellation: read_cancellation(&mut transaction, id).await?,

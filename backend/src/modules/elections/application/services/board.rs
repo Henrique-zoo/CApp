@@ -7,7 +7,7 @@
 //! reenvio de uma segunda cédula quando já há participação confirmada.
 
 use crate::modules::elections::domain::{
-    cryptography::elgamal::accumulate_ballot,
+    cryptography::elgamal,
     entities::{
         ballot::{BallotContent, SignedBallot},
         vote::VoteKey,
@@ -15,7 +15,7 @@ use crate::modules::elections::domain::{
     error::InvalidBallot,
     identifiers::ElectionId,
     profile::MAX_VOTER_COUNT,
-    rules::registration::{RegisteredKeyError, validate_registered_key},
+    rules::registration::{self, RegisteredKeyError},
 };
 use serde_json::Value;
 
@@ -203,12 +203,14 @@ pub async fn record_ballot(
 
     let ballot = verified.ballot();
     if window.requires_registration {
-        validate_registered_key(window.registered_key.as_deref(), ballot.public_key()).map_err(
-            |error| match error {
-                RegisteredKeyError::Missing => BoardError::RegistrationRequired,
-                RegisteredKeyError::Mismatch => BoardError::RegisteredKeyMismatch,
-            },
-        )?;
+        registration::validate_registered_key(
+            window.registered_key.as_deref(),
+            ballot.public_key(),
+        )
+        .map_err(|error| match error {
+            RegisteredKeyError::Missing => BoardError::RegistrationRequired,
+            RegisteredKeyError::Mismatch => BoardError::RegisteredKeyMismatch,
+        })?;
     }
     if window.server_key != signer.public_key()? {
         return Err(BoardError::InvalidArtifact(
@@ -224,8 +226,9 @@ pub async fn record_ballot(
             InvalidBallot::ConfigurationMismatch,
         )));
     };
-    let accumulator = accumulate_ballot(window.accumulator, ciphertexts.encrypted_ballot())
-        .map_err(|_| BoardError::InvalidArtifact("acumulador"))?;
+    let accumulator =
+        elgamal::accumulate_ballot(window.accumulator, ciphertexts.encrypted_ballot())
+            .map_err(|_| BoardError::InvalidArtifact("acumulador"))?;
     let index = window.voter_count + 1;
     let evidence = signer.sign_vote(&verified, index, &window.head_hash)?;
 

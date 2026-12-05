@@ -109,59 +109,63 @@ mod tests {
             election::ElectionModality,
             vote::{Vote, VoteKey},
         },
-        test_support::{account, at, ballot, decoded, eid, fp, opened},
+        test_support,
     };
     use uuid::Uuid;
 
     #[test]
     fn first_entry_is_rooted_in_the_ballot_manifest_and_preserves_the_signed_ballot() {
-        let election = opened(ElectionModality::Confidential);
+        let election = test_support::opened(ElectionModality::Confidential);
         let vote = Vote::try_accept(
             &election,
-            VoteKey::new(eid(), account(50)),
-            ballot(ElectionModality::Confidential, 'e'),
-            at(20, 11),
+            VoteKey::new(test_support::eid(), test_support::account(50)),
+            test_support::ballot(ElectionModality::Confidential, 'e'),
+            test_support::at(20, 11),
         )
         .unwrap();
-        let entry = BoardEntry::try_new(vote.accepted_ballot(), 1, fp('b')).unwrap();
-        assert_eq!(entry.election_id(), eid());
-        assert_eq!(entry.manifest_hash(), &fp('b'));
+        let entry = BoardEntry::try_new(vote.accepted_ballot(), 1, test_support::fp('b')).unwrap();
+        assert_eq!(entry.election_id(), test_support::eid());
+        assert_eq!(entry.manifest_hash(), &test_support::fp('b'));
         assert!(std::ptr::eq(entry.ballot(), vote.accepted_ballot()));
         assert_eq!(entry.index(), 1);
-        assert_eq!(entry.previous_hash(), &fp('b'));
+        assert_eq!(entry.previous_hash(), &test_support::fp('b'));
         assert_eq!(
-            BoardEntry::try_new(vote.accepted_ballot(), 1, fp('a')),
+            BoardEntry::try_new(vote.accepted_ballot(), 1, test_support::fp('a')),
             Err(InvalidBoardEntry::InvalidOrigin)
         );
     }
 
     #[test]
     fn board_indices_obey_the_same_profile_limit_as_receipts() {
-        let accepted = ballot(ElectionModality::Confidential, 'e');
+        let accepted = test_support::ballot(ElectionModality::Confidential, 'e');
         for index in [0, 100001, u32::MAX] {
             assert_eq!(
-                BoardEntry::try_new(&accepted, index, fp('b')),
+                BoardEntry::try_new(&accepted, index, test_support::fp('b')),
                 Err(InvalidBoardEntry::InvalidIndex)
             );
         }
-        assert!(BoardEntry::try_new(&accepted, 100000, fp('c')).is_ok());
+        assert!(BoardEntry::try_new(&accepted, 100000, test_support::fp('c')).is_ok());
         assert_eq!(
-            BoardEntry::try_new(&ballot(ElectionModality::Identified, 'e'), 1, fp('b')),
+            BoardEntry::try_new(
+                &test_support::ballot(ElectionModality::Identified, 'e'),
+                1,
+                test_support::fp('b')
+            ),
             Err(InvalidBoardEntry::IdentifiedBallot)
         );
     }
 
     #[test]
     fn consecutive_entries_require_the_same_context_and_previous_digest() {
-        let accepted = ballot(ElectionModality::Confidential, 'e');
-        let first = BoardEntry::try_new(&accepted, 1, fp('b')).unwrap();
-        let first_hash = fp('c');
+        let accepted = test_support::ballot(ElectionModality::Confidential, 'e');
+        let first = BoardEntry::try_new(&accepted, 1, test_support::fp('b')).unwrap();
+        let first_hash = test_support::fp('c');
         let second = BoardEntry::try_new(&accepted, 2, first_hash).unwrap();
         assert_eq!(second.validate_successor_of(&first, &first_hash), Ok(()));
         for entry in [
             first.clone(),
             BoardEntry::try_new(&accepted, 3, first_hash).unwrap(),
-            BoardEntry::try_new(&accepted, 2, fp('a')).unwrap(),
+            BoardEntry::try_new(&accepted, 2, test_support::fp('a')).unwrap(),
         ] {
             assert_eq!(
                 entry.validate_successor_of(&first, &first_hash),
@@ -171,15 +175,15 @@ mod tests {
         for (election_id, manifest_hash) in [
             (
                 ElectionId::try_from_uuid(Uuid::from_u128(2)).unwrap(),
-                fp('b'),
+                test_support::fp('b'),
             ),
-            (eid(), fp('a')),
+            (test_support::eid(), test_support::fp('a')),
         ] {
             let other = SignedBallot::new(
                 election_id,
-                account(50),
-                decoded("YQ"),
-                decoded("Yg"),
+                test_support::account(50),
+                test_support::decoded("YQ"),
+                test_support::decoded("Yg"),
                 BallotContent::Confidential {
                     manifest_hash,
                     ciphertexts: match accepted.ballot().content() {
@@ -188,16 +192,16 @@ mod tests {
                     },
                 },
             );
-            let other = VerifiedBallot::from_verified_parts(other, fp('e'));
+            let other = VerifiedBallot::from_verified_parts(other, test_support::fp('e'));
             let entry = BoardEntry::try_new(&other, 2, first_hash).unwrap();
             assert_eq!(
                 entry.validate_successor_of(&first, &first_hash),
                 Err(InvalidBoardEntry::InvalidPredecessor)
             );
         }
-        let last = BoardEntry::try_new(&accepted, 100000, fp('c')).unwrap();
+        let last = BoardEntry::try_new(&accepted, 100000, test_support::fp('c')).unwrap();
         assert_eq!(
-            second.validate_successor_of(&last, &fp('d')),
+            second.validate_successor_of(&last, &test_support::fp('d')),
             Err(InvalidBoardEntry::InvalidPredecessor)
         );
     }

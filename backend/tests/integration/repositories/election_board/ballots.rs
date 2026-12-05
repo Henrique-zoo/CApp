@@ -1,8 +1,7 @@
 //! Do cadastro ao recibo pela API pública do CApp, com PostgreSQL real.
 
 use super::{
-    fixtures::{Origin, Voter, account_id, ballot_submission, server, vector},
-    public_evidence,
+    fixtures::{self, Origin, Voter},
     session::SessionApi,
 };
 use crate::support::TestDatabase;
@@ -10,11 +9,10 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use backend::infrastructure::database::PgDatabase;
 use backend::modules::elections::{
-    application::services::board as board_service,
-    crypto_wire::{BallotContext, object_digest, verify_record},
+    application::services::board as board_service, crypto_wire::BallotContext,
 };
+use backend::{infrastructure::database::PgDatabase, modules::elections::crypto_wire};
 use chrono::{Duration, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -29,7 +27,7 @@ fn ballot_request(uri: &str, envelope: &[u8]) -> Request<Body> {
 #[tokio::test]
 async fn authenticated_vote_is_recorded_once_and_included_in_the_public_board() {
     let db = TestDatabase::new().await;
-    let signer = server();
+    let signer = fixtures::server();
     let store = PgDatabase::new(db.pool.clone());
     let api = SessionApi::with_signer(&db.pool, Some(signer.clone())).await;
     let mut voter = Voter::new(&db.pool, "valid/ballot-0").await;
@@ -52,7 +50,7 @@ async fn authenticated_vote_is_recorded_once_and_included_in_the_public_board() 
     let voter_id: Uuid = serde_json::from_value(registration["voterId"].clone()).unwrap();
     voter.payload["accountId"] = json!(voter_id);
     let signed = voter.sign(&origin, voter.payload.clone());
-    let raw = ballot_submission(&signed);
+    let raw = fixtures::ballot_submission(&signed);
     let uri = format!("/elections/{id}/ballots");
     let (status, error) = api.send(voter.account, ballot_request(&uri, &raw)).await;
     assert_eq!(status, StatusCode::CONFLICT, "{error}");
@@ -75,7 +73,7 @@ async fn authenticated_vote_is_recorded_once_and_included_in_the_public_board() 
     assert_eq!(error["error"]["code"], "voter_not_eligible");
     let signed: Value = serde_json::from_slice(&signed).unwrap();
     let mut invalid: Value = serde_json::from_slice(&raw).unwrap();
-    invalid["payload"]["ciphertexts"] = vector("valid/ballot-1")["ciphertexts"].clone();
+    invalid["payload"]["ciphertexts"] = fixtures::vector("valid/ballot-1")["ciphertexts"].clone();
     let (status, error) = api
         .send(
             voter.account,
@@ -103,11 +101,14 @@ async fn authenticated_vote_is_recorded_once_and_included_in_the_public_board() 
 
     // Um outro voto assinado com a mesma chave não substitui o original.
     let mut changed = voter.payload.clone();
-    changed["ciphertexts"] = vector("valid/ballot-1")["ciphertexts"].clone();
+    changed["ciphertexts"] = fixtures::vector("valid/ballot-1")["ciphertexts"].clone();
     let (status, error) = api
         .send(
             voter.account,
-            ballot_request(&uri, &ballot_submission(&voter.sign(&origin, changed))),
+            ballot_request(
+                &uri,
+                &fixtures::ballot_submission(&voter.sign(&origin, changed)),
+            ),
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{error}");
@@ -123,7 +124,8 @@ async fn authenticated_vote_is_recorded_once_and_included_in_the_public_board() 
         .await;
     assert_eq!(status, StatusCode::OK, "{receipt}");
     assert_eq!(receipt, first["receipt"]);
-    let board = public_evidence(&db.pool, &format!("/elections/{id}/board"), StatusCode::OK).await;
+    let board =
+        super::public_evidence(&db.pool, &format!("/elections/{id}/board"), StatusCode::OK).await;
     assert_eq!(board["entries"], json!([first["entry"]]));
     assert_eq!(board["entries"][0]["payload"]["ballot"], signed);
     assert_eq!(board["checkpoint"], receipt);
@@ -132,11 +134,11 @@ async fn authenticated_vote_is_recorded_once_and_included_in_the_public_board() 
         json!(voter.account)
     );
     let manifest = &origin.manifest["payload"];
-    let manifest_hash = object_digest(manifest).unwrap();
+    let manifest_hash = crypto_wire::object_digest(manifest).unwrap();
     let context = BallotContext {
         election_id: id,
         manifest_hash: manifest_hash.clone(),
-        account_id: account_id(voter_id),
+        account_id: fixtures::account_id(voter_id),
         expected_public_key: Some(registration["publicKey"].as_str().unwrap().to_owned()),
         option_ids: manifest["options"]
             .as_array()
@@ -145,7 +147,7 @@ async fn authenticated_vote_is_recorded_once_and_included_in_the_public_board() 
             .map(|v| serde_json::from_value(v["id"].clone()).unwrap())
             .collect(),
     };
-    verify_record(
+    crypto_wire::verify_record(
         &serde_json::to_vec(&board["entries"][0]).unwrap(),
         &serde_json::to_vec(&receipt).unwrap(),
         &context,

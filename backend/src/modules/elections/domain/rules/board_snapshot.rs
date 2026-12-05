@@ -36,11 +36,11 @@ pub fn validate_confidential_board_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::elections::test_support::fp;
+    use crate::modules::elections::test_support;
 
     #[test]
     fn a_board_without_a_manifest_contains_no_head_or_participants() {
-        let head = fp('b');
+        let head = test_support::fp('b');
         let zero = VoterCount::try_new(0).unwrap();
         let one = VoterCount::try_new(1).unwrap();
 
@@ -60,8 +60,8 @@ mod tests {
 
     #[test]
     fn a_board_with_a_manifest_requires_a_head_consistent_with_the_count() {
-        let manifest = fp('b');
-        let other = fp('c');
+        let manifest = test_support::fp('b');
+        let other = test_support::fp('c');
         let zero = VoterCount::try_new(0).unwrap();
         let one = VoterCount::try_new(1).unwrap();
 

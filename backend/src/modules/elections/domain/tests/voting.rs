@@ -2,24 +2,24 @@
 
 use crate::modules::elections::{
     domain::{
-        cryptography::elgamal::{accumulate_ballot, empty_accumulator},
+        cryptography::elgamal,
         entities::{
             ballot::BallotContent,
             election::{ElectionModality, ElectionPeriod},
             vote::{Vote, VoteKey},
         },
     },
-    test_support::{account, at, ballot, ciphertext, fp, opened, option},
+    test_support,
 };
 
 #[test]
 fn confidential_participation_contains_only_the_ciphertext_vector() {
-    let election = opened(ElectionModality::Confidential);
+    let election = test_support::opened(ElectionModality::Confidential);
     let vote = Vote::try_accept(
         &election,
-        VoteKey::new(election.id(), account(50)),
-        ballot(ElectionModality::Confidential, 'e'),
-        at(20, 11),
+        VoteKey::new(election.id(), test_support::account(50)),
+        test_support::ballot(ElectionModality::Confidential, 'e'),
+        test_support::at(20, 11),
     )
     .unwrap();
     match vote.accepted_ballot().ballot().content() {
@@ -27,17 +27,20 @@ fn confidential_participation_contains_only_the_ciphertext_vector() {
             manifest_hash,
             ciphertexts,
         } => {
-            assert_eq!(manifest_hash, &fp('b'));
-            assert_eq!(ciphertexts.option_ids(), &[option(30), option(0)]);
+            assert_eq!(manifest_hash, &test_support::fp('b'));
+            assert_eq!(
+                ciphertexts.option_ids(),
+                &[test_support::option(30), test_support::option(0)]
+            );
             let encrypted = ciphertexts.encrypted_ballot();
-            let accumulator = empty_accumulator(ciphertexts.option_ids().len()).unwrap();
-            let accumulated = accumulate_ballot(accumulator, encrypted).unwrap();
+            let accumulator = elgamal::empty_accumulator(ciphertexts.option_ids().len()).unwrap();
+            let accumulated = elgamal::accumulate_ballot(accumulator, encrypted).unwrap();
 
             assert_eq!(
                 accumulated,
                 [
-                    *ciphertext(option(30), 2, 4).components(),
-                    *ciphertext(option(0), 8, 16).components(),
+                    *test_support::ciphertext(test_support::option(30), 2, 4).components(),
+                    *test_support::ciphertext(test_support::option(0), 8, 16).components(),
                 ]
             );
         }
@@ -48,35 +51,36 @@ fn confidential_participation_contains_only_the_ciphertext_vector() {
 #[test]
 fn extension_preserves_historical_votes_and_accepts_new_votes_up_to_the_revised_end() {
     for mode in [ElectionModality::Identified, ElectionModality::Confidential] {
-        let mut election = opened(mode);
+        let mut election = test_support::opened(mode);
         let original = Vote::try_accept(
             &election,
-            VoteKey::new(election.id(), account(50)),
-            ballot(mode, 'e'),
-            at(20, 11),
+            VoteKey::new(election.id(), test_support::account(50)),
+            test_support::ballot(mode, 'e'),
+            test_support::at(20, 11),
         )
         .unwrap();
         election
             .change_schedule(
-                ElectionPeriod::try_new(at(20, 10), at(20, 20)).unwrap(),
-                at(20, 12),
+                ElectionPeriod::try_new(test_support::at(20, 10), test_support::at(20, 20))
+                    .unwrap(),
+                test_support::at(20, 12),
             )
             .unwrap();
         assert_eq!(
             Vote::try_reconstitute(
                 &election,
-                VoteKey::new(election.id(), account(50)),
-                ballot(mode, 'e'),
-                at(20, 11)
+                VoteKey::new(election.id(), test_support::account(50)),
+                test_support::ballot(mode, 'e'),
+                test_support::at(20, 11)
             ),
             Ok(original)
         );
-        for time in [at(20, 12), at(20, 19)] {
+        for time in [test_support::at(20, 12), test_support::at(20, 19)] {
             assert!(
                 Vote::try_accept(
                     &election,
-                    VoteKey::new(election.id(), account(50)),
-                    ballot(mode, 'e'),
+                    VoteKey::new(election.id(), test_support::account(50)),
+                    test_support::ballot(mode, 'e'),
                     time
                 )
                 .is_ok()

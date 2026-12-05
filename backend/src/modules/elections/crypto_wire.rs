@@ -23,20 +23,14 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::domain::{
-    cryptography::elgamal::{
-        ElGamalCiphertext, EncryptedBallot, group_modulus,
-        validate_public_key as validate_elgamal_key,
-    },
-    entities::ballot::{BallotCiphertexts, BallotContent, Ciphertext, SignedBallot},
-    identifiers::{AccountId, ElectionId},
-};
+use super::{application::ports::BallotVerifier, infrastructure::RsaPssBallotVerifier};
 use super::{
-    application::ports::BallotVerifier,
-    infrastructure::{
-        RsaPssBallotVerifier,
-        codec::{decode_fingerprint, encode_fingerprint},
+    domain::{
+        cryptography::elgamal::{self, ElGamalCiphertext, EncryptedBallot},
+        entities::ballot::{BallotCiphertexts, BallotContent, Ciphertext, SignedBallot},
+        identifiers::{AccountId, ElectionId},
     },
+    infrastructure::codec,
 };
 
 const BALLOT_DOMAIN: &[u8] = b"CAPP-ELECTIONS/BALLOT/1\0";
@@ -411,7 +405,7 @@ pub fn verify_registration(
 pub(super) fn group_parameters() -> &'static (BigUint, BigUint) {
     static PARAMETERS: std::sync::OnceLock<(BigUint, BigUint)> = std::sync::OnceLock::new();
     PARAMETERS.get_or_init(|| {
-        let p = BigUint::from_bytes_be(group_modulus().to_be_bytes().as_slice());
+        let p = BigUint::from_bytes_be(elgamal::group_modulus().to_be_bytes().as_slice());
         let q = (&p - BigUint::from(1_u8)) >> 1;
         (p, q)
     })
@@ -419,7 +413,8 @@ pub(super) fn group_parameters() -> &'static (BigUint, BigUint) {
 
 pub(super) fn group_element(encoded: &str) -> Result<BigUint, CryptoWireError> {
     let value = decimal(encoded)?;
-    validate_elgamal_key("rfc3526-modp14", &value).map_err(|_| CryptoWireError::Ciphertext)?;
+    elgamal::validate_public_key("rfc3526-modp14", &value)
+        .map_err(|_| CryptoWireError::Ciphertext)?;
     Ok(BigUint::from_bytes_be(value.to_be_bytes().as_slice()))
 }
 
@@ -711,7 +706,7 @@ pub(crate) fn verify_ballot_value(
         key_bytes.clone(),
         signature,
         BallotContent::Confidential {
-            manifest_hash: decode_fingerprint(&manifest_hash)
+            manifest_hash: codec::decode_fingerprint(&manifest_hash)
                 .map_err(|_| CryptoWireError::Encoding)?,
             ciphertexts,
         },
@@ -719,7 +714,7 @@ pub(crate) fn verify_ballot_value(
     let verified = RsaPssBallotVerifier
         .verify_ballot(signed)
         .map_err(|_| CryptoWireError::Signature)?;
-    let ballot_hash = encode_fingerprint(verified.ballot_hash());
+    let ballot_hash = codec::encode_fingerprint(verified.ballot_hash());
     let key_fingerprint = hex_digest(&key_bytes);
     let BallotContent::Confidential { ciphertexts, .. } = verified.ballot().content() else {
         return Err(CryptoWireError::Context);

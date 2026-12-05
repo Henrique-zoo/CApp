@@ -17,7 +17,7 @@ use crate::modules::elections::{
     },
 };
 
-use super::encoding::{decimal, lower_hex};
+use super::encoding;
 
 /// Separação criptográfica da assinatura eleitoral, incluindo a versão.
 /// Mudá-la torna assinaturas da versão anterior incompatíveis.
@@ -46,7 +46,7 @@ pub(super) fn ballot_payload(ballot: &SignedBallot) -> Value {
             json!({
                 "electionId": election_id,
                 "accountId": account_id,
-                "manifestHash": lower_hex(manifest_hash),
+                "manifestHash": encoding::lower_hex(manifest_hash),
                 "publicKey": public_key,
                 "ciphertexts": ciphertexts_payload(ciphertexts.option_ids(), ciphertexts.encrypted_ballot().ciphertexts()),
             })
@@ -61,8 +61,8 @@ pub(super) fn ciphertexts_payload(ids: &[Uuid], ciphertexts: &[ElGamalCiphertext
         .map(|(option_id, components)| {
             json!({
                 "optionId": option_id,
-                "a": decimal(&components.a),
-                "b": decimal(&components.b),
+                "a": encoding::decimal(&components.a),
+                "b": encoding::decimal(&components.b),
             })
         })
         .collect()

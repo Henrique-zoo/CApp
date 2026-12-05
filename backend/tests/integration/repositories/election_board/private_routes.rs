@@ -6,10 +6,10 @@ use axum::{
     http::{Request, StatusCode},
 };
 use backend::{
-    api::{router::create_router, state::AppState},
+    api::{router, state::AppState},
     infrastructure::database::PgDatabase,
     modules::identity::infrastructure::firebase::AppCheckVerifier,
-    test_support::local_identity_clients,
+    test_support,
 };
 use chrono::Utc;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
@@ -44,13 +44,18 @@ async fn authenticated_router(pool: &PgPool) -> (Router, MockServer, String) {
         .mount(&jwks)
         .await;
     let http = reqwest::Client::new();
-    let clients =
-        local_identity_clients("board-test".into(), http.clone(), uri.clone(), jwks.uri()).unwrap();
+    let clients = test_support::local_identity_clients(
+        "board-test".into(),
+        http.clone(),
+        uri.clone(),
+        jwks.uri(),
+    )
+    .unwrap();
     let app_id = "1:1234567890:android:capp";
     let app_check =
         AppCheckVerifier::new_with_endpoint("1234567890".into(), vec![app_id.into()], http, uri)
             .unwrap();
-    let app = create_router(
+    let app = router::create_router(
         AppState::new(PgDatabase::new(pool.clone()), clients),
         app_check,
     );

@@ -3,7 +3,7 @@
 //! As cédulas e os manifestos simulam o retorno das portas de verificação.
 //! Isso permite testar o aceite, o calendário e os recibos com horários fixos.
 
-use super::infrastructure::codec::{decode_base64_url, decode_fingerprint};
+use super::infrastructure::codec;
 
 use super::domain::{
     Fingerprint,
@@ -29,7 +29,7 @@ pub(super) fn at(day: u32, hour: u32) -> DateTime<Utc> {
 }
 
 pub(super) fn fp(c: char) -> Fingerprint {
-    decode_fingerprint(&c.to_string().repeat(64)).unwrap()
+    codec::decode_fingerprint(&c.to_string().repeat(64)).unwrap()
 }
 
 pub(super) fn eid() -> ElectionId {
@@ -53,7 +53,7 @@ pub(super) fn option(n: u128) -> Uuid {
 }
 
 pub(super) fn decoded(s: &str) -> Vec<u8> {
-    decode_base64_url(s).unwrap()
+    codec::decode_base64_url(s).unwrap()
 }
 
 fn options() -> Vec<ElectionOption> {

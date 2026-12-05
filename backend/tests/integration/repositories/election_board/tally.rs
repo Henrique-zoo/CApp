@@ -7,17 +7,19 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use backend::infrastructure::database::PgDatabase;
 use backend::modules::elections::{
-    application::{
-        ports::ElectionBoardRepository,
-        services::{board, tally::submit_pending_server_shares},
-    },
-    crypto_wire::tally::{VerifiedTally, authority_key},
+    application::{ports::ElectionBoardRepository, services::board},
+    crypto_wire::tally::VerifiedTally,
     domain::{
-        cryptography::elgamal::generate_authority_key_pair,
         entities::authority::AuthorityRole,
         identifiers::{AuthorityId, SlateId},
+    },
+};
+use backend::{
+    infrastructure::database::PgDatabase,
+    modules::elections::{
+        application::services::tally, crypto_wire::tally as crypto_wire_tally,
+        domain::cryptography::elgamal,
     },
 };
 use chrono::{Duration, Timelike, Utc};
@@ -26,8 +28,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    fixtures::{Origin, Voter, election_id, server, submit_vote},
-    public_evidence,
+    fixtures::{self, Origin, Voter},
     session::SessionApi,
 };
 use crate::support::TestDatabase;
@@ -42,7 +43,7 @@ fn contribution_request(uri: &str, envelope: &Value) -> Request<Body> {
 #[tokio::test]
 async fn three_votes_are_counted_after_all_designated_authorities_contribute() {
     let db = TestDatabase::new().await;
-    let signer = server();
+    let signer = fixtures::server();
     let boards = PgDatabase::new(db.pool.clone());
     let api = SessionApi::with_signer(&db.pool, Some(signer.clone())).await;
 
@@ -129,7 +130,7 @@ async fn three_votes_are_counted_after_all_designated_authorities_contribute() {
             authority,
             &custodian.key,
             role,
-            generate_authority_key_pair().unwrap(),
+            elgamal::generate_authority_key_pair().unwrap(),
         ));
     }
 
@@ -141,8 +142,8 @@ async fn three_votes_are_counted_after_all_designated_authorities_contribute() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     let authority_uri = format!("/elections/{id}/authority/me");
     for (account, authority, rsa, role, pair) in &participants {
-        let key = authority_key(
-            election_id(id),
+        let key = crypto_wire_tally::authority_key(
+            fixtures::election_id(id),
             *authority,
             *role,
             &rsa.public_key_base64().unwrap(),
@@ -204,7 +205,7 @@ async fn three_votes_are_counted_after_all_designated_authorities_contribute() {
         );
     }
 
-    let open = boards.snapshot(election_id(id)).await.unwrap();
+    let open = boards.snapshot(fixtures::election_id(id)).await.unwrap();
     let combined = BigUint::parse_bytes(
         open.manifest["payload"]["combinedPublicKey"]
             .as_str()
@@ -215,7 +216,7 @@ async fn three_votes_are_counted_after_all_designated_authorities_contribute() {
     .unwrap();
     origin.manifest = open.manifest;
     let uri = format!("/elections/{id}/tally");
-    public_evidence(&db.pool, &uri, StatusCode::CONFLICT).await;
+    super::public_evidence(&db.pool, &uri, StatusCode::CONFLICT).await;
     wait_until(&db.pool, start).await;
     for (index, voter) in voters.iter().enumerate() {
         let mut payload = voter.payload.clone();
@@ -233,20 +234,20 @@ async fn three_votes_are_counted_after_all_designated_authorities_contribute() {
             );
         }
         let envelope = voter.sign(&origin, payload);
-        submit_vote(&boards, id, voter.admitted(), &envelope)
+        fixtures::submit_vote(&boards, id, voter.admitted(), &envelope)
             .await
             .unwrap();
     }
 
     wait_until(&db.pool, end).await;
     board::close_due(&boards, &*signer).await.unwrap();
-    submit_pending_server_shares(&boards, &boards, &*signer)
+    tally::submit_pending_server_shares(&boards, &boards, &*signer)
         .await
         .unwrap();
 
-    let closed = boards.snapshot(election_id(id)).await.unwrap();
+    let closed = boards.snapshot(fixtures::election_id(id)).await.unwrap();
     let tally = VerifiedTally::from_board(&closed, &signer.public_key_base64().unwrap()).unwrap();
-    let pending = public_evidence(&db.pool, &uri, StatusCode::OK).await;
+    let pending = super::public_evidence(&db.pool, &uri, StatusCode::OK).await;
     assert_eq!(pending["shares"].as_array().unwrap().len(), 1);
     assert_eq!(pending["result"]["payload"]["status"], "incomplete");
 
@@ -288,7 +289,7 @@ async fn three_votes_are_counted_after_all_designated_authorities_contribute() {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(retry["result"], accepted["result"]);
     }
-    let final_result = public_evidence(&db.pool, &uri, StatusCode::OK).await;
+    let final_result = super::public_evidence(&db.pool, &uri, StatusCode::OK).await;
     assert_eq!(final_result["shares"].as_array().unwrap().len(), 4);
     let error =
         sqlx::query("UPDATE election_tally_result SET result = result WHERE election_id = $1")
@@ -310,7 +311,7 @@ async fn commission_can_extend_and_cancel_while_accepted_votes_remain_public() {
     use backend::modules::elections::application::board::BoardError;
 
     let db = TestDatabase::new().await;
-    let signer = server();
+    let signer = fixtures::server();
     let boards = PgDatabase::new(db.pool.clone());
     let api = SessionApi::with_signer(&db.pool, Some(signer.clone())).await;
     let commission = Voter::new(&db.pool, "valid/ballot-0").await;
@@ -385,7 +386,7 @@ async fn commission_can_extend_and_cancel_while_accepted_votes_remain_public() {
     assert_eq!(status, StatusCode::OK, "{response}");
 
     let envelope = voter.sign(&origin, voter.payload.clone());
-    submit_vote(&boards, id, voter.admitted(), &envelope)
+    fixtures::submit_vote(&boards, id, voter.admitted(), &envelope)
         .await
         .unwrap();
 
@@ -408,10 +409,11 @@ async fn commission_can_extend_and_cancel_while_accepted_votes_remain_public() {
 
     let rejected = commission.sign(&origin, commission.payload.clone());
     assert!(matches!(
-        submit_vote(&boards, id, commission.admitted(), &rejected).await,
+        fixtures::submit_vote(&boards, id, commission.admitted(), &rejected).await,
         Err(BoardError::Cancelled)
     ));
-    let public = public_evidence(&db.pool, &format!("/elections/{id}/board"), StatusCode::OK).await;
+    let public =
+        super::public_evidence(&db.pool, &format!("/elections/{id}/board"), StatusCode::OK).await;
     assert_eq!(public["cancellation"], response);
     assert_eq!(public["entries"].as_array().unwrap().len(), 1);
     assert_eq!(public["endsAt"], json!(new_end));

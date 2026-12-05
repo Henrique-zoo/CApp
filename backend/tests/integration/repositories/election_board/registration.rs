@@ -11,13 +11,13 @@ use backend::modules::elections::{
 use chrono::{Duration, Utc};
 use serde_json::json;
 
-use super::fixtures::{Origin, Voter, account_id, election_id, server, submit_vote};
+use super::fixtures::{self, Origin, Voter};
 use crate::support::TestDatabase;
 
 #[tokio::test]
 async fn registration_uses_the_authenticated_account_and_the_courses_of_the_center() {
     let db = TestDatabase::new().await;
-    let signer = server();
+    let signer = fixtures::server();
     let database = PgDatabase::new(db.pool.clone());
     let verifier = RsaPssVoterKeyProofVerifier;
     let voter = Voter::new(&db.pool, "valid/ballot-0").await;
@@ -30,17 +30,20 @@ async fn registration_uses_the_authenticated_account_and_the_courses_of_the_cent
     let election = origin.election;
     let proof = voter.registration_proof(election);
 
-    let status =
-        voter_registration::status(&database, election_id(election), account_id(voter.account))
-            .await
-            .unwrap();
+    let status = voter_registration::status(
+        &database,
+        fixtures::election_id(election),
+        fixtures::account_id(voter.account),
+    )
+    .await
+    .unwrap();
     assert!(status.requires_registration);
     assert!(status.public_key.is_none());
     assert!(matches!(
         voter_registration::register(
             &database,
             &verifier,
-            election_id(election),
+            fixtures::election_id(election),
             other.admitted(),
             voter.registration_proof_typed(election)
         )
@@ -59,7 +62,7 @@ async fn registration_uses_the_authenticated_account_and_the_courses_of_the_cent
         voter_registration::register(
             &database,
             &verifier,
-            election_id(election),
+            fixtures::election_id(election),
             voter.admitted(),
             voter.registration_proof_typed(election)
         )
@@ -89,13 +92,16 @@ async fn registration_uses_the_authenticated_account_and_the_courses_of_the_cent
     let accepted = voter_registration::register(
         &database,
         &verifier,
-        election_id(election),
+        fixtures::election_id(election),
         voter.admitted(),
         voter.registration_proof_typed(election),
     )
     .await
     .unwrap();
-    assert_eq!(accepted.account_id, Some(account_id(voter.account)));
+    assert_eq!(
+        accepted.account_id,
+        Some(fixtures::account_id(voter.account))
+    );
     assert!(accepted.public_key.is_some());
     assert!(!accepted.participated);
     let mut renewed = voter.admitted();
@@ -104,7 +110,7 @@ async fn registration_uses_the_authenticated_account_and_the_courses_of_the_cent
         voter_registration::register(
             &database,
             &verifier,
-            election_id(election),
+            fixtures::election_id(election),
             renewed,
             voter.registration_proof_typed(election)
         )
@@ -118,7 +124,7 @@ async fn registration_uses_the_authenticated_account_and_the_courses_of_the_cent
 #[tokio::test]
 async fn board_requires_the_registered_key_only_when_that_policy_is_selected() {
     let db = TestDatabase::new().await;
-    let signer = server();
+    let signer = fixtures::server();
     let database = PgDatabase::new(db.pool.clone());
     let verifier = RsaPssVoterKeyProofVerifier;
     let voter = Voter::new(&db.pool, "valid/ballot-0").await;
@@ -135,14 +141,14 @@ async fn board_requires_the_registered_key_only_when_that_policy_is_selected() {
         Err(BoardError::AlreadyExists)
     ));
     assert!(matches!(
-        submit_vote(&database, election, voter.admitted(), &ballot).await,
+        fixtures::submit_vote(&database, election, voter.admitted(), &ballot).await,
         Err(BoardError::RegistrationRequired)
     ));
     assert!(matches!(
         voter_registration::register(
             &database,
             &verifier,
-            election_id(election),
+            fixtures::election_id(election),
             voter.admitted(),
             voter.registration_proof_typed(election)
         )
@@ -152,8 +158,8 @@ async fn board_requires_the_registered_key_only_when_that_policy_is_selected() {
     let key = verifier
         .verify(
             voter.registration_proof_typed(election),
-            election_id(election),
-            account_id(voter.account),
+            fixtures::election_id(election),
+            fixtures::account_id(voter.account),
         )
         .unwrap();
     // Representa um cadastro confirmado antes do início usando a chave do teste.
@@ -170,7 +176,7 @@ async fn board_requires_the_registered_key_only_when_that_policy_is_selected() {
     .unwrap();
 
     assert!(matches!(
-        submit_vote(
+        fixtures::submit_vote(
             &database,
             election,
             voter.admitted(),
@@ -187,7 +193,7 @@ async fn board_requires_the_registered_key_only_when_that_policy_is_selected() {
     .await
     .unwrap();
     assert!(matches!(
-        submit_vote(&database, election, voter.admitted(), &ballot).await,
+        fixtures::submit_vote(&database, election, voter.admitted(), &ballot).await,
         Err(BoardError::NotEligible)
     ));
     sqlx::query("UPDATE institutional_verification SET course_name = $2 WHERE user_id = $1")
@@ -196,7 +202,7 @@ async fn board_requires_the_registered_key_only_when_that_policy_is_selected() {
         .execute(&db.pool)
         .await
         .unwrap();
-    let accepted = submit_vote(&database, election, voter.admitted(), &ballot)
+    let accepted = fixtures::submit_vote(&database, election, voter.admitted(), &ballot)
         .await
         .unwrap();
     assert_eq!(

@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::infrastructure::database::PgDatabase;
 use crate::modules::elections::{
     application::{
         board::{BoardError, FrozenBoard},
@@ -18,29 +17,29 @@ use crate::modules::elections::{
             PreparedPublication,
         },
     },
-    crypto_wire::{
-        CryptoWireError, ServerSigner, group_parameters, string, tally::authority_key,
-        validate_public_key, verify_authority_knowledge, verify_signed_object,
-    },
+    crypto_wire::{CryptoWireError, ServerSigner},
     domain::{
-        cryptography::elgamal::generate_authority_key_pair,
         entities::{authority::AuthorityRole, election::ElectionPeriod},
         identifiers::{AcademicCenterId, AccountId, AuthorityId, ElectionId, SlateId},
     },
 };
-
-use super::{
-    registration::database_now,
-    repository::{insert_publication, mark_published},
+use crate::{
+    infrastructure::database::PgDatabase,
+    modules::elections::{
+        crypto_wire::{self, tally},
+        domain::cryptography::elgamal,
+    },
 };
+
+use super::{registration, repository};
 
 impl PreparationSigner for ServerSigner {
     fn verify_credential(&self, proof: &AuthorityRegistrationProof) -> Result<Value, BoardError> {
         let envelope = super::cryptography::authority_codec::registration_envelope(proof);
         let credential = &envelope["payload"]["authority"];
-        let key = string(credential, "signingKey")?;
-        verify_signed_object(&envelope, key)?;
-        verify_authority_knowledge(proof.election.into_uuid(), credential)?;
+        let key = crypto_wire::string(credential, "signingKey")?;
+        crypto_wire::verify_signed_object(&envelope, key)?;
+        crypto_wire::verify_authority_knowledge(proof.election.into_uuid(), credential)?;
         Ok(credential.clone())
     }
 
@@ -48,22 +47,22 @@ impl PreparationSigner for ServerSigner {
         let server_key = self.public_key_base64()?;
         let mut authorities = Vec::with_capacity(setup.authorities.len() + 1);
         let mut options = Vec::new();
-        let (prime, _) = group_parameters();
+        let (prime, _) = crypto_wire::group_parameters();
         let mut external_product = BigUint::from(1u8);
         for row in &setup.authorities {
             let credential = row
                 .credential
                 .as_ref()
                 .ok_or(BoardError::PreparationIncomplete)?;
-            let key = string(credential, "signingKey")?;
+            let key = crypto_wire::string(credential, "signingKey")?;
             if key == server_key {
                 return Err(BoardError::InvalidEvidence(Box::new(
                     CryptoWireError::PublicKey,
                 )));
             }
-            validate_public_key(key)?;
+            crypto_wire::validate_public_key(key)?;
             external_product = external_product
-                * verify_authority_knowledge(setup.election.into_uuid(), credential)?
+                * crypto_wire::verify_authority_knowledge(setup.election.into_uuid(), credential)?
                 % prime;
             if let AuthorityRole::Slate(slate) = row.role {
                 let name = row
@@ -81,7 +80,7 @@ impl PreparationSigner for ServerSigner {
 
         // Se a chave conjunta for a identidade, só o servidor refaz o par.
         let (server, combined) = loop {
-            let server = generate_authority_key_pair().map_err(CryptoWireError::from)?;
+            let server = elgamal::generate_authority_key_pair().map_err(CryptoWireError::from)?;
             let public = BigUint::from_bytes_be(&server.public_value().to_be_bytes());
             let combined = &external_product * public % prime;
             if combined != BigUint::from(1u8) {
@@ -92,7 +91,7 @@ impl PreparationSigner for ServerSigner {
             AuthorityId::try_from_uuid(Uuid::new_v4()).expect("a generated v4 UUID is non-nil");
         authorities.insert(
             0,
-            authority_key(
+            tally::authority_key(
                 setup.election,
                 server_authority,
                 AuthorityRole::Server,
@@ -214,7 +213,7 @@ impl PreparationRepository for PgDatabase {
             "cancelled" => return Err(BoardError::Cancelled),
             _ => return Err(BoardError::AlreadyExists),
         }
-        let now = database_now(&mut transaction).await?;
+        let now = registration::database_now(&mut transaction).await?;
         let authorities: Vec<AuthorityRow> = sqlx::query_as(
             "SELECT authority_id, account_id, role, slate_id, slate_name, credential
              FROM election_authority WHERE election_id = $1 AND role <> 'server'
@@ -280,7 +279,7 @@ impl PreparationTransaction for PgPreparationTransaction {
     }
 
     async fn publish(mut self, publication: &PreparedPublication) -> Result<(), BoardError> {
-        if !insert_publication(&mut self.transaction, &publication.board).await? {
+        if !repository::insert_publication(&mut self.transaction, &publication.board).await? {
             return Err(BoardError::AlreadyExists);
         }
         let id = self.election.into_uuid();
@@ -297,7 +296,7 @@ impl PreparationTransaction for PgPreparationTransaction {
             .bind(id)
             .execute(&mut *self.transaction)
             .await?;
-        mark_published(&mut self.transaction, id).await?;
+        repository::mark_published(&mut self.transaction, id).await?;
 
         self.transaction.commit().await?;
         Ok(())

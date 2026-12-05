@@ -33,10 +33,7 @@ use crate::{
                     ElectionSummaryResponse, PeriodRequest, RegistrationRequestDto,
                     RegistrationResponse, ShareRequestDto,
                 },
-                error::{
-                    ballot_error, public_read_error, receipt_not_found, receipt_read_error,
-                    signed_request_error, tally_error,
-                },
+                error,
             },
             application::{
                 administration::{BoardCancellation, UpdatedPeriod},
@@ -76,7 +73,7 @@ pub(super) async fn list_for_academic_center(
         &identity.firebase_uid,
     )
     .await
-    .map_err(public_read_error)?;
+    .map_err(error::public_read_error)?;
 
     Ok(Json(elections.into_iter().map(Into::into).collect()))
 }
@@ -92,7 +89,7 @@ pub(super) async fn snapshot(
 ) -> ApiResult<impl IntoResponse> {
     let chunks = board::stream_snapshot(&state.pg_database, route_election_id(id)?)
         .await
-        .map_err(public_read_error)?;
+        .map_err(error::public_read_error)?;
 
     Ok((
         [(CONTENT_TYPE, "application/json")],
@@ -108,7 +105,7 @@ pub(super) async fn checkpoint(
     board::read_checkpoint(&state.pg_database, route_election_id(id)?)
         .await
         .map(Json)
-        .map_err(public_read_error)
+        .map_err(error::public_read_error)
 }
 
 /// Recupera o recibo usando o par formado pela eleição e pela conta autenticada.
@@ -127,8 +124,8 @@ pub(super) async fn read_own_receipt(
 
     let receipt = board::read_own_receipt(&state.pg_database, key)
         .await
-        .map_err(receipt_read_error)?
-        .ok_or_else(receipt_not_found)?;
+        .map_err(error::receipt_read_error)?
+        .ok_or_else(error::receipt_not_found)?;
 
     Ok(Json(receipt))
 }
@@ -159,7 +156,7 @@ pub(super) async fn register_voter_key(
     body: Result<Json<RegistrationRequestDto>, JsonRejection>,
 ) -> ApiResult<impl IntoResponse> {
     let Json(request) = body.map_err(|error| {
-        signed_request_error(
+        error::signed_request_error(
             error,
             "invalid_registration_proof",
             "Prova de cadastro inválida.",
@@ -189,7 +186,7 @@ pub(super) async fn submit_ballot(
     body: Result<Json<BallotRequestDto>, JsonRejection>,
 ) -> ApiResult<impl IntoResponse> {
     let Json(request) = body.map_err(|error| {
-        signed_request_error(
+        error::signed_request_error(
             error,
             "invalid_ballot",
             "Cédula inválida para a conta e a eleição.",
@@ -203,7 +200,7 @@ pub(super) async fn submit_ballot(
     let identity = voter_identity(account)?;
     let ballot = request
         .into_signed_ballot(election_id, identity.account_id)
-        .map_err(|error| ballot_error(BoardError::InvalidEvidence(Box::new(error))))?;
+        .map_err(|error| error::ballot_error(BoardError::InvalidEvidence(Box::new(error))))?;
 
     let recorded = board::record_ballot(
         &RsaPssBallotVerifier,
@@ -213,7 +210,7 @@ pub(super) async fn submit_ballot(
         ballot,
     )
     .await
-    .map_err(ballot_error)?;
+    .map_err(error::ballot_error)?;
     let status = if recorded.recovered {
         StatusCode::OK
     } else {
@@ -230,7 +227,7 @@ pub(super) async fn tally_result(
     tally::read_result(&state.pg_database, route_election_id(election)?)
         .await
         .map(Json)
-        .map_err(tally_error)
+        .map_err(error::tally_error)
 }
 
 /// Entrega a contribuição assinada à apuração da autoridade indicada na rota.
@@ -245,7 +242,7 @@ pub(super) async fn submit_share(
     body: Result<Json<ShareRequestDto>, JsonRejection>,
 ) -> ApiResult<Json<TallyEvidence>> {
     let Json(request) = body.map_err(|error| {
-        signed_request_error(
+        error::signed_request_error(
             error,
             "invalid_tally_evidence",
             "A evidência não confere com a apuração.",
@@ -257,7 +254,7 @@ pub(super) async fn submit_share(
         .ok_or_else(ApiError::service_unavailable)?;
     let submission = request
         .into_submission()
-        .map_err(|error| tally_error(BoardError::InvalidEvidence(Box::new(error))))?;
+        .map_err(|error| error::tally_error(BoardError::InvalidEvidence(Box::new(error))))?;
     let election = route_election_id(election)?;
     let authority = AuthorityId::try_from_uuid(authority).map_err(|_| ApiError::bad_request())?;
     let account = authenticated_account_id(account.account_id())?;
@@ -273,7 +270,7 @@ pub(super) async fn submit_share(
     )
     .await
     .map(Json)
-    .map_err(tally_error)
+    .map_err(error::tally_error)
 }
 
 /// Recupera a designação vinculada à conta atual e os dados necessários para prosseguir na preparação.
@@ -289,7 +286,7 @@ pub(super) async fn own_authority(
     )
     .await
     .map(Json)
-    .map_err(tally_error)
+    .map_err(error::tally_error)
 }
 
 /// Converte a prova de credencial da autoridade e encaminha a preparação.
@@ -303,7 +300,7 @@ pub(super) async fn register_authority(
     body: Result<Json<AuthorityRegistrationRequestDto>, JsonRejection>,
 ) -> ApiResult<Json<AuthorityAssignment>> {
     let Json(request) = body.map_err(|error| {
-        signed_request_error(
+        error::signed_request_error(
             error,
             "invalid_tally_evidence",
             "A evidência não confere com a apuração.",
@@ -315,7 +312,7 @@ pub(super) async fn register_authority(
         .ok_or_else(ApiError::service_unavailable)?;
     let proof = request
         .into_proof()
-        .map_err(|error| tally_error(BoardError::InvalidEvidence(Box::new(error))))?;
+        .map_err(|error| error::tally_error(BoardError::InvalidEvidence(Box::new(error))))?;
 
     preparation::register_authority(
         &state.pg_database,
@@ -326,7 +323,7 @@ pub(super) async fn register_authority(
     )
     .await
     .map(Json)
-    .map_err(tally_error)
+    .map_err(error::tally_error)
 }
 
 /// Entrega à aplicação o pedido de publicação da comissão e retorna a designação atualizada.
@@ -347,7 +344,7 @@ pub(super) async fn publish_manifest(
     )
     .await
     .map(Json)
-    .map_err(tally_error)
+    .map_err(error::tally_error)
 }
 
 /// Transforma as datas do DTO em um período e entrega a revisão à comissão autorizada.
@@ -361,7 +358,7 @@ pub(super) async fn reschedule(
     Json(request): Json<PeriodRequest>,
 ) -> ApiResult<Json<UpdatedPeriod>> {
     let period = ElectionPeriod::try_new(request.starts_at, request.ends_at)
-        .map_err(|_| tally_error(BoardError::InvalidAdministration("período inválido")))?;
+        .map_err(|_| error::tally_error(BoardError::InvalidAdministration("período inválido")))?;
     administration::reschedule(
         &state.pg_database,
         route_election_id(election)?,
@@ -371,7 +368,7 @@ pub(super) async fn reschedule(
     )
     .await
     .map(Json)
-    .map_err(tally_error)
+    .map_err(error::tally_error)
 }
 
 /// Pede o cancelamento para a conta da comissão e devolve o motivo, instante e autor registrados.
@@ -389,7 +386,7 @@ pub(super) async fn cancel(
     )
     .await
     .map(Json)
-    .map_err(tally_error)
+    .map_err(error::tally_error)
 }
 
 /// Envolve o UUID da URL e devolve 400 para ID inválido no domínio.

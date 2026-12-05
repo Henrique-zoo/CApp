@@ -6,21 +6,24 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crypto_bigint::U2048;
+use num_bigint_dig::BigUint;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
 use crate::modules::elections::{
     application::board::BoardSnapshot,
     domain::{
-        cryptography::elgamal::{
-            ElGamalAuthorityKeyPair, ElGamalCiphertext, accumulate_ballot, empty_accumulator,
-            recover_totals,
-        },
+        cryptography::elgamal::{self, ElGamalAuthorityKeyPair, ElGamalCiphertext},
         entities::authority::AuthorityRole,
         error::CryptographyError,
-        identifiers::{AuthorityId, ElectionId},
+        identifiers::{AccountId, AuthorityId, ElectionId},
         profile::MAX_VOTER_COUNT,
     },
 };
 
-use super::*;
+use super::{BallotContext, CryptoWireError, ServerSigner, VerifiedManifest};
 
 /// Produz a transcrição pública da chave de uma autoridade em preparação.
 /// O valor de assinatura é a chave pública RSA da mesma autoridade em DER/base64url.
@@ -31,7 +34,7 @@ pub fn authority_key(
     signing_key: &str,
     key_pair: &ElGamalAuthorityKeyPair,
 ) -> Result<Value, CryptoWireError> {
-    validate_public_key(signing_key)?;
+    super::validate_public_key(signing_key)?;
     let (role, slate_id) = match role {
         AuthorityRole::Server => ("server", None),
         AuthorityRole::Commission => ("commission", None),
@@ -46,7 +49,7 @@ pub fn authority_key(
             "signingKey": signing_key, "publicValue": public,
             "commitment": big(*commitment).to_str_radix(10),
         });
-        Ok::<_, CryptoWireError>(Sha256::digest(signature_input(&transcript)?).into())
+        Ok::<_, CryptoWireError>(Sha256::digest(super::signature_input(&transcript)?).into())
     })?;
 
     Ok(json!({
@@ -101,7 +104,7 @@ impl VerifiedTally {
         if board.cancellation.is_some() {
             return Err(CryptoWireError::Context);
         }
-        let manifest = verify_manifest(&wire_bytes(&board.manifest)?, trusted_key)?;
+        let manifest = super::verify_manifest(&wire_bytes(&board.manifest)?, trusted_key)?;
         let closure = board.closure.as_ref().ok_or(CryptoWireError::Context)?;
         let aggregate = board.aggregate.as_ref().ok_or(CryptoWireError::Context)?;
         let voter_count =
@@ -110,7 +113,7 @@ impl VerifiedTally {
             return Err(CryptoWireError::Context);
         }
 
-        let mut accumulator = empty_accumulator(manifest.option_ids.len())
+        let mut accumulator = elgamal::empty_accumulator(manifest.option_ids.len())
             .map_err(|_| CryptoWireError::Ciphertext)?;
         let mut head = manifest.manifest_hash.clone();
         let mut voters = HashSet::with_capacity(board.entries.len());
@@ -118,7 +121,7 @@ impl VerifiedTally {
 
         for (position, entry) in board.entries.iter().enumerate() {
             let payload = &entry["payload"]["ballot"]["payload"];
-            let voter = uuid_value(string(payload, "accountId")?, false)?;
+            let voter = super::uuid_value(super::string(payload, "accountId")?, false)?;
             let account_id =
                 AccountId::try_from_uuid(voter).map_err(|_| CryptoWireError::Context)?;
             if !voters.insert(account_id) {
@@ -132,8 +135,8 @@ impl VerifiedTally {
                 option_ids: manifest.option_ids.clone(),
             };
             let (ballot, next_head) =
-                verify_entry(entry, &context, position as u32 + 1, &head, trusted_key)?;
-            accumulator = accumulate_ballot(accumulator, &ballot.ciphertexts)
+                super::verify_entry(entry, &context, position as u32 + 1, &head, trusted_key)?;
+            accumulator = elgamal::accumulate_ballot(accumulator, &ballot.ciphertexts)
                 .map_err(|_| CryptoWireError::Ciphertext)?;
             head = next_head;
             last_ballot = Some((context, ballot.ballot_hash));
@@ -142,7 +145,7 @@ impl VerifiedTally {
         match (last_ballot, &board.checkpoint) {
             (None, None) => {}
             (Some((context, ballot_hash)), Some(checkpoint)) => {
-                verify_receipt(
+                super::verify_receipt(
                     checkpoint,
                     &context,
                     voter_count,
@@ -154,14 +157,14 @@ impl VerifiedTally {
             _ => return Err(CryptoWireError::Context),
         }
 
-        verify_closure(
+        super::verify_closure(
             &wire_bytes(closure)?,
             &manifest,
             &head,
             voter_count,
             trusted_key,
         )?;
-        let closure_hash = object_digest(&closure["payload"])?;
+        let closure_hash = super::object_digest(&closure["payload"])?;
         let aggregate_hash = verify_aggregate(
             aggregate,
             &manifest,
@@ -185,7 +188,7 @@ impl VerifiedTally {
     /// da autoridade e a contribuição, sem revelar esse segredo.
     pub fn verify_share(&self, envelope: &Value) -> Result<VerifiedShare, CryptoWireError> {
         let payload = &envelope["payload"];
-        exact_fields(
+        super::exact_fields(
             payload,
             &[
                 "version",
@@ -198,21 +201,22 @@ impl VerifiedTally {
                 "shares",
             ],
         )?;
-        version_kind(payload, "decryption-share")?;
-        if uuid_value(string(payload, "electionId")?, false)? != self.manifest.election_id
-            || string(payload, "manifestHash")? != self.manifest.manifest_hash
-            || string(payload, "closureHash")? != self.closure_hash
-            || string(payload, "aggregateHash")? != self.aggregate_hash
+        super::version_kind(payload, "decryption-share")?;
+        if super::uuid_value(super::string(payload, "electionId")?, false)?
+            != self.manifest.election_id
+            || super::string(payload, "manifestHash")? != self.manifest.manifest_hash
+            || super::string(payload, "closureHash")? != self.closure_hash
+            || super::string(payload, "aggregateHash")? != self.aggregate_hash
         {
             return Err(CryptoWireError::Context);
         }
-        let authority_id = uuid_value(string(payload, "authorityId")?, false)?;
+        let authority_id = super::uuid_value(super::string(payload, "authorityId")?, false)?;
         let authority = self
             .authorities()
             .iter()
             .find(|authority| authority["id"] == payload["authorityId"])
             .ok_or(CryptoWireError::Context)?;
-        verify_signed_object(envelope, string(authority, "signingKey")?)?;
+        super::verify_signed_object(envelope, super::string(authority, "signingKey")?)?;
 
         let shares = payload["shares"]
             .as_array()
@@ -221,7 +225,7 @@ impl VerifiedTally {
             return Err(CryptoWireError::Context);
         }
 
-        let public = group_element(string(authority, "publicValue")?)?;
+        let public = super::group_element(super::string(authority, "publicValue")?)?;
         let values = self
             .manifest
             .option_ids
@@ -253,8 +257,8 @@ impl VerifiedTally {
             .iter()
             .find(|value| value["id"] == json!(authority_id.into_uuid()))
             .ok_or(CryptoWireError::Context)?;
-        if string(authority, "signingKey")? != signer.public_key_base64()?
-            || decimal(string(authority, "publicValue")?)? != *key_pair.public_value()
+        if super::string(authority, "signingKey")? != signer.public_key_base64()?
+            || super::decimal(super::string(authority, "publicValue")?)? != *key_pair.public_value()
         {
             return Err(CryptoWireError::Context);
         }
@@ -272,7 +276,7 @@ impl VerifiedTally {
                         transcript["commitmentG"] = json!(big(*commitment_g).to_str_radix(10));
                         transcript["commitmentA"] = json!(big(*commitment_a).to_str_radix(10));
                         Ok::<_, CryptoWireError>(
-                            Sha256::digest(signature_input(&transcript)?).into(),
+                            Sha256::digest(super::signature_input(&transcript)?).into(),
                         )
                     })?;
                 Ok(json!({
@@ -319,7 +323,7 @@ impl VerifiedTally {
         let mut missing = Vec::new();
         let mut ordered = Vec::new();
         for authority in self.authorities() {
-            let id = uuid_value(string(authority, "id")?, false)?;
+            let id = super::uuid_value(super::string(authority, "id")?, false)?;
             match received.remove(&id) {
                 Some(values) => ordered.push(values),
                 None => missing.push(id),
@@ -331,7 +335,7 @@ impl VerifiedTally {
         let (status, reason, counts) = if !missing.is_empty() {
             ("incomplete", Some("missing_authority"), None)
         } else {
-            match recover_totals(&self.accumulator, self.voter_count, &ordered) {
+            match elgamal::recover_totals(&self.accumulator, self.voter_count, &ordered) {
                 Ok(totals) => {
                     let consistent = totals.iter().sum::<u32>() == self.voter_count;
                     let counts: Vec<_> = self
@@ -385,17 +389,18 @@ impl VerifiedTally {
         cipher: &ElGamalCiphertext,
         share: &Value,
     ) -> Result<U2048, CryptoWireError> {
-        exact_fields(share, &["optionId", "value", "proof"])?;
-        if uuid_value(string(share, "optionId")?, true)? != option_id {
+        super::exact_fields(share, &["optionId", "value", "proof"])?;
+        if super::uuid_value(super::string(share, "optionId")?, true)? != option_id {
             return Err(CryptoWireError::Context);
         }
         let proof = &share["proof"];
-        exact_fields(proof, &["commitmentG", "commitmentA", "response"])?;
-        let value = decimal(string(share, "value")?)?;
-        let commitment_g = group_element(string(proof, "commitmentG")?)?;
-        let commitment_a = group_or_identity(decimal(string(proof, "commitmentA")?)?)?;
-        let response = big(decimal(string(proof, "response")?)?);
-        let (prime, order) = group_parameters();
+        super::exact_fields(proof, &["commitmentG", "commitmentA", "response"])?;
+        let value = super::decimal(super::string(share, "value")?)?;
+        let commitment_g = super::group_element(super::string(proof, "commitmentG")?)?;
+        let commitment_a =
+            group_or_identity(super::decimal(super::string(proof, "commitmentA")?)?)?;
+        let response = big(super::decimal(super::string(proof, "response")?)?);
+        let (prime, order) = super::group_parameters();
         if &response >= order || (value == U2048::ONE) != (cipher.a == U2048::ONE) {
             return Err(CryptoWireError::Ciphertext);
         }
@@ -406,7 +411,7 @@ impl VerifiedTally {
         transcript["commitmentG"] = proof["commitmentG"].clone();
         transcript["commitmentA"] = proof["commitmentA"].clone();
         let challenge =
-            BigUint::from_bytes_be(&Sha256::digest(signature_input(&transcript)?)) % order;
+            BigUint::from_bytes_be(&Sha256::digest(super::signature_input(&transcript)?)) % order;
         let shared = group_or_identity(value)?;
         if BigUint::from(2_u8).modpow(&response, prime)
             != commitment_g * public.modpow(&challenge, prime) % prime
@@ -437,9 +442,9 @@ fn verify_aggregate(
     ciphertexts: &[ElGamalCiphertext],
     trusted_key: &str,
 ) -> Result<String, CryptoWireError> {
-    verify_signed_object(aggregate, trusted_key)?;
+    super::verify_signed_object(aggregate, trusted_key)?;
     let payload = &aggregate["payload"];
-    exact_fields(
+    super::exact_fields(
         payload,
         &[
             "version",
@@ -450,10 +455,10 @@ fn verify_aggregate(
             "ciphertexts",
         ],
     )?;
-    version_kind(payload, "aggregate")?;
-    if uuid_value(string(payload, "electionId")?, false)? != manifest.election_id
-        || string(payload, "manifestHash")? != manifest.manifest_hash
-        || string(payload, "closureHash")? != closure_hash
+    super::version_kind(payload, "aggregate")?;
+    if super::uuid_value(super::string(payload, "electionId")?, false)? != manifest.election_id
+        || super::string(payload, "manifestHash")? != manifest.manifest_hash
+        || super::string(payload, "closureHash")? != closure_hash
     {
         return Err(CryptoWireError::Context);
     }
@@ -464,15 +469,15 @@ fn verify_aggregate(
         return Err(CryptoWireError::Context);
     }
     for ((row, expected), option_id) in rows.iter().zip(ciphertexts).zip(&manifest.option_ids) {
-        exact_fields(row, &["optionId", "a", "b"])?;
-        if uuid_value(string(row, "optionId")?, true)? != *option_id
-            || decimal(string(row, "a")?)? != expected.a
-            || decimal(string(row, "b")?)? != expected.b
+        super::exact_fields(row, &["optionId", "a", "b"])?;
+        if super::uuid_value(super::string(row, "optionId")?, true)? != *option_id
+            || super::decimal(super::string(row, "a")?)? != expected.a
+            || super::decimal(super::string(row, "b")?)? != expected.b
         {
             return Err(CryptoWireError::Context);
         }
     }
-    object_digest(payload)
+    super::object_digest(payload)
 }
 
 fn big(value: U2048) -> BigUint {
@@ -481,7 +486,8 @@ fn big(value: U2048) -> BigUint {
 
 fn group_or_identity(value: U2048) -> Result<BigUint, CryptoWireError> {
     if value != U2048::ONE {
-        validate_elgamal_key("rfc3526-modp14", &value).map_err(|_| CryptoWireError::Ciphertext)?;
+        elgamal::validate_public_key("rfc3526-modp14", &value)
+            .map_err(|_| CryptoWireError::Ciphertext)?;
     }
     Ok(big(value))
 }

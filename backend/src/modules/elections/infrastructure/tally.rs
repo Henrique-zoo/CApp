@@ -9,7 +9,6 @@ use serde_json::Value;
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::infrastructure::database::PgDatabase;
 use crate::modules::elections::{
     application::{
         board::{BoardError, BoardSnapshot},
@@ -17,7 +16,7 @@ use crate::modules::elections::{
         tally::{PendingServerShare, ShareSubmission, StoredShare, TallyEvidence, TallyState},
     },
     crypto_wire::{
-        ServerSigner, object_digest,
+        ServerSigner,
         tally::{VerifiedShare, VerifiedTally},
     },
     domain::{
@@ -25,6 +24,7 @@ use crate::modules::elections::{
         identifiers::{AccountId, AuthorityId, ElectionId},
     },
 };
+use crate::{infrastructure::database::PgDatabase, modules::elections::crypto_wire};
 
 impl TallyVerifier for ServerSigner {
     type Context = VerifiedTally;
@@ -66,7 +66,7 @@ impl TallyVerifier for ServerSigner {
         let share = context.verify_share(envelope)?;
         let authority = AuthorityId::try_from_uuid(share.authority_id())
             .map_err(|_| BoardError::InvalidArtifact("identificador de autoridade"))?;
-        let digest = object_digest(&envelope["payload"])?;
+        let digest = crypto_wire::object_digest(&envelope["payload"])?;
         Ok((authority, digest, share))
     }
 

@@ -11,7 +11,7 @@ use crate::modules::elections::{
     },
     domain::{
         identifiers::{AccountId, ElectionId},
-        rules::registration::{RegistrationDecision, registration_decision},
+        rules::registration::{self, RegistrationDecision},
     },
 };
 
@@ -58,7 +58,7 @@ pub async fn register(
     let public_key = verifier.verify(proof, election_id, identity.account_id)?;
 
     let (status, window, transaction) = registry.lock_registration(election_id, identity).await?;
-    match registration_decision(
+    match registration::registration_decision(
         status.requires_registration,
         status.public_key.as_deref(),
         public_key.as_bytes(),

@@ -257,48 +257,45 @@ mod tests {
     //! Validação da cédula individual e sua compatibilidade com a configuração.
 
     use super::*;
-    use crate::modules::elections::{
-        domain::entities::election::ElectionModality,
-        test_support::{account, ballot, ciphertext, decoded, eid, fp, opened, option},
-    };
+    use crate::modules::elections::{domain::entities::election::ElectionModality, test_support};
     use crypto_bigint::U2048;
 
     #[test]
     fn ballot_cannot_cross_modalities_or_choose_an_unknown_slate() {
-        let identified = opened(ElectionModality::Identified);
+        let identified = test_support::opened(ElectionModality::Identified);
         assert!(
-            ballot(ElectionModality::Confidential, 'e')
+            test_support::ballot(ElectionModality::Confidential, 'e')
                 .ballot()
                 .validate_for(&identified)
                 .is_err()
         );
-        let confidential = opened(ElectionModality::Confidential);
+        let confidential = test_support::opened(ElectionModality::Confidential);
         assert!(
-            ballot(ElectionModality::Identified, 'e')
+            test_support::ballot(ElectionModality::Identified, 'e')
                 .ballot()
                 .validate_for(&confidential)
                 .is_err()
         );
         let unknown = SignedBallot::new(
-            eid(),
-            account(50),
-            decoded("YQ"),
-            decoded("Yg"),
-            BallotContent::Identified(option(999)),
+            test_support::eid(),
+            test_support::account(50),
+            test_support::decoded("YQ"),
+            test_support::decoded("Yg"),
+            BallotContent::Identified(test_support::option(999)),
         );
         assert!(unknown.validate_for(&identified).is_err());
     }
 
     #[test]
     fn ciphertext_dimension_order_ids_manifest_and_degenerate_components_are_checked() {
-        let election = opened(ElectionModality::Confidential);
+        let election = test_support::opened(ElectionModality::Confidential);
         let make = |ciphertexts, manifest_hash| {
             let ciphertexts = BallotCiphertexts::try_new(ciphertexts)?;
             Ok(SignedBallot::new(
-                eid(),
-                account(50),
-                decoded("YQ"),
-                decoded("Yg"),
+                test_support::eid(),
+                test_support::account(50),
+                test_support::decoded("YQ"),
+                test_support::decoded("Yg"),
                 BallotContent::Confidential {
                     manifest_hash,
                     ciphertexts,
@@ -306,11 +303,17 @@ mod tests {
             ))
         };
         assert_eq!(
-            make(vec![ciphertext(option(30), 2, 4)], fp('b')),
+            make(
+                vec![test_support::ciphertext(test_support::option(30), 2, 4)],
+                test_support::fp('b')
+            ),
             Err(InvalidBallot::InvalidOptions)
         );
         assert_eq!(
-            make(vec![ciphertext(option(30), 2, 4); 2], fp('b')),
+            make(
+                vec![test_support::ciphertext(test_support::option(30), 2, 4); 2],
+                test_support::fp('b')
+            ),
             Err(InvalidBallot::InvalidOptions)
         );
         let two = U2048::from_u8(2);
@@ -325,46 +328,56 @@ mod tests {
             assert_eq!(
                 make(
                     vec![
-                        Ciphertext::new(option(30), ElGamalCiphertext { a, b }),
-                        ciphertext(option(0), 2, 4),
+                        Ciphertext::new(test_support::option(30), ElGamalCiphertext { a, b }),
+                        test_support::ciphertext(test_support::option(0), 2, 4),
                     ],
-                    fp('b')
+                    test_support::fp('b')
                 ),
                 Err(InvalidBallot::InvalidCiphertext)
             );
         }
-        let reversed = vec![ciphertext(option(0), 2, 4), ciphertext(option(30), 2, 4)];
+        let reversed = vec![
+            test_support::ciphertext(test_support::option(0), 2, 4),
+            test_support::ciphertext(test_support::option(30), 2, 4),
+        ];
         assert_eq!(
-            make(reversed, fp('b')).unwrap().validate_for(&election),
+            make(reversed, test_support::fp('b'))
+                .unwrap()
+                .validate_for(&election),
             Err(InvalidBallot::InvalidOptions)
         );
-        let correct = vec![ciphertext(option(30), 2, 4), ciphertext(option(0), 2, 4)];
+        let correct = vec![
+            test_support::ciphertext(test_support::option(30), 2, 4),
+            test_support::ciphertext(test_support::option(0), 2, 4),
+        ];
         assert_eq!(
-            make(correct, fp('f')).unwrap().validate_for(&election),
+            make(correct, test_support::fp('f'))
+                .unwrap()
+                .validate_for(&election),
             Err(InvalidBallot::ConfigurationMismatch)
         );
     }
 
     #[test]
     fn null_is_a_regular_valid_choice_in_both_modalities() {
-        let identified = opened(ElectionModality::Identified);
+        let identified = test_support::opened(ElectionModality::Identified);
         let ballot = SignedBallot::new(
-            eid(),
-            account(50),
-            decoded("YQ"),
-            decoded("Yg"),
-            BallotContent::Identified(option(0)),
+            test_support::eid(),
+            test_support::account(50),
+            test_support::decoded("YQ"),
+            test_support::decoded("Yg"),
+            BallotContent::Identified(test_support::option(0)),
         );
         assert!(ballot.validate_for(&identified).is_ok());
         assert_eq!(
-            opened(ElectionModality::Confidential)
+            test_support::opened(ElectionModality::Confidential)
                 .configuration()
                 .unwrap()
                 .options()
                 .last()
                 .unwrap()
                 .id(),
-            option(0)
+            test_support::option(0)
         );
     }
 }

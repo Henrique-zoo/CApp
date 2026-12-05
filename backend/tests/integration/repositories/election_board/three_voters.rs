@@ -1,8 +1,7 @@
 //! Três contas votam sem cadastro prévio e conferem os recibos no quadro.
 
 use super::{
-    fixtures::{Origin, Voter, account_id, ballot_submission, server},
-    public_evidence,
+    fixtures::{self, Origin, Voter},
     session::SessionApi,
 };
 use crate::support::TestDatabase;
@@ -10,11 +9,10 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use backend::infrastructure::database::PgDatabase;
 use backend::modules::elections::{
-    application::services::board as board_service,
-    crypto_wire::{BallotContext, object_digest, verify_record},
+    application::services::board as board_service, crypto_wire::BallotContext,
 };
+use backend::{infrastructure::database::PgDatabase, modules::elections::crypto_wire};
 use chrono::{Duration, Utc};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -23,7 +21,7 @@ use uuid::Uuid;
 #[tokio::test]
 async fn three_distinct_voters_can_verify_their_receipts_in_submission_order() {
     let db = TestDatabase::new().await;
-    let signer = server();
+    let signer = fixtures::server();
     let api = SessionApi::with_signer(&db.pool, Some(signer.clone())).await;
     let mut voters = Vec::new();
     for template in ["valid/ballot-0", "valid/ballot-1", "valid/ballot-0"] {
@@ -33,7 +31,7 @@ async fn three_distinct_voters_can_verify_their_receipts_in_submission_order() {
     let origin = Origin::during(&signer, Utc::now() + Duration::hours(1));
     let id = origin.election;
     let manifest = &origin.manifest["payload"];
-    let manifest_hash = object_digest(manifest).unwrap();
+    let manifest_hash = crypto_wire::object_digest(manifest).unwrap();
     let options: Vec<Uuid> = manifest["options"]
         .as_array()
         .unwrap()
@@ -69,7 +67,7 @@ async fn three_distinct_voters_can_verify_their_receipts_in_submission_order() {
         contexts.push(BallotContext {
             election_id: id,
             manifest_hash: manifest_hash.clone(),
-            account_id: account_id(voter_id),
+            account_id: fixtures::account_id(voter_id),
             expected_public_key: Some(key),
             option_ids: options.clone(),
         });
@@ -81,13 +79,14 @@ async fn three_distinct_voters_can_verify_their_receipts_in_submission_order() {
     for i in order {
         let request = Request::post(format!("/elections/{id}/ballots"))
             .header("content-type", "application/json")
-            .body(Body::from(ballot_submission(&ballots[i])))
+            .body(Body::from(fixtures::ballot_submission(&ballots[i])))
             .unwrap();
         let (status, record) = api.send(voters[i].account, request).await;
         assert_eq!(status, StatusCode::CREATED, "{record}");
         records.push(record);
     }
-    let board = public_evidence(&db.pool, &format!("/elections/{id}/board"), StatusCode::OK).await;
+    let board =
+        super::public_evidence(&db.pool, &format!("/elections/{id}/board"), StatusCode::OK).await;
     let entries = board["entries"].as_array().unwrap();
     assert_eq!(entries.len(), order.len());
     let accepted_accounts = sqlx::query_scalar::<_, Uuid>(
@@ -112,7 +111,7 @@ async fn three_distinct_voters_can_verify_their_receipts_in_submission_order() {
         assert_eq!(ballot["payload"]["accountId"], json!(voters[i].account));
         // O verificador exige exatamente os campos públicos de cédula, entrada e
         // recibo. Incluir a escolha ou o horário individual invalida o registro.
-        let record = verify_record(
+        let record = crypto_wire::verify_record(
             &serde_json::to_vec(&entries[index]).unwrap(),
             &serde_json::to_vec(&receipt).unwrap(),
             &contexts[i],

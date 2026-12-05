@@ -11,11 +11,11 @@ use crate::modules::elections::{
         board::{BoardClosing, BoardClosure, BoardError, BoardPublication, FrozenBoard},
         ports::BoardEvidenceSigner,
     },
-    crypto_wire::{CryptoWireError, ServerSigner, object_digest, verify_manifest},
+    crypto_wire::{self, CryptoWireError, ServerSigner},
     domain::identifiers::AcademicCenterId,
 };
 
-use super::ballot_codec::ciphertexts_payload;
+use super::ballot_codec;
 
 impl From<CryptoWireError> for BoardError {
     fn from(error: CryptoWireError) -> Self {
@@ -29,7 +29,7 @@ impl From<CryptoWireError> for BoardError {
 impl BoardEvidenceSigner for ServerSigner {
     fn verify_origin(&self, board: FrozenBoard) -> Result<BoardPublication, BoardError> {
         let server_key = self.public_key_base64()?;
-        let manifest = verify_manifest(&board.manifest, &server_key)?;
+        let manifest = crypto_wire::verify_manifest(&board.manifest, &server_key)?;
         if manifest.election_id != board.election_id.into_uuid() {
             return Err(CryptoWireError::Context.into());
         }
@@ -62,8 +62,8 @@ impl BoardEvidenceSigner for ServerSigner {
             "kind": "aggregate",
             "electionId": closing.election_id.into_uuid(),
             "manifestHash": closing.manifest_hash,
-            "closureHash": object_digest(&closure_payload)?,
-            "ciphertexts": ciphertexts_payload(&closing.option_ids, &closing.accumulator),
+            "closureHash": crypto_wire::object_digest(&closure_payload)?,
+            "ciphertexts": ballot_codec::ciphertexts_payload(&closing.option_ids, &closing.accumulator),
         });
 
         Ok(BoardClosure {

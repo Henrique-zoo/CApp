@@ -2,18 +2,18 @@
 
 use super::*;
 
-use crate::modules::elections::domain::{
-    choices::{ElectionOption, ElectionOptions},
-    counts::OptionCount,
-    entities::{
-        authority::{Authority, AuthorityRole, KeyProof},
-        manifest::{Manifest, VerifiedManifest},
+use crate::modules::elections::{
+    domain::{
+        choices::{ElectionOption, ElectionOptions},
+        counts::OptionCount,
+        entities::{
+            authority::{Authority, AuthorityRole, KeyProof},
+            manifest::{Manifest, VerifiedManifest},
+        },
+        error::InvalidCountConsistency,
+        identifiers::SlateId,
     },
-    error::InvalidCountConsistency,
-    identifiers::SlateId,
-};
-use crate::modules::elections::test_support::{
-    actor, aid, at, closed, configured, fp, manifest, opened, preparing,
+    test_support,
 };
 use chrono::TimeZone;
 use crypto_bigint::U2048;
@@ -265,7 +265,7 @@ fn advance_counts_confidential_votes_after_all_authorities_contribute() {
     );
     let manifest = valid_manifest(id, center_id);
     let authorities: Vec<_> = manifest.authorities().iter().map(Authority::id).collect();
-    let verified = VerifiedManifest::from_verified_parts(manifest, fp('b'));
+    let verified = VerifiedManifest::from_verified_parts(manifest, test_support::fp('b'));
 
     election
         .advance(ElectionTransition::CompletePreparation {
@@ -314,10 +314,10 @@ fn advance_counts_confidential_votes_after_all_authorities_contribute() {
 
 #[test]
 fn published_manifest_is_immutable_while_waiting_to_open() {
-    let mut election = configured(ElectionModality::Confidential);
+    let mut election = test_support::configured(ElectionModality::Confidential);
     let original = election.configuration().unwrap().clone();
     let configured_again = ElectionConfiguration::Confidential(Box::new(
-        VerifiedManifest::from_verified_parts(manifest(), fp('e')),
+        VerifiedManifest::from_verified_parts(test_support::manifest(), test_support::fp('e')),
     ));
 
     assert_eq!(
@@ -328,8 +328,8 @@ fn published_manifest_is_immutable_while_waiting_to_open() {
     );
     election
         .change_schedule(
-            ElectionPeriod::try_new(at(20, 11), at(20, 19)).unwrap(),
-            at(20, 9),
+            ElectionPeriod::try_new(test_support::at(20, 11), test_support::at(20, 19)).unwrap(),
+            test_support::at(20, 9),
         )
         .unwrap();
     assert!(matches!(election.state(), ElectionState::WaitingStart(_)));
@@ -338,8 +338,9 @@ fn published_manifest_is_immutable_while_waiting_to_open() {
 
 #[test]
 fn configuration_must_match_mode_and_election() {
-    let mut identified = preparing(ElectionModality::Identified);
-    let verified = VerifiedManifest::from_verified_parts(manifest(), fp('b'));
+    let mut identified = test_support::preparing(ElectionModality::Identified);
+    let verified =
+        VerifiedManifest::from_verified_parts(test_support::manifest(), test_support::fp('b'));
     assert_eq!(
         identified.advance(ElectionTransition::CompletePreparation {
             configuration: ElectionConfiguration::Confidential(Box::new(verified.clone())),
@@ -348,10 +349,10 @@ fn configuration_must_match_mode_and_election() {
     );
     let mut confidential = Election::new(
         ElectionId::try_from_uuid(Uuid::from_u128(2)).unwrap(),
-        aid(),
+        test_support::aid(),
         identified.current_period().clone(),
         ElectionModality::Confidential,
-        at(19, 10),
+        test_support::at(19, 10),
     );
     assert_eq!(
         confidential.advance(ElectionTransition::CompletePreparation {
@@ -363,17 +364,17 @@ fn configuration_must_match_mode_and_election() {
 
 #[test]
 fn opening_accepts_the_start_and_excludes_the_end() {
-    let mut election = configured(ElectionModality::Identified);
+    let mut election = test_support::configured(ElectionModality::Identified);
     let before = election.clone();
-    for attempted_at in [at(20, 9), at(20, 18)] {
+    for attempted_at in [test_support::at(20, 9), test_support::at(20, 18)] {
         assert_eq!(
             election.advance(ElectionTransition::Open {
                 opened_at: attempted_at
             }),
             Err(ElectionTransitionError::OpeningOutsidePeriod {
                 attempted_at,
-                starts_at: at(20, 10),
-                ends_at: at(20, 18),
+                starts_at: test_support::at(20, 10),
+                ends_at: test_support::at(20, 18),
             })
         );
         assert_eq!(election, before);
@@ -381,7 +382,7 @@ fn opening_accepts_the_start_and_excludes_the_end() {
 
     election
         .advance(ElectionTransition::Open {
-            opened_at: at(20, 10),
+            opened_at: test_support::at(20, 10),
         })
         .unwrap();
     assert!(matches!(election.state(), ElectionState::Open(_)));
@@ -389,19 +390,19 @@ fn opening_accepts_the_start_and_excludes_the_end() {
 
 #[test]
 fn rescheduling_never_moves_either_boundary_earlier() {
-    let mut election = preparing(ElectionModality::Identified);
+    let mut election = test_support::preparing(ElectionModality::Identified);
     assert_eq!(
         election.change_schedule(
-            ElectionPeriod::try_new(at(20, 9), at(20, 19)).unwrap(),
-            at(20, 8)
+            ElectionPeriod::try_new(test_support::at(20, 9), test_support::at(20, 19)).unwrap(),
+            test_support::at(20, 8)
         ),
         Err(ElectionTransitionError::StartCannotMoveEarlier)
     );
-    for ends_at in [at(20, 17), at(20, 18)] {
+    for ends_at in [test_support::at(20, 17), test_support::at(20, 18)] {
         assert_eq!(
             election.change_schedule(
-                ElectionPeriod::try_new(at(20, 11), ends_at).unwrap(),
-                at(20, 8)
+                ElectionPeriod::try_new(test_support::at(20, 11), ends_at).unwrap(),
+                test_support::at(20, 8)
             ),
             Err(ElectionTransitionError::EndMustBeExtended)
         );
@@ -410,44 +411,45 @@ fn rescheduling_never_moves_either_boundary_earlier() {
 
 #[test]
 fn an_open_election_can_only_extend_its_end_before_the_deadline() {
-    let mut election = opened(ElectionModality::Identified);
-    let extension = ElectionPeriod::try_new(at(20, 10), at(20, 20)).unwrap();
+    let mut election = test_support::opened(ElectionModality::Identified);
+    let extension =
+        ElectionPeriod::try_new(test_support::at(20, 10), test_support::at(20, 20)).unwrap();
     assert_eq!(
-        election.change_schedule(extension.clone(), at(20, 9)),
+        election.change_schedule(extension.clone(), test_support::at(20, 9)),
         Err(ElectionTransitionError::ScheduleChangeBeforeOpening)
     );
     assert_eq!(
-        election.change_schedule(extension.clone(), at(20, 18)),
+        election.change_schedule(extension.clone(), test_support::at(20, 18)),
         Err(ElectionTransitionError::ExtensionAfterDeadline)
     );
     assert_eq!(
         election.change_schedule(
-            ElectionPeriod::try_new(at(20, 11), at(20, 20)).unwrap(),
-            at(20, 15)
+            ElectionPeriod::try_new(test_support::at(20, 11), test_support::at(20, 20)).unwrap(),
+            test_support::at(20, 15)
         ),
         Err(ElectionTransitionError::StartCannotChange)
     );
     election
-        .change_schedule(extension.clone(), at(20, 15))
+        .change_schedule(extension.clone(), test_support::at(20, 15))
         .unwrap();
     assert_eq!(*election.current_period(), extension);
     assert_eq!(
         election.advance(ElectionTransition::Close {
-            closed_at: at(20, 18),
+            closed_at: test_support::at(20, 18),
             voter_count: VoterCount::ZERO,
         }),
         Err(ElectionTransitionError::ClosingBeforeDeadline)
     );
     election
         .advance(ElectionTransition::Close {
-            closed_at: at(20, 20),
+            closed_at: test_support::at(20, 20),
             voter_count: VoterCount::ZERO,
         })
         .unwrap();
     assert_eq!(
         election.change_schedule(
-            ElectionPeriod::try_new(at(20, 10), at(20, 21)).unwrap(),
-            at(20, 20)
+            ElectionPeriod::try_new(test_support::at(20, 10), test_support::at(20, 21)).unwrap(),
+            test_support::at(20, 20)
         ),
         Err(ElectionTransitionError::InvalidState)
     );
@@ -455,21 +457,25 @@ fn an_open_election_can_only_extend_its_end_before_the_deadline() {
 
 #[test]
 fn cancelling_after_closure_preserves_the_first_cancellation() {
-    let mut election = closed(ElectionModality::Identified);
+    let mut election = test_support::closed(ElectionModality::Identified);
     let cancellation = |cancelled_at| ElectionTransition::Cancel {
         cancelled_at,
-        requested_by: actor(),
+        requested_by: test_support::actor(),
         reason: "Cancelamento registrado".to_owned(),
     };
 
     assert_eq!(
-        election.advance(cancellation(at(20, 17))),
+        election.advance(cancellation(test_support::at(20, 17))),
         Err(ElectionTransitionError::CancellationBeforeClosure)
     );
-    election.advance(cancellation(at(20, 19))).unwrap();
+    election
+        .advance(cancellation(test_support::at(20, 19)))
+        .unwrap();
     let cancelled = election.clone();
 
-    election.advance(cancellation(at(20, 20))).unwrap();
+    election
+        .advance(cancellation(test_support::at(20, 20)))
+        .unwrap();
     assert_eq!(election, cancelled);
 }
 

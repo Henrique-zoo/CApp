@@ -9,7 +9,7 @@ use axum::{
 use crate::{
     api::{
         state::AppState,
-        timeout::{JSON_REQUEST_TIMEOUT, with_json_timeout},
+        timeout::{self, JSON_REQUEST_TIMEOUT},
     },
     modules::elections::domain::profile::MAX_SIGNED_MESSAGE_BYTES,
 };
@@ -28,7 +28,7 @@ pub fn public_board_routes() -> Router<AppState> {
             get(handlers::checkpoint),
         );
 
-    with_json_timeout(json, JSON_REQUEST_TIMEOUT)
+    timeout::with_json_timeout(json, JSON_REQUEST_TIMEOUT)
         .route("/elections/{id}/board", get(handlers::snapshot))
 }
 
@@ -62,5 +62,5 @@ pub fn protected_json_routes() -> Router<AppState> {
         .route("/elections/{id}/cancellation", put(handlers::cancel))
         .layer(DefaultBodyLimit::max(MAX_SIGNED_MESSAGE_BYTES));
 
-    with_json_timeout(json, JSON_REQUEST_TIMEOUT)
+    timeout::with_json_timeout(json, JSON_REQUEST_TIMEOUT)
 }

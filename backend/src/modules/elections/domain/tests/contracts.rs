@@ -22,10 +22,10 @@ use crate::modules::elections::{
         },
         error::ElectionTransitionError,
         identifiers::{AcademicCenterId, AccountId, AuthorityId, ElectionId, SlateId},
-        rules::board_snapshot::validate_confidential_board_snapshot,
+        rules::board_snapshot,
     },
-    infrastructure::codec::{BASE64_URL_MAX_LENGTH, decode_fingerprint},
-    test_support::{aid, at, decoded},
+    infrastructure::codec::{self, BASE64_URL_MAX_LENGTH},
+    test_support,
 };
 use chrono::{DateTime, Utc};
 use crypto_bigint::U2048;
@@ -54,7 +54,7 @@ fn uuid(value: &Value, key: &str) -> Uuid {
     Uuid::parse_str(text(value, key)).unwrap()
 }
 fn hash(value: &Value, key: &str) -> Fingerprint {
-    decode_fingerprint(text(value, key)).unwrap()
+    codec::decode_fingerprint(text(value, key)).unwrap()
 }
 fn time(value: &Value, key: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(text(value, key))
@@ -123,7 +123,7 @@ fn read_manifest(value: &Value) -> Manifest {
                     }
                     _ => panic!("Autoridade desconhecida"),
                 },
-                decoded(text(a, "signingKey")),
+                test_support::decoded(text(a, "signingKey")),
                 uint2048(a, "publicValue"),
                 KeyProof::new(
                     uint2048(&a["keyProof"], "commitment"),
@@ -139,7 +139,7 @@ fn read_manifest(value: &Value) -> Manifest {
         options,
         authorities,
         uint2048(value, "combinedPublicKey"),
-        decoded(text(value, "serverSigningKey")),
+        test_support::decoded(text(value, "serverSigningKey")),
     )
     .unwrap()
 }
@@ -173,7 +173,7 @@ fn public_protocol_scenarios_preserve_domain_outcomes() {
             manifest.academic_center_id(),
             voting_period.clone(),
             ElectionModality::Confidential,
-            at(14, 10),
+            test_support::at(14, 10),
         );
         let configuration = ElectionConfiguration::Confidential(Box::new(
             VerifiedManifest::from_verified_parts(manifest, hash(manifest_case, "sha256")),
@@ -196,8 +196,8 @@ fn public_protocol_scenarios_preserve_domain_outcomes() {
             let signed = SignedBallot::new(
                 election_id(payload),
                 AccountId::try_from_uuid(uuid(payload, "accountId")).unwrap(),
-                decoded(text(payload, "publicKey")),
-                decoded(text(ballot, "signature")),
+                test_support::decoded(text(payload, "publicKey")),
+                test_support::decoded(text(ballot, "signature")),
                 BallotContent::Confidential {
                     manifest_hash: hash(payload, "manifestHash"),
                     ciphertexts: BallotCiphertexts::try_new(ciphertexts(payload)).unwrap(),
@@ -211,7 +211,12 @@ fn public_protocol_scenarios_preserve_domain_outcomes() {
             .unwrap();
         let manifest_hash = hash(closure, "manifestHash");
         let head_hash = hash(closure, "headHash");
-        validate_confidential_board_snapshot(Some(&manifest_hash), Some(&head_hash), n).unwrap();
+        board_snapshot::validate_confidential_board_snapshot(
+            Some(&manifest_hash),
+            Some(&head_hash),
+            n,
+        )
+        .unwrap();
         assert_eq!(election_id(closure), election.id());
         assert_eq!(manifest_hash, hash(manifest_case, "sha256"));
         let closed_at = time(closure, "closedAt");
@@ -347,10 +352,10 @@ fn public_cancellation_before_manifest_has_no_tally() {
     let cancellation = &case(&corpus, "cancelled/cancellation")["payload"];
     let mut election = Election::new(
         election_id(cancellation),
-        aid(),
+        test_support::aid(),
         period(&corpus["periods"]["cancelled"]),
         ElectionModality::Confidential,
-        at(14, 10),
+        test_support::at(14, 10),
     );
 
     let requested_by = uuid(cancellation, "requestedBy");

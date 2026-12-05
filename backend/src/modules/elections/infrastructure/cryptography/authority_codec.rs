@@ -12,7 +12,7 @@ use crate::modules::elections::{
     domain::entities::authority::AuthorityRole,
 };
 
-use super::encoding::{decimal, lower_hex};
+use super::encoding;
 
 pub(in crate::modules::elections::infrastructure) fn registration_envelope(
     proof: &AuthorityRegistrationProof,
@@ -33,10 +33,10 @@ pub(in crate::modules::elections::infrastructure) fn registration_envelope(
                 "role": role,
                 "slateId": authority.slate_id().map(|id| id.into_uuid()),
                 "signingKey": URL_SAFE_NO_PAD.encode(authority.signing_key()),
-                "publicValue": decimal(authority.public_value()),
+                "publicValue": encoding::decimal(authority.public_value()),
                 "keyProof": {
-                    "commitment": decimal(authority.key_proof().commitment()),
-                    "response": decimal(authority.key_proof().response()),
+                    "commitment": encoding::decimal(authority.key_proof().commitment()),
+                    "response": encoding::decimal(authority.key_proof().response()),
                 },
             },
         },
@@ -53,11 +53,11 @@ pub(in crate::modules::elections::infrastructure) fn share_envelope(
         .map(|item| {
             json!({
                 "optionId": item.option_id,
-                "value": decimal(&item.share.value),
+                "value": encoding::decimal(&item.share.value),
                 "proof": {
-                    "commitmentG": decimal(&item.share.commitment_g),
-                    "commitmentA": decimal(&item.share.commitment_a),
-                    "response": decimal(&item.share.response),
+                    "commitmentG": encoding::decimal(&item.share.commitment_g),
+                    "commitmentA": encoding::decimal(&item.share.commitment_a),
+                    "response": encoding::decimal(&item.share.response),
                 },
             })
         })
@@ -67,9 +67,9 @@ pub(in crate::modules::elections::infrastructure) fn share_envelope(
             "version": 1,
             "kind": "decryption-share",
             "electionId": submission.election.into_uuid(),
-            "manifestHash": lower_hex(&submission.manifest_hash),
-            "closureHash": lower_hex(&submission.closure_hash),
-            "aggregateHash": lower_hex(&submission.aggregate_hash),
+            "manifestHash": encoding::lower_hex(&submission.manifest_hash),
+            "closureHash": encoding::lower_hex(&submission.closure_hash),
+            "aggregateHash": encoding::lower_hex(&submission.aggregate_hash),
             "authorityId": submission.authority.into_uuid(),
             "shares": shares,
         },
@@ -82,7 +82,7 @@ mod tests {
     use super::*;
     use crate::modules::elections::{
         application::tally::OptionShare,
-        crypto_wire::{canonical_payload, signature_input},
+        crypto_wire,
         domain::{
             cryptography::elgamal::DecryptionShare,
             entities::authority::{Authority, KeyProof},
@@ -116,8 +116,8 @@ mod tests {
         });
         assert_eq!(envelope, json!({"payload": expected, "signature": "Ag"}));
         assert_eq!(
-            signature_input(&envelope["payload"]).unwrap(),
-            signature_input(&expected).unwrap()
+            crypto_wire::signature_input(&envelope["payload"]).unwrap(),
+            crypto_wire::signature_input(&expected).unwrap()
         );
     }
 
@@ -157,8 +157,8 @@ mod tests {
         });
         assert_eq!(envelope, json!({"payload": expected, "signature": "Ag"}));
         assert_eq!(
-            canonical_payload(&envelope["payload"]).unwrap(),
-            canonical_payload(&expected).unwrap()
+            crypto_wire::canonical_payload(&envelope["payload"]).unwrap(),
+            crypto_wire::canonical_payload(&expected).unwrap()
         );
     }
 }

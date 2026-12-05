@@ -19,32 +19,30 @@ use uuid::Uuid;
 
 use crate::infrastructure::database::PgDatabase;
 
-use super::super::{
-    application::{
-        administration::BoardCancellation,
-        board::{
-            AcceptedVote, BoardClosing, BoardClosure, BoardError, BoardPublication, BoardSnapshot,
-            NewVote, RecordedBallot, VoteState, VoteWindow,
-        },
-        ports::{
-            BoardClosureTransaction, BoardSnapshotStream, ElectionBoardReader,
-            ElectionBoardRepository, ElectionCatalogRepository, VoteRepository, VoteTransaction,
-        },
-        registration::VoterIdentity,
-        services::catalog::ElectionSummary,
-        verification::BallotVerificationContext,
-    },
-    domain::{
-        cryptography::elgamal::{
-            ElGamalCiphertext, GROUP_ID, empty_accumulator, validate_public_key,
-        },
-        entities::vote::VoteKey,
-        identifiers::{AcademicCenterId, ElectionId},
-    },
-};
 use super::{
-    codec::decode_fingerprint,
-    registration::{database_now, eligibility_deadline},
+    super::{
+        application::{
+            administration::BoardCancellation,
+            board::{
+                AcceptedVote, BoardClosing, BoardClosure, BoardError, BoardPublication,
+                BoardSnapshot, NewVote, RecordedBallot, VoteState, VoteWindow,
+            },
+            ports::{
+                BoardClosureTransaction, BoardSnapshotStream, ElectionBoardReader,
+                ElectionBoardRepository, ElectionCatalogRepository, VoteRepository,
+                VoteTransaction,
+            },
+            registration::VoterIdentity,
+            services::catalog::ElectionSummary,
+            verification::BallotVerificationContext,
+        },
+        domain::{
+            cryptography::elgamal::{self, ElGamalCiphertext, GROUP_ID},
+            entities::vote::VoteKey,
+            identifiers::{AcademicCenterId, ElectionId},
+        },
+    },
+    codec, registration,
 };
 
 #[async_trait::async_trait]
@@ -333,7 +331,7 @@ impl ElectionBoardRepository for PgDatabase {
             Some(BoardClosing {
                 election_id,
                 ends_at: board.ends_at,
-                now: database_now(&mut transaction).await?,
+                now: registration::database_now(&mut transaction).await?,
                 server_key: board.server_signing_key.clone(),
                 manifest_hash: board.manifest_hash.clone(),
                 head_hash: board.head_hash.clone(),
@@ -419,7 +417,7 @@ impl VoteRepository for PgDatabase {
         .ok_or(BoardError::NotFound)?;
 
         Ok(BallotVerificationContext {
-            manifest_hash: decode_fingerprint(&manifest_hash)
+            manifest_hash: codec::decode_fingerprint(&manifest_hash)
                 .map_err(|_| BoardError::InvalidArtifact("hash do manifesto"))?,
             option_ids,
         })
@@ -459,7 +457,8 @@ impl VoteRepository for PgDatabase {
                 record: stored.into_record(true),
             })
         } else {
-            let eligible_until = eligibility_deadline(&mut transaction, election_id, voter).await?;
+            let eligible_until =
+                registration::eligibility_deadline(&mut transaction, election_id, voter).await?;
             let (now, registered_key): (DateTime<Utc>, Option<Vec<u8>>) = sqlx::query_as(
                 "SELECT clock_timestamp(), (
                      SELECT public_key FROM election_voter_registration
@@ -529,7 +528,7 @@ pub(super) async fn insert_publication(
     board: &BoardPublication,
 ) -> Result<bool, BoardError> {
     let election_id = board.election_id.into_uuid();
-    let accumulator = empty_accumulator(board.option_ids.len())
+    let accumulator = elgamal::empty_accumulator(board.option_ids.len())
         .map_err(|_| BoardError::InvalidArtifact("opções do manifesto"))?;
 
     // A eleição já está bloqueada. A chave primária garante um único quadro.
@@ -810,7 +809,7 @@ fn decode_accumulator(
 
             for component in [&a, &b] {
                 if *component != U2048::ONE {
-                    validate_public_key(GROUP_ID, component)
+                    elgamal::validate_public_key(GROUP_ID, component)
                         .map_err(|_| BoardError::InvalidArtifact("elemento do acumulador"))?;
                 }
             }
