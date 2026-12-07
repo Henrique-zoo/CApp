@@ -117,7 +117,7 @@ pub async fn find_initial_members(
     }
 
     Ok(repository
-        .find_initial_members(actor.institution_id, search)
+        .find_initial_members(actor.institution_id.into(), search)
         .await?)
 }
 

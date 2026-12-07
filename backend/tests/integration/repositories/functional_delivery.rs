@@ -181,12 +181,7 @@ async fn academic_center_venue_review_persists_the_decision_and_publishes_once()
     event.publish_directly().unwrap();
     let repo = PostgresEventRepository::new(db.pool.clone());
     repo.create(&event).await.unwrap();
-    assert!(
-        repo.find_published_by_ca(ca)
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert!(repo.find_published_by_ca(ca).await.unwrap().is_empty());
 
     let review =
         EventReview::approve(event.id(), actor, event.revision(), None, Utc::now()).unwrap();

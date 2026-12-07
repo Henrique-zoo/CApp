@@ -1054,13 +1054,7 @@ async fn academic_center_creation_persists_the_initial_management() {
     .await;
     assert_eq!(status, StatusCode::OK, "{members}");
     assert_eq!(members, json!([]));
-    let (status, body) = request(
-        &app,
-        "/academic-centers",
-        &jwt,
-        Some(registration.clone()),
-    )
-    .await;
+    let (status, body) = request(&app, "/academic-centers", &jwt, Some(registration.clone())).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     assert_eq!(body["error"]["code"], "initial_member_not_found");
     sqlx::query(
