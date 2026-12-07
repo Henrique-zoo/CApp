@@ -392,22 +392,20 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
               canReview: center.permissions.contains('news:approve'),
               onEdit: !center.permissions.contains('news:approve')
                   ? null
-                  : (article) async {
-                      await Navigator.of(context).push<bool>(
-                        MaterialPageRoute(
-                          builder: (_) => CreateNewsPage(
-                            gateway: dependencies.newsCreation,
-                            selectCenter: (_) async => null,
-                            article: article,
-                            onEdit: (title, body) => dependencies.newsFeed.edit(
-                              article.id,
-                              title,
-                              body,
-                            ),
+                  : (article) => Navigator.of(context).push<bool>(
+                      MaterialPageRoute(
+                        builder: (_) => CreateNewsPage(
+                          gateway: dependencies.newsCreation,
+                          selectCenter: (_) async => null,
+                          article: article,
+                          onEdit: (title, body) => dependencies.newsFeed.edit(
+                            article.id,
+                            title,
+                            body,
                           ),
                         ),
-                      );
-                    },
+                      ),
+                    ),
               academicCenterId: center.id,
             ),
       academicCenterHome: center == null

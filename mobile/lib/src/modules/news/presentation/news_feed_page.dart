@@ -26,7 +26,7 @@ class NewsFeedPage extends StatefulWidget {
 
   /// Propõe uma notícia para o CA exibido e atualiza a lista ao voltar.
   final Future<void> Function()? onCreate;
-  final Future<void> Function(PublishedNews)? onEdit;
+  final Future<bool?> Function(PublishedNews)? onEdit;
   final bool canReview;
 
   @override
@@ -65,7 +65,10 @@ class _NewsFeedPageState extends State<NewsFeedPage> {
   ) async {
     try {
       await widget.gateway.review(article, approved);
-      if (routeContext.mounted) Navigator.of(routeContext).pop();
+      if (routeContext.mounted &&
+          ModalRoute.isCurrentOf(routeContext) == true) {
+        Navigator.of(routeContext).pop();
+      }
       if (mounted) await _refresh();
     } on Exception {
       if (!routeContext.mounted) return;
@@ -80,6 +83,7 @@ class _NewsFeedPageState extends State<NewsFeedPage> {
   }
 
   void _openArticle(PublishedNews article, String? date) {
+    final canReview = _pending && widget.canReview;
     Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (context) => Scaffold(
@@ -91,8 +95,11 @@ class _NewsFeedPageState extends State<NewsFeedPage> {
                   tooltip: 'Editar notícia',
                   icon: const Icon(Icons.edit_outlined),
                   onPressed: () async {
-                    await edit(article);
-                    if (context.mounted) Navigator.of(context).pop();
+                    if (await edit(article) != true) return;
+                    if (context.mounted &&
+                        ModalRoute.isCurrentOf(context) == true) {
+                      Navigator.of(context).pop();
+                    }
                     if (mounted) await _refresh();
                   },
                 ),
@@ -111,7 +118,7 @@ class _NewsFeedPageState extends State<NewsFeedPage> {
               ],
               const SizedBox(height: 20),
               SelectableText(article.body),
-              if (_pending && widget.canReview) ...[
+              if (canReview) ...[
                 const SizedBox(height: 20),
                 Wrap(
                   spacing: 8,
@@ -136,7 +143,7 @@ class _NewsFeedPageState extends State<NewsFeedPage> {
 
   @override
   Widget build(BuildContext context) => FutureBuilder(
-    key: ValueKey((widget.academicCenterId, widget.gateway)),
+    key: ValueKey((widget.academicCenterId, widget.gateway, _pending)),
     future: _articles,
     builder: (context, snapshot) {
       if (snapshot.connectionState != ConnectionState.done &&
@@ -168,8 +175,10 @@ class _NewsFeedPageState extends State<NewsFeedPage> {
             if (widget.canReview)
               TextButton(
                 onPressed: () {
-                  setState(() => _pending = !_pending);
-                  _refresh();
+                  setState(() {
+                    _pending = !_pending;
+                    _articles = _load();
+                  });
                 },
                 child: Text(
                   _pending ? 'Ver publicadas' : 'Ver pendentes de homologação',
