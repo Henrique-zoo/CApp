@@ -1263,7 +1263,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "404":
-          description: Conta autenticada não provisionada ou integrante inicial desconhecido.
+          description: Conta autenticada não provisionada ou integrante inicial sem vínculo vigente na instituição.
           content:
             application/json:
               schema:
@@ -1338,7 +1338,7 @@ paths:
       operationId: findAcademicCenterInitialMembers
       tags: [Centros Acadêmicos]
       summary: Buscar integrantes para a gestão inicial
-      description: Retorna até vinte contas ativas do CApp. Busca por trecho do apelido sem distinguir maiúsculas e minúsculas.
+      description: Retorna até vinte contas ativas com vínculo institucional vigente na instituição autenticada. Busca por trecho do apelido sem distinguir maiúsculas e minúsculas.
       security:
         - FirebaseIdToken: []
           FirebaseAppCheck: []

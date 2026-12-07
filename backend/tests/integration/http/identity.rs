@@ -927,6 +927,24 @@ async fn academic_center_creation_persists_the_initial_management() {
         .await
         .unwrap()
         .id();
+    let director_object = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO institutional_verification (
+            user_id, microsoft_object_id, institution_id, microsoft_tenant_id,
+            microsoft_student_group_id, student_membership_confirmed, checked_at,
+            expires_at, profile_name
+        )
+        SELECT $2, $3, institution_id, microsoft_tenant_id,
+               microsoft_student_group_id, FALSE, checked_at, expires_at, profile_name
+        FROM institutional_verification WHERE user_id = $1",
+    )
+    .bind(creator)
+    .bind(director)
+    .bind(director_object)
+    .execute(pool)
+    .await
+    .unwrap();
+    let director_jwt = token("academic-center-director", director_object);
 
     let (status, options) = request(&app, "/academic-centers/creation-options", &jwt, None).await;
     assert_eq!(status, StatusCode::OK, "{options}");
@@ -942,7 +960,11 @@ async fn academic_center_creation_persists_the_initial_management() {
             .any(|p| p["id"] == "approve_news")
     );
 
-    for (token, nickname) in [(&jwt, "Criador HTTP"), (&president_jwt, "Presidente HTTP")] {
+    for (token, nickname) in [
+        (&jwt, "Criador HTTP"),
+        (&president_jwt, "Presidente HTTP"),
+        (&director_jwt, "Diretor HTTP"),
+    ] {
         let (status, profile) = request(
             &app,
             "/users/me/profile",
@@ -1000,6 +1022,58 @@ async fn academic_center_creation_persists_the_initial_management() {
     let (status, body) = request(&app, "/academic-centers", &jwt, Some(unknown_member)).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     assert_eq!(body["error"]["code"], "initial_member_not_found");
+
+    let other_institution = Uuid::new_v4();
+    let other_tenant = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO institution (id, name, microsoft_tenant_id, microsoft_student_group_id)
+         VALUES ($1, 'Outra instituição HTTP', $2, $3)",
+    )
+    .bind(other_institution)
+    .bind(other_tenant)
+    .bind(group)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE institutional_verification
+         SET institution_id = $1, microsoft_tenant_id = $2 WHERE user_id = $3",
+    )
+    .bind(other_institution)
+    .bind(other_tenant)
+    .bind(director)
+    .execute(pool)
+    .await
+    .unwrap();
+    let (status, members) = request(
+        &app,
+        "/academic-centers/creation-members?search=diretor",
+        &jwt,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{members}");
+    assert_eq!(members, json!([]));
+    let (status, body) = request(
+        &app,
+        "/academic-centers",
+        &jwt,
+        Some(registration.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], "initial_member_not_found");
+    sqlx::query(
+        "UPDATE institutional_verification
+         SET institution_id = $1, microsoft_tenant_id = $2 WHERE user_id = $3",
+    )
+    .bind(institution)
+    .bind(tenant)
+    .bind(director)
+    .execute(pool)
+    .await
+    .unwrap();
+
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM academic_center")
         .fetch_one(pool)
         .await

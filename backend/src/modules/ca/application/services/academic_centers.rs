@@ -116,7 +116,9 @@ pub async fn find_initial_members(
         return Ok(Vec::new());
     }
 
-    Ok(repository.find_initial_members(search).await?)
+    Ok(repository
+        .find_initial_members(actor.institution_id, search)
+        .await?)
 }
 
 /// Lista uma página de CAs ativos da instituição autenticada.

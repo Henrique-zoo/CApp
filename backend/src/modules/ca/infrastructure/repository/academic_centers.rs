@@ -4,7 +4,7 @@
 //! o CA, os cursos e o mandato da primeira gestão na mesma transação.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     str::FromStr,
     sync::{Arc, RwLock},
 };
@@ -144,6 +144,28 @@ impl AcademicCenterCreationRepository for PgDatabase {
 
         let institution_id = Uuid::from(institution_id);
         let author_id = Uuid::from(author_id);
+        let member_ids: HashSet<Uuid> = initial_management
+            .roles
+            .iter()
+            .flat_map(|role| role.user_ids.iter().copied().map(Uuid::from))
+            .collect();
+        let valid_members = sqlx::query_scalar::<_, Uuid>(
+            "SELECT u.id FROM app_user u
+             JOIN institutional_verification v ON v.user_id = u.id
+             WHERE u.id = ANY($1) AND u.status = 'active'
+               AND v.institution_id = $2
+               AND v.checked_at <= clock_timestamp()
+               AND v.expires_at > clock_timestamp()
+             FOR SHARE OF u, v",
+        )
+        .bind(member_ids.iter().copied().collect::<Vec<_>>())
+        .bind(institution_id)
+        .fetch_all(&mut *transaction)
+        .await?;
+        if valid_members.len() != member_ids.len() {
+            return Err(AcademicCenterRepositoryError::InitialMemberNotFound);
+        }
+
         let academic_center_id = sqlx::query_scalar::<_, Uuid>(
             "INSERT INTO academic_center
                 (institution_id, created_by_id, name, acronym, description)
@@ -197,20 +219,26 @@ impl AcademicCenterCreationRepository for PgDatabase {
         Ok(academic_center_id.into())
     }
 
-    /// Seleciona o identificador e o apelido público de contas ativas do CApp.
+    /// Seleciona contas ativas com vínculo vigente na instituição autenticada.
     async fn find_initial_members(
         &self,
+        institution_id: InstitutionId,
         search: &str,
     ) -> Result<Vec<InitialMemberOption>, AcademicCenterRepositoryError> {
         let members = sqlx::query_as::<_, (AccountId, String)>(
-            "SELECT id, nickname
-             FROM app_user
-             WHERE status = 'active'
-               AND nickname IS NOT NULL
-               AND strpos(lower(nickname), lower($1)) > 0
-             ORDER BY lower(nickname), id
+            "SELECT u.id, u.nickname
+             FROM app_user u
+             JOIN institutional_verification v ON v.user_id = u.id
+             WHERE u.status = 'active'
+               AND v.institution_id = $1
+               AND v.checked_at <= clock_timestamp()
+               AND v.expires_at > clock_timestamp()
+               AND u.nickname IS NOT NULL
+               AND strpos(lower(u.nickname), lower($2)) > 0
+             ORDER BY lower(u.nickname), u.id
              LIMIT 20",
         )
+        .bind(Uuid::from(institution_id))
         .bind(search)
         .fetch_all(&self.pool)
         .await?;

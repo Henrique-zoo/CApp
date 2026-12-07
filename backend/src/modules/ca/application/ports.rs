@@ -35,7 +35,7 @@ pub enum AcademicCenterRepositoryError {
     Internal(String),
     /// Uma oferta solicitada deixou de existir antes da gravação do CA.
     CourseOfferUnavailable,
-    /// Uma das contas da gestão inicial não existe.
+    /// Uma das contas da gestão inicial não pertence à instituição ou está indisponível.
     InitialMemberNotFound,
     /// A conta autora do cadastro deixou de existir.
     AuthorNotFound,
@@ -135,13 +135,14 @@ pub trait AcademicCenterCreationRepository: Send + Sync {
         academic_center: NewAcademicCenter,
     ) -> Result<AcademicCenterId, AcademicCenterRepositoryError>;
 
-    /// Busca até vinte contas ativas do CApp que podem ser indicadas na gestão.
+    /// Busca até vinte contas ativas da instituição que podem ser indicadas na gestão.
     ///
     /// `search` procura um trecho literal do apelido sem distinção de caixa.
     /// A resposta vem ordenada por apelido, com o UUID como desempate.
     /// Uma falha de leitura retorna erro de repositório.
     async fn find_initial_members(
         &self,
+        institution_id: InstitutionId,
         search: &str,
     ) -> Result<Vec<InitialMemberOption>, AcademicCenterRepositoryError>;
 }
