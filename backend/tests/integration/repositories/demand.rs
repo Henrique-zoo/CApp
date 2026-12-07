@@ -4,7 +4,9 @@
 //! integridade do fórum institucional vs espaço físico, restrições CHECK e histórico de status.
 
 use crate::support::TestDatabase;
-use backend::modules::demands::application::ports::DemandNotificationRepository;
+use backend::modules::demands::application::ports::{
+    AcademicAffiliationPort, DemandNotificationRepository,
+};
 use backend::modules::demands::domain::entities::Demand;
 use backend::modules::demands::domain::entities::DemandComment;
 use backend::modules::demands::domain::entities::DemandCommentAuthorRole;
@@ -13,7 +15,9 @@ use backend::modules::demands::domain::entities::DemandNotification;
 use backend::modules::demands::domain::entities::DemandNotificationEventType;
 use backend::modules::demands::domain::entities::DemandStatus;
 use backend::modules::demands::domain::entities::DemandStatusHistoryEntry;
-use backend::modules::demands::infrastructure::PostgresDemandNotificationRepository;
+use backend::modules::demands::infrastructure::{
+    PostgresDemandNotificationRepository, PostgresDemandRepository,
+};
 use chrono::Utc;
 use sqlx::PgPool;
 use sqlx::Row;
@@ -69,6 +73,79 @@ async fn create_test_user(pool: &PgPool, firebase_uid: &str) -> Uuid {
 
     id
 }
+
+#[tokio::test]
+async fn affiliation_uses_registered_courses_and_the_centers_institution() {
+    let db = TestDatabase::new().await;
+    let institution = create_test_institution(&db.pool, "Instituição de demandas").await;
+    let other_institution = create_test_institution(&db.pool, "Outra instituição").await;
+    let center = create_test_ca(&db.pool, institution, "CA sem nome de curso", "CACC").await;
+    sqlx::query(
+        "INSERT INTO academic_center_course (academic_center_id, course_name)
+         VALUES ($1, 'Engenharia de Software')",
+    )
+    .bind(center)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+
+    let repository = PostgresDemandRepository::new(db.pool.clone());
+    for (suffix, institution_id) in [("local", institution), ("externo", other_institution)] {
+        let user = create_test_user(&db.pool, &format!("student-{suffix}")).await;
+        sqlx::query(
+            "UPDATE app_user SET nickname = $2, email = $3, current_semester = 3,
+                institution_entry_semester = '2025.1', profile_completed_at = now(),
+                status = 'active' WHERE id = $1",
+        )
+        .bind(user)
+        .bind(format!("Estudante {suffix}"))
+        .bind(format!("{suffix}@example.edu"))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+        let identity = sqlx::query_as::<_, (Uuid, Uuid)>(
+            "SELECT microsoft_tenant_id, microsoft_student_group_id
+             FROM institution WHERE id = $1",
+        )
+        .bind(institution_id)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO institutional_verification (
+                user_id, microsoft_object_id, institution_id, microsoft_tenant_id,
+                microsoft_student_group_id, student_membership_confirmed,
+                checked_at, expires_at, course_name
+            ) VALUES ($1, $2, $3, $4, $5, TRUE,
+                      now() - interval '1 hour', now() + interval '1 day',
+                      'Engenharia de Software')",
+        )
+        .bind(user)
+        .bind(Uuid::new_v4())
+        .bind(institution_id)
+        .bind(identity.0)
+        .bind(identity.1)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+        let affiliation = repository.get_affiliation(user, center).await.unwrap();
+        assert_eq!(
+            affiliation.ca_represented_courses,
+            vec!["Engenharia de Software".to_owned()],
+        );
+        assert_eq!(
+            affiliation.has_active_student_membership,
+            institution_id == institution,
+        );
+        assert_eq!(
+            affiliation.student_course.is_some(),
+            institution_id == institution,
+        );
+    }
+    db.close().await;
+}
+
 #[tokio::test]
 async fn should_persist_and_retrieve_physical_space_demand_and_reconstitute() {
     let db = TestDatabase::new().await;

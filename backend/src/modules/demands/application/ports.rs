@@ -130,30 +130,23 @@ impl AcademicAffiliation {
     ///
     /// A comparação normaliza espaços e não diferencia maiúsculas e minúsculas.
     pub fn ca_represents_course(&self, course_name: &str) -> bool {
-        let target = course_name.trim();
+        let target = course_name
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
         if target.is_empty() {
             return false;
         }
 
-        // Correspondência direta ignorando caixa
-        if self
-            .ca_represented_courses
-            .iter()
-            .any(|c| c.trim().eq_ignore_ascii_case(target))
-        {
-            return true;
-        }
-
-        // Correspondência por continuação semântica
-        let target_lower = target.to_lowercase();
-        for rep in &self.ca_represented_courses {
-            let rep_lower = rep.trim().to_lowercase();
-            if rep_lower.contains(&target_lower) || target_lower.contains(&rep_lower) {
-                return true;
-            }
-        }
-
-        false
+        self.ca_represented_courses.iter().any(|represented| {
+            represented
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase()
+                == target
+        })
     }
 }
 /// Contrato para verificação de vínculo estudantil e representação do curso pelo CA.
@@ -265,5 +258,26 @@ impl DemandNotificationRepository for NoopNotificationRepository {
         _notification: &DemandNotification,
     ) -> Result<(), DemandRepositoryError> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AcademicAffiliation;
+
+    #[test]
+    fn represented_course_requires_the_registered_course_name() {
+        let affiliation = AcademicAffiliation::new(
+            true,
+            true,
+            true,
+            Some("Engenharia de Software".to_owned()),
+            vec!["Engenharia de Software".to_owned()],
+            false,
+        );
+
+        assert!(affiliation.ca_represents_course("  engenharia  de software "));
+        assert!(!affiliation.ca_represents_course("Software"));
+        assert!(!affiliation.ca_represents_course("Engenharia de Software Aplicada"));
     }
 }

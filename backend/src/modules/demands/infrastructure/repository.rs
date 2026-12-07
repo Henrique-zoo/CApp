@@ -557,7 +557,7 @@ impl AcademicAffiliationPort for PostgresDemandRepository {
         academic_center_id: Uuid,
     ) -> Result<AcademicAffiliation, AffiliationError> {
         let ca_row = sqlx::query(
-            "SELECT name, acronym, status
+            "SELECT institution_id, status
              FROM academic_center
              WHERE id = $1",
         )
@@ -577,53 +577,32 @@ impl AcademicAffiliationPort for PostgresDemandRepository {
             });
         };
 
-        let ca_name: String = ca.get("name");
-        let ca_acronym: Option<String> = ca.get("acronym");
+        let institution_id: Uuid = ca.get("institution_id");
         let ca_status: String = ca.get("status");
 
         let academic_center_exists = true;
         let academic_center_active = ca_status == "active";
 
-        // Mapeamento de cursos representados pelo Centro Acadêmico
-        let mut represented_courses = Vec::new();
-        represented_courses.push(ca_name.clone());
-
-        // Extrai curso a partir do nome padrão (ex: "Centro Acadêmico de Ciência da Computação")
-        if let Some(course) = ca_name.strip_prefix("Centro Acadêmico de ") {
-            represented_courses.push(course.trim().to_string());
-        } else if let Some(course) = ca_name.strip_prefix("Centro Acadêmico do ") {
-            represented_courses.push(course.trim().to_string());
-        } else if let Some(course) = ca_name.strip_prefix("Centro Acadêmico da ") {
-            represented_courses.push(course.trim().to_string());
-        } else if let Some(course) = ca_name.strip_prefix("CA de ") {
-            represented_courses.push(course.trim().to_string());
-        } else if let Some(course) = ca_name.strip_prefix("CA do ") {
-            represented_courses.push(course.trim().to_string());
-        } else if let Some(course) = ca_name.strip_prefix("CA da ") {
-            represented_courses.push(course.trim().to_string());
-        }
-
-        // Casos didáticos e siglas conhecidas
-        if let Some(ref acr) = ca_acronym {
-            let acr_upper = acr.trim().to_uppercase();
-            if acr_upper == "CAER" {
-                represented_courses.push("Engenharia de Redes".to_string());
-                represented_courses.push("Engenharia de Redes de Comunicação".to_string());
-            } else if acr_upper == "CACC" || acr_upper == "CACOMP" {
-                represented_courses.push("Ciência da Computação".to_string());
-                represented_courses.push("Computação".to_string());
-                represented_courses.push("Licenciatura em Computação".to_string());
-            }
-        }
+        let represented_courses = sqlx::query_scalar::<_, String>(
+            "SELECT course_name FROM academic_center_course
+             WHERE academic_center_id = $1 ORDER BY course_name",
+        )
+        .bind(academic_center_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AffiliationError::Internal(e.to_string()))?;
 
         // Consulta usuário e evidência institucional
         let user_row = sqlx::query(
-            "SELECT u.id, u.status, v.student_membership_confirmed, v.course_name, v.expires_at
+            "SELECT u.id, u.status::text AS status, v.student_membership_confirmed,
+                    v.course_name, v.checked_at, v.expires_at
              FROM app_user u
-             LEFT JOIN institutional_verification v ON v.user_id = u.id
+             LEFT JOIN institutional_verification v
+               ON v.user_id = u.id AND v.institution_id = $2
              WHERE u.id = $1",
         )
         .bind(author_id)
+        .bind(institution_id)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| AffiliationError::Internal(e.to_string()))?;
@@ -641,10 +620,15 @@ impl AcademicAffiliationPort for PostgresDemandRepository {
 
         let student_confirmed: Option<bool> = user.get("student_membership_confirmed");
         let student_course: Option<String> = user.get("course_name");
+        let checked_at: Option<DateTime<Utc>> = user.get("checked_at");
         let expires_at: Option<DateTime<Utc>> = user.get("expires_at");
+        let user_status: String = user.get("status");
+        let now = Utc::now();
 
-        let has_active_student_membership =
-            student_confirmed.unwrap_or(false) && expires_at.is_some_and(|exp| exp > Utc::now());
+        let has_active_student_membership = user_status == "active"
+            && student_confirmed.unwrap_or(false)
+            && checked_at.is_some_and(|checked| checked <= now)
+            && expires_at.is_some_and(|exp| exp > now);
 
         let is_ca_manager = repository::has_management_permission(
             &self.pool,
