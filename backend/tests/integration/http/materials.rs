@@ -307,6 +307,113 @@ async fn materials_authorize_publish_and_read_by_ca() {
 }
 
 #[tokio::test]
+async fn materials_accept_active_management_role_and_stop_after_revocation() {
+    let db = TestDatabase::new().await;
+    let data = Fixture::new(
+        &db.pool,
+        ["Computação", "Matemática"],
+        ["Cálculo I", "Álgebra"],
+    )
+    .await;
+    let management = Uuid::new_v4();
+    let role = Uuid::new_v4();
+    let assignment = Uuid::new_v4();
+    sqlx::query("INSERT INTO academic_center_management (id) VALUES ($1)")
+        .bind(management)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO academic_center_mandate
+            (academic_center_id, management_id, created_by_id, start_date, end_date)
+         VALUES ($1, $2, $3, current_date - 1, current_date + 1)",
+    )
+    .bind(data.ca[0])
+    .bind(management)
+    .bind(data.author.id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO academic_center_role
+            (id, academic_center_id, name, is_standard, is_mandatory,
+             permissions, created_at, updated_at)
+         VALUES ($1, $2, 'Materiais', FALSE, FALSE,
+                 ARRAY['materials:manage'], now(), now())",
+    )
+    .bind(role)
+    .bind(data.ca[0])
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO academic_center_role_assignment
+            (id, management_id, user_id, academic_center_id, role_id,
+             member_name, role_name, is_active, assigned_at)
+         VALUES ($1, $2, $3, $4, $5, 'Publicador', 'Materiais', TRUE, now())",
+    )
+    .bind(assignment)
+    .bind(management)
+    .bind(data.students[0].id)
+    .bind(data.ca[0])
+    .bind(role)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+
+    let api = HttpFixture::new(&db).await;
+    let contexts = api
+        .json(
+            api.request("GET", "/materials/contexts", data.students[0])
+                .body(Body::empty())
+                .unwrap(),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(contexts[0]["canPublish"], true);
+    let path = format!("/academic-centers/{}/materials", data.ca[0]);
+    let input = json!({
+        "title": "Resumo", "description": "", "disciplineId": data.discipline[0],
+        "content": {"type": "external_link", "url": "https://exemplo.edu.br/resumo"}
+    });
+    api.link(
+        &path,
+        data.students[0],
+        Uuid::new_v4(),
+        input.clone(),
+        StatusCode::OK,
+    )
+    .await;
+
+    sqlx::query(
+        "UPDATE academic_center_role_assignment
+         SET is_active = FALSE, revoked_at = now() WHERE id = $1",
+    )
+    .bind(assignment)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let contexts = api
+        .json(
+            api.request("GET", "/materials/contexts", data.students[0])
+                .body(Body::empty())
+                .unwrap(),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(contexts[0]["canPublish"], false);
+    api.link(
+        &path,
+        data.students[0],
+        Uuid::new_v4(),
+        input,
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    db.close().await;
+}
+
+#[tokio::test]
 async fn materials_serve_only_published_pdf_at_exact_limit() {
     let db = TestDatabase::new().await;
     let data = Fixture::new(

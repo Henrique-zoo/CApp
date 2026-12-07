@@ -352,8 +352,11 @@ A publicação registra a autoria usando o ID interno da conta autenticada.
 ### Preparar um CA para publicar
 
 Cadastre disciplinas da grade atendida pelo CA e conceda a capacidade de
-publicação à conta da gestão. A instalação mantém esses dados no PostgreSQL
-enquanto os fluxos administrativos gerais das #52, #117 e #118 são integrados.
+publicação à conta da gestão. Nos CAs com cargos, atribua a permissão
+`materials:manage` em um cargo da gestão ativa. A concessão específica abaixo
+continua disponível para CAs configurados antes da integração dos cargos.
+As disciplinas ainda são cadastradas no PostgreSQL enquanto os fluxos
+administrativos gerais das #52, #117 e #118 são integrados.
 No `psql`, use UUIDs de CAs, disciplinas e contas da instalação:
 
 ```sql
@@ -366,13 +369,13 @@ VALUES (:'ca_id', :'account_id')
 ON CONFLICT DO NOTHING;
 ```
 
-A remoção da concessão revoga a publicação nesse CA e preserva a autoria do
-acervo. O app mostra o botão de publicação conforme a capacidade retornada
-para a conta e o CA.
+A remoção da concessão específica revoga a publicação se a conta não tiver
+um cargo vigente com essa permissão nem autorização de autoria legada. O app
+mostra o botão conforme a capacidade retornada para a conta e o CA.
 
-A mesma concessão permite alterar a disciplina de um material publicado para
-outra do catálogo desse CA. O vínculo atual muda sem modificar o conteúdo ou
-a chave usada para reconhecer o pedido original de publicação.
+Qualquer uma dessas concessões permite alterar a disciplina de um material
+publicado para outra do catálogo desse CA. O vínculo atual muda sem alterar
+o conteúdo nem a chave usada para reconhecer o pedido original de publicação.
 
 ### Armazenar e recuperar PDFs
 

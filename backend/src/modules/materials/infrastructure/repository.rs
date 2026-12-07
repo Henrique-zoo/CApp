@@ -2,7 +2,8 @@
 //!
 //! A conta Firebase chega com UUID interno e objeto Microsoft, usados para
 //! relacionar a evidência estudantil vigente à instituição e ao CA. A capacidade
-//! de publicar vem da atribuição específica de publicador de materiais.
+//! de publicar vem da atribuição específica de publicador de materiais ou do
+//! cargo vigente da gestão do CA.
 //!
 //! O PostgreSQL confirma metadados, idempotência e classificação. O serviço
 //! grava os PDFs no storage antes de confirmar os metadados. Na publicação
@@ -42,6 +43,26 @@ const ELIGIBLE_ACCOUNT: &str = "
       AND v.microsoft_tenant_id = i.microsoft_tenant_id
       AND v.microsoft_student_group_id = i.microsoft_student_group_id
       AND v.checked_at <= clock_timestamp() AND v.expires_at > clock_timestamp()";
+
+/// Concessão de materiais em um cargo da gestão ativa do CA.
+const MATERIAL_ROLE_GRANT: &str = "
+    EXISTS (
+        SELECT 1 FROM academic_center_mandate m
+        JOIN academic_center_role_assignment a
+          ON a.management_id = m.management_id AND a.academic_center_id = c.id
+        JOIN academic_center_role r
+          ON r.id = a.role_id AND r.academic_center_id = c.id
+        WHERE m.academic_center_id = c.id AND m.status = 'active'
+          AND a.user_id = u.id AND a.is_active AND r.archived_at IS NULL
+          AND 'materials:manage' = ANY(r.permissions)
+    )";
+
+/// Antes dos cargos obrigatórios, a autoria mantém as permissões de gestão.
+const LEGACY_CREATOR_GRANT: &str = "
+    (COALESCE(c.created_by_id = u.id, FALSE) AND NOT EXISTS (
+        SELECT 1 FROM academic_center_role r
+        WHERE r.academic_center_id = c.id AND r.is_mandatory
+    ))";
 
 /// Linha persistida com metadados, variante do conteúdo e disciplina original para idempotência.
 #[derive(sqlx::FromRow)]
@@ -118,7 +139,9 @@ impl PgDatabase {
         ca_id: Option<Uuid>,
     ) -> Result<Vec<MaterialCenter>, MaterialError> {
         let query = format!(
-            "SELECT c.id, c.name, p.ca_id IS NOT NULL {ELIGIBLE_CENTERS}
+            "SELECT c.id, c.name,
+                    (p.ca_id IS NOT NULL OR {MATERIAL_ROLE_GRANT} OR {LEGACY_CREATOR_GRANT})
+             {ELIGIBLE_CENTERS}
              LEFT JOIN academic_center_material_publisher p ON p.ca_id = c.id AND p.account_id = u.id
              {ELIGIBLE_ACCOUNT} AND ($3::uuid IS NULL OR c.id = $3) ORDER BY c.name, c.id"
         );
@@ -336,7 +359,7 @@ impl MaterialRepository for PgDatabase {
 
 /// Trava as linhas da autorização com FOR SHARE e retorna a expiração da evidência.
 ///
-/// A conta, o CA, a instituição, a evidência e a designação do publicador
+/// A conta, o CA, a instituição, a evidência e a concessão de publicação
 /// permanecem estáveis durante a operação. Ausência de acesso retorna Forbidden.
 async fn lock_publisher(
     connection: &mut PgConnection,
@@ -344,9 +367,36 @@ async fn lock_publisher(
     ca_id: Uuid,
 ) -> Result<DateTime<Utc>, MaterialError> {
     let query = format!(
-        "SELECT v.expires_at {ELIGIBLE_CENTERS}
-         JOIN academic_center_material_publisher p ON p.ca_id = c.id AND p.account_id = u.id
-         {ELIGIBLE_ACCOUNT} AND c.id = $3 FOR SHARE OF c, i, u, v, p"
+        "WITH eligible AS MATERIALIZED (
+             SELECT c.id AS ca_id, u.id AS account_id, c.created_by_id, v.expires_at
+             {ELIGIBLE_CENTERS} {ELIGIBLE_ACCOUNT} AND c.id = $3
+             FOR SHARE OF c, i, u, v
+         ), publisher AS MATERIALIZED (
+             SELECT e.expires_at FROM eligible e
+             JOIN academic_center_material_publisher p
+               ON p.ca_id = e.ca_id AND p.account_id = e.account_id
+             FOR SHARE OF p
+         ), role_grant AS MATERIALIZED (
+             SELECT e.expires_at FROM eligible e
+             JOIN academic_center_mandate m
+               ON m.academic_center_id = e.ca_id AND m.status = 'active'
+             JOIN academic_center_role_assignment a
+               ON a.management_id = m.management_id AND a.academic_center_id = e.ca_id
+             JOIN academic_center_role r
+               ON r.id = a.role_id AND r.academic_center_id = e.ca_id
+             WHERE a.user_id = e.account_id AND a.is_active
+               AND r.archived_at IS NULL AND 'materials:manage' = ANY(r.permissions)
+             FOR SHARE OF m, a, r
+         )
+         SELECT expires_at FROM publisher
+         UNION ALL SELECT expires_at FROM role_grant
+         UNION ALL
+         SELECT e.expires_at FROM eligible e
+         WHERE e.created_by_id = e.account_id AND NOT EXISTS (
+             SELECT 1 FROM academic_center_role r
+             WHERE r.academic_center_id = e.ca_id AND r.is_mandatory
+         )
+         LIMIT 1"
     );
     sqlx::query_scalar(&query)
         .bind(account.id)
