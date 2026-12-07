@@ -17,7 +17,9 @@ python deploy/https/generate_certificate.py
 export BACKEND_UID="$(id -u)" BACKEND_GID="$(id -g)"
 ```
 
-Edite `.env` com os dados do projeto Firebase e do banco. Se já usava esse
+Edite `.env` com `FIREBASE_PROJECT_ID`, `FIREBASE_PROJECT_NUMBER` e
+`FIREBASE_APP_CHECK_APP_IDS` do mesmo projeto Firebase configurado no app,
+além dos dados do banco. Se já usava esse
 arquivo, confira se `BACKEND_PORT=8443` e remova as opções do antigo perfil
 HTTPS. Os caminhos padrão são `.tls/backend.crt` para o certificado público
 e `.tls/backend.key` para a chave privada. O binário exige ambos os caminhos,
@@ -49,6 +51,27 @@ O healthcheck usa o certificado público e confere o nome
 container. Consulte `docker compose logs backend` se a inicialização falhar.
 Para inspecionar o PostgreSQL, use `docker compose exec postgres psql -U capp -d capp`
 com o usuário e o banco do seu ambiente.
+
+Use um banco novo para a demonstração da branch de integração. Bancos criados
+por versões anteriores podem parar na validação de checksum do SQLx, por
+exemplo na migration `20261111210000` ao partir da `main`. Para preservar
+os dados existentes, mantenha o banco original e use um projeto Compose
+separado para a demonstração.
+
+## Cadastrar a instituição
+
+O banco novo precisa do cadastro da instituição para aceitar o primeiro
+login Microsoft. Execute da raiz com os dados fornecidos pela instituição.
+O catálogo recebe os cursos à medida que o Graph confirma os vínculos.
+
+```bash
+docker compose exec -T postgres sh -c '
+  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 "$@"
+' sh --set=institution_name='<nome da instituição>' --set=acronym='<sigla>' \
+  --set=tenant_id='<UUID do tenant Microsoft>' \
+  --set=student_group_id='<UUID do grupo de estudantes no Microsoft Entra>' \
+  < backend/seeds/institution.sql
+```
 
 ## Executar no Android
 
