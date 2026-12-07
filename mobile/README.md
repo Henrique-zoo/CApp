@@ -536,7 +536,9 @@ Com um CA selecionado no cabeçalho, o rodapé oferece **Início**, **Notícias*
 de apadrinhamento com inscrições abertas. A página **CA** apresenta a gestão
 vigente e dá acesso a FAQ, Demandas, Materiais e aos catálogos de eleições e
 apadrinhamento, conforme disponíveis para a conta. Antes de selecionar um CA,
-o rodapé oferece **Início**, **Criar** e **Conta**.
+o rodapé oferece **Início**, **Criar** e **Conta**. Com um CA selecionado,
+a ação **Criar CA** fica no cabeçalho da aba **CA** para estudantes com vínculo
+confirmado.
 
 Ao criar um CA, informe as datas do primeiro mandato, o nome opcional da
 gestão e os ocupantes dos cargos. O início do mandato pode anteceder o

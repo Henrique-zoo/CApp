@@ -1,9 +1,10 @@
-/// Navegação sem CA ativo e preenchimento dos formulários de criação.
+/// Navegação e preenchimento dos formulários de criação.
 library;
 
 import 'package:capp/src/app/app.dart';
 import 'package:capp/src/modules/ca/application/academic_center_creation.dart';
 import 'package:capp/src/modules/ca/presentation/create_academic_center_page.dart';
+import 'package:capp/src/modules/identity/identity.dart';
 import 'package:capp/src/modules/news/application/news_creation.dart';
 import 'package:capp/src/modules/news/presentation/create_news_page.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../support/account_identity_fakes.dart';
+import '../../support/identity_fakes.dart';
 
 const _centerId = UuidValue.raw('00000000-0000-0000-0000-000000000030');
 const _courseId = UuidValue.raw('00000000-0000-0000-0000-000000000031');
@@ -21,6 +23,32 @@ const _vicePresidentRoleId = UuidValue.raw(
 );
 
 void main() {
+  testWidgets('abre a criação de outro CA quando já existe um CA ativo', (
+    tester,
+  ) async {
+    var creationCalls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MainPage(
+          state: SessionSignedIn(
+            firebaseUid: 'a',
+            verification: testVerification(student: true),
+          ),
+          onSignOut: (_) async {},
+          onCreateAcademicCenter: () async => creationCalls++,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.widgetWithIcon(NavigationDestination, Icons.apartment_outlined),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Criar CA'));
+    expect(creationCalls, 1);
+  });
+
   testWidgets(
     'sem CA, o criador pode indicar outra conta e ficar fora da gestão',
     (tester) async {
