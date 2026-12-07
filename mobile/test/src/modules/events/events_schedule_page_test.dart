@@ -198,6 +198,7 @@ void main() {
     int? maxCapacity = 50,
     int confirmedRegistrations = 10,
     DateTime? registrationDeadline,
+    bool? registered,
   }) => PublishedEvent(
     id: id,
     academicCenterId: caId,
@@ -221,6 +222,7 @@ void main() {
     publishedAt: status == EventPublicationStatus.published
         ? DateTime.utc(2026, 11, 20, 10)
         : null,
+    registered: registered,
   );
 
   Widget wrapWithTheme(Widget home) => MaterialApp(
@@ -472,6 +474,33 @@ void main() {
       expect(find.text('Cancelamento realizado com sucesso.'), findsOneWidget);
     },
   );
+
+  testWidgets('recupera a inscrição confirmada ao reabrir a agenda', (
+    tester,
+  ) async {
+    final event = buildEvent(
+      id: const UuidValue.raw('660e8400-e29b-41d4-a716-446655440512'),
+      caId: caComputacao.id,
+      title: 'Oficina com inscrição anterior',
+      registered: true,
+    );
+    final gateway = _FakeEventsGateway()..eventsByCa[caComputacao.id] = [event];
+    final controller = EventsScheduleController(
+      gateway: gateway,
+      academicCenters: [caComputacao],
+    );
+
+    await tester.pumpWidget(
+      wrapWithTheme(EventsSchedulePage(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.isRegisteredIn(event.id), isTrue);
+
+    await tester.tap(find.text(event.title));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancelar inscrição'), findsOneWidget);
+    expect(gateway.registerCalls, 0);
+  });
 
   testWidgets(
     'desabilita botão com "Vagas esgotadas" quando o evento atingiu lotação máxima',

@@ -226,6 +226,9 @@ pub struct EventResponse {
     pub registration_opens_at: Option<DateTime<Utc>>,
     /// Prazo opcional de inscrição.
     pub registration_deadline: Option<DateTime<Utc>>,
+    /// Inscrição ativa da própria conta, nas consultas autenticadas da agenda.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub registered: Option<bool>,
 }
 /// Alias semântico para a resposta de detalhes de um evento publicado.
 pub type EventDetailResponse = EventResponse;
@@ -260,6 +263,7 @@ impl EventResponse {
             has_available_spots,
             registration_opens_at: policy.opens_at(),
             registration_deadline: policy.closes_at(),
+            registered: None,
         }
     }
 }

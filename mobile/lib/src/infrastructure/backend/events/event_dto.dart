@@ -147,6 +147,7 @@ final class EventDto {
     required this.publishedAt,
     required this.createdAt,
     required this.updatedAt,
+    this.registered,
   });
 
   final UuidValue id;
@@ -168,6 +169,7 @@ final class EventDto {
   final DateTime? publishedAt;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final bool? registered;
 
   /// Desserializa um objeto JSON de evento validando tipos e formatos obrigatórios.
   factory EventDto.fromJson(Map<String, dynamic> json) {
@@ -193,6 +195,7 @@ final class EventDto {
     final publishedAtRaw = json['published_at'];
     final createdAtRaw = json['created_at'];
     final updatedAtRaw = json['updated_at'];
+    final registered = json['registered'];
 
     if (idRaw is! String ||
         caIdRaw is! String ||
@@ -213,7 +216,8 @@ final class EventDto {
             registrationDeadlineRaw is! String) ||
         (publishedAtRaw != null && publishedAtRaw is! String) ||
         (createdAtRaw != null && createdAtRaw is! String) ||
-        (updatedAtRaw != null && updatedAtRaw is! String)) {
+        (updatedAtRaw != null && updatedAtRaw is! String) ||
+        (registered != null && registered is! bool)) {
       throw const FormatException('Contrato JSON de evento inválido.');
     }
 
@@ -257,6 +261,7 @@ final class EventDto {
       updatedAt: updatedAtRaw == null
           ? parsedStartsAt
           : DateTime.parse(updatedAtRaw as String).toUtc(),
+      registered: registered as bool?,
     );
   }
 
@@ -273,6 +278,7 @@ final class EventDto {
     'requires_registration': requiresRegistration,
     'max_capacity': maxCapacity,
     'confirmed_registrations': confirmedRegistrations,
+    if (registered != null) 'registered': registered,
     'remaining_spots': remainingSpots,
     'has_available_spots': hasAvailableSpots,
     'registration_deadline': registrationDeadline?.toUtc().toIso8601String(),

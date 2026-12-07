@@ -283,6 +283,7 @@ final class PublishedEvent {
     required this.hasAvailableSpots,
     required this.registrationDeadline,
     required this.publishedAt,
+    this.registered,
   });
 
   final UuidValue id;
@@ -306,6 +307,9 @@ final class PublishedEvent {
   final bool hasAvailableSpots;
   final DateTime? registrationDeadline;
   final DateTime? publishedAt;
+
+  /// Inscrição ativa da conta atual, quando a consulta da agenda a informou.
+  final bool? registered;
 
   /// Indica se o evento está efetivamente publicado.
   bool get isPublished => status.isVisibleInSchedule;
@@ -387,6 +391,7 @@ final class PublishedEvent {
       hasAvailableSpots: nextHasSpots,
       registrationDeadline: registrationDeadline,
       publishedAt: publishedAt,
+      registered: registered,
     );
   }
 }

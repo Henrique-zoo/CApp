@@ -67,7 +67,9 @@ void main() {
       final dio = createTestDio(
         FakeHttpAdapter((options) {
           captured = options;
-          return jsonTestResponse([sampleEventJson()]);
+          return jsonTestResponse([
+            {...sampleEventJson(), 'registered': true},
+          ]);
         }),
       );
 
@@ -77,11 +79,14 @@ void main() {
       expect(captured?.path, '/api/v1/academic-centers/${caId.uuid}/events');
       expect(captured?.queryParameters['only_published'], isTrue);
       expect(captured?.headers['X-Academic-Center-Id'], caId.uuid);
+      expect(captured?.extra['firebaseAuth'], isTrue);
+      expect(captured?.extra['firebaseAppCheck'], isTrue);
       expect(events, hasLength(1));
       expect(events.single.id, eventId);
       expect(events.single.academicCenterId, caId);
       expect(events.single.title, 'Palestra de IA');
       expect(events.single.remainingSpots, 88);
+      expect(events.single.registered, isTrue);
     },
   );
 
@@ -108,6 +113,8 @@ void main() {
       );
       expect(detail.title, 'Mudança de sala');
       expect(detail.description, 'A palestra acontecerá no auditório 2.');
+      expect(captured?.extra['firebaseAuth'], isTrue);
+      expect(captured?.extra['firebaseAppCheck'], isTrue);
     },
   );
 

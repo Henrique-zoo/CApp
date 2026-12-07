@@ -1493,6 +1493,66 @@ paths:
         "409":
           description: O estado ou a revisão da notícia mudou.
 
+  /api/v1/academic-centers/{caId}/events:
+    get:
+      operationId: listCenterEvents
+      tags: [Eventos]
+      summary: Lista os eventos de um Centro Acadêmico
+      security:
+        - FirebaseAppCheck: []
+        - FirebaseAppCheck: []
+          FirebaseIdToken: []
+      parameters:
+        - in: path
+          name: caId
+          required: true
+          schema: {type: string, format: uuid}
+        - in: query
+          name: only_published
+          description: Informe false com permissão de gestão para incluir eventos fora da agenda publicada.
+          schema: {type: boolean, default: true}
+      responses:
+        "200":
+          description: Eventos do CA. Se autenticada, a conta recebe o estado da própria inscrição em cada evento.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CenterEvent"
+        "403":
+          description: App Check recusado ou falta de permissão para consultar a gestão.
+
+  /api/v1/academic-centers/{caId}/events/{eventId}:
+    get:
+      operationId: getCenterEvent
+      tags: [Eventos]
+      summary: Consulta um evento publicado de um Centro Acadêmico
+      security:
+        - FirebaseAppCheck: []
+        - FirebaseAppCheck: []
+          FirebaseIdToken: []
+      parameters:
+        - in: path
+          name: caId
+          required: true
+          schema: {type: string, format: uuid}
+        - in: path
+          name: eventId
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Evento publicado. Se autenticada, a conta recebe o estado da própria inscrição.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CenterEvent"
+        "403":
+          description: App Check recusado.
+        "404":
+          description: Evento publicado indisponível no CA informado.
+
   /api/v1/events/{id}/review:
     post:
       operationId: reviewEventRevision
@@ -6196,6 +6256,29 @@ components:
         microsoft.com vinculada. Enviar um único Authorization: Bearer <ID_TOKEN>.
         O access token Microsoft é enviado separadamente no corpo da verificação.
   schemas:
+    CenterEvent:
+      type: object
+      required: [id, academic_center_id, author_id, title, description, location, starts_at, ends_at, status, revision, requires_registration, max_capacity, remaining_spots, has_available_spots, registration_opens_at, registration_deadline]
+      properties:
+        id: {type: string, format: uuid}
+        academic_center_id: {type: string, format: uuid}
+        author_id: {type: string, format: uuid}
+        title: {type: string}
+        description: {type: string}
+        location: {type: string}
+        starts_at: {type: string, format: date-time}
+        ends_at: {type: string, format: date-time}
+        status: {type: string, enum: [draft, pending_review, published, rejected, cancelled]}
+        revision: {type: integer, minimum: 1}
+        requires_registration: {type: boolean}
+        max_capacity: {type: [integer, "null"], minimum: 1}
+        remaining_spots: {type: [integer, "null"], minimum: 0}
+        has_available_spots: {type: boolean}
+        registration_opens_at: {type: [string, "null"], format: date-time}
+        registration_deadline: {type: [string, "null"], format: date-time}
+        registered:
+          description: Inscrição ativa da própria conta. O campo é omitido quando a consulta não usa Firebase Auth.
+          type: boolean
     EditorialDecision:
       type: object
       required: [revision, approved]

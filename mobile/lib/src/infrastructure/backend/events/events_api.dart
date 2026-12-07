@@ -29,9 +29,7 @@ final class EventsApi {
       queryParameters: {'only_published': onlyPublished},
       options: Options(
         headers: {'X-Academic-Center-Id': academicCenterId.uuid},
-        extra: onlyPublished
-            ? null
-            : const {'firebaseAuth': true, 'firebaseAppCheck': true},
+        extra: const {'firebaseAuth': true, 'firebaseAppCheck': true},
         followRedirects: false,
       ),
     );
@@ -62,6 +60,7 @@ final class EventsApi {
       '/api/v1/academic-centers/${academicCenterId.uuid}/events/${eventId.uuid}',
       options: Options(
         headers: {'X-Academic-Center-Id': academicCenterId.uuid},
+        extra: const {'firebaseAuth': true, 'firebaseAppCheck': true},
         followRedirects: false,
       ),
     );

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use axum::{
     Json,
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, StatusCode, header::CACHE_CONTROL},
     response::{IntoResponse, Response},
 };
 use uuid::Uuid;
@@ -151,33 +151,47 @@ pub async fn create_event_handler(
 async fn response_event<R: EventRepository>(
     repo: &R,
     event: Event,
+    requester: Option<AuthenticatedUser>,
 ) -> Result<EventResponse, EventApplicationError> {
-    let count = repo
-        .list_registrations_by_event(event.id())
-        .await?
+    let registrations = repo.list_registrations_by_event(event.id()).await?;
+    let count = registrations
         .iter()
         .filter(|registration| registration.is_active())
         .count();
-    Ok(EventDetailResponse::with_registration_count(
+    let mut response = EventDetailResponse::with_registration_count(
         event,
         u32::try_from(count).unwrap_or(u32::MAX),
-    ))
+    );
+    response.registered = requester.map(|actor| {
+        registrations.iter().any(|registration| {
+            registration.participant_id() == actor.user_id && registration.is_active()
+        })
+    });
+    Ok(response)
 }
 
-async fn respond_events<R: EventRepository>(repo: &R, events: Vec<Event>) -> Response {
+async fn respond_events<R: EventRepository>(
+    repo: &R,
+    events: Vec<Event>,
+    requester: Option<AuthenticatedUser>,
+) -> Response {
     let mut response = Vec::with_capacity(events.len());
     for event in events {
-        match response_event(repo, event).await {
+        match response_event(repo, event, requester).await {
             Ok(event) => response.push(event),
             Err(error) => return map_application_error(error),
         }
     }
-    Json(response).into_response()
+    ([(CACHE_CONTROL, "private, no-store")], Json(response)).into_response()
 }
 
-async fn respond_event<R: EventRepository>(repo: &R, event: Event) -> Response {
-    match response_event(repo, event).await {
-        Ok(event) => Json(event).into_response(),
+async fn respond_event<R: EventRepository>(
+    repo: &R,
+    event: Event,
+    requester: Option<AuthenticatedUser>,
+) -> Response {
+    match response_event(repo, event, requester).await {
+        Ok(event) => ([(CACHE_CONTROL, "private, no-store")], Json(event)).into_response(),
         Err(error) => map_application_error(error),
     }
 }
@@ -186,16 +200,13 @@ async fn require_management_access(
     state: &AppState,
     actor: Option<AuthenticatedUser>,
     ca_id: Option<Uuid>,
-) -> Result<(), Response> {
+) -> Result<(), EventApplicationError> {
     let Some((actor, ca_id)) = actor.zip(ca_id) else {
-        return Err(map_application_error(
-            EventApplicationError::PermissionDenied,
-        ));
+        return Err(EventApplicationError::PermissionDenied);
     };
     authorized_service(state)
         .require_management_access(actor.user_id, ca_id)
         .await
-        .map_err(map_application_error)
 }
 
 /// Handler `GET /api/v1/events?ca_id={ca_id}` para listar eventos publicados filtrados pelo CA ativo.
@@ -206,10 +217,10 @@ pub async fn list_published_events_handler(
     Query(params): Query<ListEventsQueryParams>,
 ) -> Response {
     if !params.should_filter_only_published()
-        && let Err(response) =
+        && let Err(error) =
             require_management_access(&state, actor, extract_active_ca_id(&params, &headers)).await
     {
-        return response;
+        return map_application_error(error);
     }
     let repo = Arc::new(repository(&state));
     execute_list_published_events(repo, &params, &headers).await
@@ -231,12 +242,12 @@ async fn execute_list_published_events<R: EventRepository>(
         let use_case = ListPublishedEventsByCaUseCase::new(Arc::clone(&repo));
         let query = ListPublishedEventsByCaQuery::new(ca_id);
         match use_case.execute(query).await {
-            Ok(events) => respond_events(repo.as_ref(), events).await,
+            Ok(events) => respond_events(repo.as_ref(), events, None).await,
             Err(error) => map_application_error(error),
         }
     } else {
         match repo.list_by_academic_center(ca_id, false).await {
-            Ok(events) => respond_events(repo.as_ref(), events).await,
+            Ok(events) => respond_events(repo.as_ref(), events, None).await,
             Err(error) => map_application_error(error),
         }
     }
@@ -253,10 +264,10 @@ pub async fn get_event_handler(
     Query(params): Query<ListEventsQueryParams>,
 ) -> Response {
     if !params.should_filter_only_published()
-        && let Err(response) =
+        && let Err(error) =
             require_management_access(&state, actor, extract_active_ca_id(&params, &headers)).await
     {
-        return response;
+        return map_application_error(error);
     }
     let repo = repository(&state);
     execute_get_event_by_id(repo, id, &params, &headers).await
@@ -277,7 +288,7 @@ async fn execute_get_event_by_id<R: EventRepository + Clone>(
             None => GetPublishedEventDetailQuery::new(id),
         };
         match use_case.execute(query).await {
-            Ok(event) => respond_event(&repo, event).await,
+            Ok(event) => respond_event(&repo, event, None).await,
             Err(error) => map_application_error(error),
         }
     } else {
@@ -288,7 +299,7 @@ async fn execute_get_event_by_id<R: EventRepository + Clone>(
             only_published: false,
         };
         match service.get_event_by_id(query).await {
-            Ok(event) => respond_event(&repo, event).await,
+            Ok(event) => respond_event(&repo, event, None).await,
             Err(error) => map_application_error(error),
         }
     }
@@ -396,7 +407,7 @@ pub async fn review_event_handler(
         reason: payload.reason,
     };
     match authorized_service(&state).review_event(command).await {
-        Ok(event) => respond_event(&repository(&state), event).await,
+        Ok(event) => respond_event(&repository(&state), event, None).await,
         Err(error) => map_application_error(error),
     }
 }
@@ -409,24 +420,25 @@ pub async fn list_ca_events_handler(
     Query(params): Query<ListEventsQueryParams>,
 ) -> Response {
     if !params.should_filter_only_published()
-        && let Err(response) = require_management_access(&state, actor, Some(ca_id)).await
+        && let Err(error) = require_management_access(&state, actor, Some(ca_id)).await
     {
-        return response;
+        return map_application_error(error);
     }
     let repo = repository(&state);
-    execute_list_ca_events(repo, ca_id, &params).await
+    execute_list_ca_events(repo, ca_id, &params, actor).await
 }
 async fn execute_list_ca_events<R: EventRepository + Clone>(
     repo: R,
     ca_id: Uuid,
     params: &ListEventsQueryParams,
+    requester: Option<AuthenticatedUser>,
 ) -> Response {
     let only_published = params.should_filter_only_published();
     if only_published {
         let use_case = ListPublishedEventsByCaUseCase::new(Arc::new(repo.clone()));
         let query = ListPublishedEventsByCaQuery::new(ca_id);
         match use_case.execute(query).await {
-            Ok(events) => respond_events(&repo, events).await,
+            Ok(events) => respond_events(&repo, events, requester).await,
             Err(error) => map_application_error(error),
         }
     } else {
@@ -436,7 +448,7 @@ async fn execute_list_ca_events<R: EventRepository + Clone>(
             only_published: false,
         };
         match service.list_ca_events(query).await {
-            Ok(events) => respond_events(&repo, events).await,
+            Ok(events) => respond_events(&repo, events, requester).await,
             Err(error) => map_application_error(error),
         }
     }
@@ -444,21 +456,23 @@ async fn execute_list_ca_events<R: EventRepository + Clone>(
 /// Handler `GET /api/v1/academic-centers/{ca_id}/events/{id}` para consultar detalhes de um evento publicado de um CA específico.
 pub async fn get_ca_event_detail_handler(
     State(state): State<AppState>,
+    actor: Option<AuthenticatedUser>,
     Path((ca_id, id)): Path<(Uuid, Uuid)>,
 ) -> Response {
     let repo = Arc::new(repository(&state));
-    execute_get_ca_event_detail(repo, ca_id, id).await
+    execute_get_ca_event_detail(repo, ca_id, id, actor).await
 }
 async fn execute_get_ca_event_detail<R: EventRepository>(
     repo: Arc<R>,
     ca_id: Uuid,
     id: Uuid,
+    requester: Option<AuthenticatedUser>,
 ) -> Response {
     let use_case = GetPublishedEventDetailUseCase::new(Arc::clone(&repo));
     let query = GetPublishedEventDetailQuery::for_academic_center(id, ca_id);
 
     match use_case.execute(query).await {
-        Ok(event) => respond_event(repo.as_ref(), event).await,
+        Ok(event) => respond_event(repo.as_ref(), event, requester).await,
         Err(error) => map_application_error(error),
     }
 }
@@ -628,9 +642,10 @@ mod tests {
                 "/api/v1/academic-centers/{ca_id}/events",
                 get(
                     |State(repo): State<Arc<InMemoryEventRepository>>,
+                     actor: Option<AuthenticatedUser>,
                      Path(ca_id): Path<Uuid>,
                      Query(params): Query<ListEventsQueryParams>| async move {
-                        execute_list_ca_events(repo.as_ref().clone(), ca_id, &params).await
+                        execute_list_ca_events(repo.as_ref().clone(), ca_id, &params, actor).await
                     },
                 ),
             )
@@ -638,8 +653,9 @@ mod tests {
                 "/api/v1/academic-centers/{ca_id}/events/{id}",
                 get(
                     |State(repo): State<Arc<InMemoryEventRepository>>,
+                     actor: Option<AuthenticatedUser>,
                      Path((ca_id, id)): Path<(Uuid, Uuid)>| async move {
-                        execute_get_ca_event_detail(repo, ca_id, id).await
+                        execute_get_ca_event_detail(repo, ca_id, id, actor).await
                     },
                 ),
             )
@@ -921,6 +937,36 @@ mod tests {
         assert_eq!(registration.participant_id, student);
         assert_eq!(registration.status, RegistrationStatus::Registered);
         assert!(registration.cancelled_at.is_none());
+
+        let agenda = format!("/api/v1/academic-centers/{ca_cc}/events");
+        let detail = format!("{agenda}/{}", published.id());
+        for (uri, requester, expected) in [
+            (agenda.as_str(), Some(student), Some(true)),
+            (detail.as_str(), Some(student), Some(true)),
+            (detail.as_str(), Some(Uuid::new_v4()), Some(false)),
+            (detail.as_str(), None, None),
+        ] {
+            let mut request = Request::builder().uri(uri);
+            if let Some(user_id) = requester {
+                request = request.header("X-User-Id", user_id.to_string());
+            }
+            let response = app
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let event = if uri == agenda {
+                serde_json::from_slice::<Vec<EventResponse>>(&body)
+                    .unwrap()
+                    .remove(0)
+            } else {
+                serde_json::from_slice::<EventResponse>(&body).unwrap()
+            };
+            assert_eq!(event.registered, expected);
+            assert_eq!(event.remaining_spots, published.remaining_spots(1));
+        }
 
         // 2. DELETE /api/v1/academic-centers/{ca_id}/events/{id}/registrations -> 200 OK
         let cancel_res = app

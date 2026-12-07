@@ -54,6 +54,7 @@ final class EventsScheduleController extends ChangeNotifier {
   bool _isSavingEvent = false;
   EventQueryException? _error;
   int _loadGeneration = 0;
+  int _registrationRevision = 0;
   bool _disposed = false;
 
   @override
@@ -142,6 +143,7 @@ final class EventsScheduleController extends ChangeNotifier {
     }
 
     final generation = ++_loadGeneration;
+    final registrationRevision = _registrationRevision;
     _isLoading = true;
     _error = null;
     notifyListeners();
@@ -155,6 +157,9 @@ final class EventsScheduleController extends ChangeNotifier {
       final sameCa = fetched
           .where((event) => event.academicCenterId == activeCa.id)
           .toList(growable: false);
+      for (final event in sameCa) {
+        _restoreRegistration(event, registrationRevision);
+      }
 
       _events = List.unmodifiable(sameCa.where((event) => event.isPublished));
       _draftEvents = canManageActiveAcademicCenter
@@ -221,6 +226,7 @@ final class EventsScheduleController extends ChangeNotifier {
       return cachedDraft;
     }
 
+    final registrationRevision = _registrationRevision;
     final detail = await _gateway.getPublishedDetail(
       academicCenterId: activeCa.id,
       eventId: eventId,
@@ -233,6 +239,7 @@ final class EventsScheduleController extends ChangeNotifier {
       );
     }
 
+    _restoreRegistration(detail, registrationRevision);
     _upsertEvent(detail);
     return detail;
   }
@@ -392,6 +399,7 @@ final class EventsScheduleController extends ChangeNotifier {
       rethrow;
     } finally {
       _isSubmittingRegistration = false;
+      _registrationRevision++;
       notifyListeners();
     }
   }
@@ -449,7 +457,18 @@ final class EventsScheduleController extends ChangeNotifier {
       rethrow;
     } finally {
       _isSubmittingRegistration = false;
+      _registrationRevision++;
       notifyListeners();
+    }
+  }
+
+  void _restoreRegistration(PublishedEvent event, int revision) {
+    if (revision != _registrationRevision || _isSubmittingRegistration) return;
+    if (event.registered == true) {
+      _registeredEventIds.add(event.id);
+    } else if (event.registered == false) {
+      _registeredEventIds.remove(event.id);
+      _registrationsByEventId.remove(event.id);
     }
   }
 

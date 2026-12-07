@@ -280,6 +280,7 @@ final class BackendEventsGateway implements EventsGateway {
     hasAvailableSpots: dto.hasAvailableSpots,
     registrationDeadline: dto.registrationDeadline,
     publishedAt: dto.publishedAt,
+    registered: dto.registered,
   );
 
   EventRegistrationRecord _mapRegistrationDtoToDomain(
