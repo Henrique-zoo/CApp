@@ -381,7 +381,7 @@ async fn materials_accept_active_management_role_and_stop_after_revocation() {
         data.students[0],
         Uuid::new_v4(),
         input.clone(),
-        StatusCode::OK,
+        StatusCode::CREATED,
     )
     .await;
 

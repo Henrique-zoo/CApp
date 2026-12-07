@@ -183,6 +183,7 @@ async fn should_discard_unsaved_transaction_and_release_the_lock() {
         .expect("lock should be released after discarding the transaction")
         .unwrap();
     assert!(relocked.is_some());
+    drop(relocked);
 
     db.close().await;
 }

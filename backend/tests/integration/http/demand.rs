@@ -211,13 +211,15 @@ async fn create_test_context(
     .await
     .expect("should insert institution");
 
-    let user_id = Uuid::new_v4();
-    sqlx::query("INSERT INTO app_user (id, firebase_uid, status) VALUES ($1, $2, 'incomplete')")
-        .bind(user_id)
-        .bind(user_firebase_uid)
-        .execute(pool)
-        .await
-        .expect("should insert app_user");
+    let user_id = create_test_student(
+        pool,
+        institution_id,
+        user_firebase_uid,
+        object_id,
+        is_student,
+        course_name,
+    )
+    .await;
 
     let ca_id = Uuid::new_v4();
     let created_by = if is_ca_manager { Some(user_id) } else { None };
@@ -235,28 +237,23 @@ async fn create_test_context(
     .await
     .expect("should insert academic_center");
 
-    let now = Utc::now();
-    let expires = now + chrono::Duration::days(30);
-
+    let represented_course = match ca_acronym {
+        "CACC" => "Ciência da Computação",
+        "CAER" => "Engenharia de Redes",
+        _ => panic!("missing represented course for {ca_acronym}"),
+    };
     sqlx::query(
-        "INSERT INTO institutional_verification (
-            user_id, institution_id, microsoft_object_id, microsoft_tenant_id,
-            microsoft_student_group_id, student_membership_confirmed, course_name,
-            checked_at, expires_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        "INSERT INTO academic_center_course (academic_center_id, course_name) VALUES ($1, $2)",
     )
-    .bind(user_id)
-    .bind(institution_id)
-    .bind(object_id)
-    .bind(tenant_id)
-    .bind(group_id)
-    .bind(is_student)
-    .bind(course_name)
-    .bind(now)
-    .bind(expires)
+    .bind(ca_id)
+    .bind(represented_course)
     .execute(pool)
     .await
-    .expect("should insert institutional_verification");
+    .expect("should insert the represented course");
+
+    if is_ca_manager {
+        assign_demand_manager(pool, ca_id, user_id).await;
+    }
 
     (institution_id, ca_id, user_id)
 }
@@ -281,12 +278,17 @@ async fn create_test_student(
     let group_id: Uuid = institution.get("microsoft_student_group_id");
 
     let user_id = Uuid::new_v4();
-    sqlx::query("INSERT INTO app_user (id, firebase_uid, status) VALUES ($1, $2, 'incomplete')")
-        .bind(user_id)
-        .bind(firebase_uid)
-        .execute(pool)
-        .await
-        .expect("should insert app_user");
+    sqlx::query(
+        "INSERT INTO app_user
+            (id, firebase_uid, status, nickname, current_semester,
+             institution_entry_semester, profile_completed_at)
+         VALUES ($1, $2, 'active', $2, 1, '2026.2', now())",
+    )
+    .bind(user_id)
+    .bind(firebase_uid)
+    .execute(pool)
+    .await
+    .expect("should insert app_user");
 
     let now = Utc::now();
     let expires = now + chrono::Duration::days(30);
@@ -312,6 +314,38 @@ async fn create_test_student(
     .expect("should insert institutional_verification");
 
     user_id
+}
+
+/// Vincula a permissão de demandas ao mandato vigente do CA.
+async fn assign_demand_manager(pool: &PgPool, ca_id: Uuid, user_id: Uuid) {
+    sqlx::query(
+        "WITH management AS (
+             INSERT INTO academic_center_management DEFAULT VALUES RETURNING id
+         ), mandate AS (
+             INSERT INTO academic_center_mandate
+                (academic_center_id, management_id, created_by_id, start_date, end_date)
+             SELECT $1, id, $2, current_date - 1, current_date + 1 FROM management
+             RETURNING management_id
+         ), role AS (
+             INSERT INTO academic_center_role
+                (id, academic_center_id, name, is_standard, is_mandatory,
+                 permissions, created_at, updated_at)
+             VALUES (gen_random_uuid(), $1, 'Demandas', TRUE, TRUE,
+                     ARRAY['demands:manage'], now(), now())
+             RETURNING id, name
+         )
+         INSERT INTO academic_center_role_assignment
+            (id, management_id, user_id, academic_center_id, role_id, member_name,
+             role_name, is_active, assigned_at)
+         SELECT gen_random_uuid(), mandate.management_id, $2, $1, role.id,
+                'Gestor de demandas', role.name, TRUE, now()
+         FROM mandate CROSS JOIN role",
+    )
+    .bind(ca_id)
+    .bind(user_id)
+    .execute(pool)
+    .await
+    .expect("should assign the manager in the current mandate");
 }
 #[tokio::test]
 async fn should_create_physical_space_demand_successfully() {
@@ -1644,6 +1678,7 @@ async fn should_reject_status_update_by_manager_of_another_ca_with_403() {
     .await
     .unwrap();
 
+    assign_demand_manager(&db.pool, ca_2_id, manager_2_id).await;
     let manager_2_jwt = token_with_email(manager_2_uid, manager_2_obj, "241098766@aluno.unb.br");
 
     // Gestor 2 tenta atualizar a demanda do CA 1 -> 403
@@ -1712,6 +1747,7 @@ async fn should_reject_status_update_for_demand_belonging_to_another_ca_with_404
     .await
     .unwrap();
 
+    assign_demand_manager(&db.pool, ca_2_id, manager_2_id).await;
     let manager_2_jwt = token_with_email(manager_2_uid, manager_2_obj, "241098766@aluno.unb.br");
 
     // Cria demanda no CA 2
