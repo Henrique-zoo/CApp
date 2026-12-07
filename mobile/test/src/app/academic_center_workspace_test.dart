@@ -34,7 +34,7 @@ void main() {
           key: ValueKey(state.firebaseUid),
           state: state,
           controller: h.controller,
-          builder: (center, action, restoring) => MainPage(
+          builder: (center, action, restoring, selectCreatedCenter) => MainPage(
             state: state,
             onSignOut: onSignOut,
             academicCenterAction: action,
@@ -119,6 +119,61 @@ void main() {
       }
     },
   );
+
+  testWidgets('abre e guarda o CA recém-criado no contexto da sessão', (
+    tester,
+  ) async {
+    final h = AccountIdentityHarness(student: true);
+    final readiness = BackendReadinessController(checkReadiness: () async {});
+    const created = UuidValue.raw('00000000-0000-0000-0000-000000000032');
+    h.gateway.academicCenters.add((
+      id: created,
+      name: 'Centro recém-criado',
+      acronym: 'CRC',
+      representsCourse: true,
+      permissions: const <String>{},
+    ));
+
+    try {
+      h.controller.start();
+      await tester.pumpWidget(
+        CApp(
+          sessionController: h.controller,
+          backendReadinessController: readiness,
+          workspaceBuilder: (state, onSignOut) => AcademicCenterWorkspace(
+            state: state,
+            controller: h.controller,
+            builder: (center, action, restoring, selectCreatedCenter) => MainPage(
+              state: state,
+              onSignOut: onSignOut,
+              academicCenterAction: action,
+              hasActiveAcademicCenter: center != null,
+              home: Column(
+                children: [
+                  Text('Atual: ${center?.id.uuid}'),
+                  TextButton(
+                    onPressed: () => selectCreatedCenter(created),
+                    child: const Text('Abrir CA criado'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Abrir CA criado'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Atual: ${created.uuid}'), findsOneWidget);
+      expect(h.users.academicCenters['a']?.center.id, created);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(h.dispose);
+      readiness.dispose();
+    }
+  });
 
   testWidgets('seletor acrescenta páginas e reinicia ao alterar a busca', (
     tester,

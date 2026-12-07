@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
 import '../modules/identity/identity.dart';
 import '../modules/identity/identity_widgets.dart';
@@ -17,6 +18,7 @@ typedef AcademicCenterWorkspaceBuilder = Widget Function(
   AcademicCenterOption? center,
   Widget action,
   bool restoring,
+  Future<bool> Function(UuidValue id) selectCreatedCenter,
 );
 
 /// Mantém a escolha enquanto a conta ocupa a área autenticada.
@@ -121,6 +123,29 @@ class _AcademicCenterWorkspaceState extends State<AcademicCenterWorkspace> {
     }
   }
 
+  Future<bool> _selectCreatedCenter(UuidValue id) async {
+    final institution = widget.state.verification?.institution.id;
+    final revision = ++_revision;
+    try {
+      final center = await widget.controller.loadAcademicCenterContext(id);
+      if (!mounted ||
+          revision != _revision ||
+          institution != widget.state.verification?.institution.id ||
+          center == null) {
+        return false;
+      }
+      setState(() {
+        _center = center;
+        _restoring = false;
+        _restoreFailed = false;
+      });
+      await _remember(center, reportFailure: true);
+      return true;
+    } on Exception {
+      return false;
+    }
+  }
+
   Future<void> _remember(
     AcademicCenterOption center, {
     required bool reportFailure,
@@ -181,6 +206,7 @@ class _AcademicCenterWorkspaceState extends State<AcademicCenterWorkspace> {
         ),
       ),
       _restoring,
+      _selectCreatedCenter,
     );
   }
 }

@@ -18,6 +18,7 @@ class CreateNewsPage extends StatefulWidget {
     required this.selectCenter,
     this.activeCenter,
     this.canPublishDirectly,
+    this.canPublishSelectedCenter,
     this.article,
     this.onEdit,
   });
@@ -25,6 +26,7 @@ class CreateNewsPage extends StatefulWidget {
   final NewsCreationGateway gateway;
   final NewsCenter? activeCenter;
   final bool? canPublishDirectly;
+  final Future<bool> Function(NewsCenter center)? canPublishSelectedCenter;
   final PublishedNews? article;
   final Future<void> Function(String title, String body)? onEdit;
   final Future<NewsCenter?> Function(BuildContext) selectCenter;
@@ -39,6 +41,7 @@ class _CreateNewsPageState extends State<CreateNewsPage> {
   late final _body = TextEditingController(text: widget.article?.body);
   late NewsCenter? _center = widget.activeCenter;
   bool _publish = false;
+  late bool _canPublishDirectly = widget.canPublishDirectly == true;
   bool _saving = false;
   String? _error;
 
@@ -51,7 +54,21 @@ class _CreateNewsPageState extends State<CreateNewsPage> {
 
   Future<void> _selectCenter() async {
     final center = await widget.selectCenter(context);
-    if (mounted && center != null) setState(() => _center = center);
+    if (!mounted || center == null) return;
+    var canPublish = false;
+    try {
+      if (widget.canPublishSelectedCenter case final check?) {
+        canPublish = await check(center);
+      }
+    } on Exception {
+      // A publicação direta exige confirmação das permissões do CA escolhido.
+    }
+    if (!mounted) return;
+    setState(() {
+      _center = center;
+      _canPublishDirectly = canPublish;
+      _publish = false;
+    });
   }
 
   Future<void> _save() async {
@@ -140,7 +157,7 @@ class _CreateNewsPageState extends State<CreateNewsPage> {
                   value!.trim().isEmpty ? 'Escreva o texto da notícia.' : null,
             ),
             const SizedBox(height: 8),
-            if (widget.onEdit == null && widget.canPublishDirectly != false)
+            if (widget.onEdit == null && _canPublishDirectly)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Publicar agora'),

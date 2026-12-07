@@ -189,6 +189,7 @@ void main() {
 
         await tester.tap(find.text('Selecione o CA da notícia'));
         await tester.pumpAndSettle();
+        expect(find.text('Publicar agora'), findsNothing);
         await tester.enterText(
           find.widgetWithText(TextFormField, 'Título'),
           'Assembleia',
@@ -216,6 +217,34 @@ void main() {
       }
     },
   );
+
+  testWidgets('publicação direta acompanha o CA escolhido', (tester) async {
+    var selectedId = _centerId;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CreateNewsPage(
+          gateway: _NewsGateway(),
+          selectCenter: (_) async => (id: selectedId, name: 'Centro escolhido'),
+          canPublishSelectedCenter: (center) async => center.id == _centerId,
+        ),
+      ),
+    );
+
+    expect(find.text('Publicar agora'), findsNothing);
+    await tester.tap(find.text('Selecione o CA da notícia'));
+    await tester.pumpAndSettle();
+    expect(find.text('Publicar agora'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Publicar agora'));
+    await tester.tap(find.text('Publicar agora'));
+    await tester.pumpAndSettle();
+    selectedId = _courseId;
+    await tester.ensureVisible(find.text('Centro escolhido'));
+    await tester.tap(find.text('Centro escolhido'));
+    await tester.pumpAndSettle();
+    expect(find.text('Publicar agora'), findsNothing);
+    expect(find.text('Enviar para homologação'), findsOneWidget);
+  });
 }
 
 final class _AcademicCenterGateway implements AcademicCenterCreationGateway {

@@ -79,7 +79,7 @@ class _AppRootState extends State<AppRoot> {
           key: ValueKey(state.firebaseUid),
           state: state,
           controller: dependencies.sessionController,
-          builder: (center, action, restoring) {
+          builder: (center, action, restoring, selectCreatedCenter) {
             final permissions = center?.permissions ?? const <String>{};
             return _AcademicCenterTabs(
               dependencies: dependencies,
@@ -94,6 +94,7 @@ class _AppRootState extends State<AppRoot> {
               electionId: widget.electionId,
               manifestHash: widget.manifestHash,
               onSignOut: onSignOut,
+              onAcademicCenterCreated: selectCreatedCenter,
             );
           },
         ),
@@ -137,6 +138,7 @@ class _AcademicCenterTabs extends StatefulWidget {
     required this.electionId,
     required this.manifestHash,
     required this.onSignOut,
+    required this.onAcademicCenterCreated,
   });
 
   final AppDependencies dependencies;
@@ -151,6 +153,7 @@ class _AcademicCenterTabs extends StatefulWidget {
   final String electionId;
   final String manifestHash;
   final Future<void> Function(AccountSignOutMode) onSignOut;
+  final Future<bool> Function(UuidValue id) onAcademicCenterCreated;
 
   StudentAffiliation? get student {
     final affiliation = state.verification?.profile.affiliation;
@@ -234,9 +237,18 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
     );
     if (!mounted || id == null) return;
 
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Centro Acadêmico criado.')));
+    final opened = await widget.onAcademicCenterCreated(id);
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          opened
+              ? 'Centro Acadêmico criado.'
+              : 'Centro Acadêmico criado, mas não foi possível abri-lo.',
+        ),
+      ),
+    );
   }
 
   Future<void> _createNews() async {
@@ -250,6 +262,12 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
           canPublishDirectly: widget.center?.permissions.contains(
             'news:publish_direct',
           ),
+          canPublishSelectedCenter: (center) async {
+            final selected = await widget.dependencies.sessionController
+                .loadAcademicCenterContext(center.id);
+            return selected?.permissions.contains('news:publish_direct') ??
+                false;
+          },
           selectCenter: (context) async {
             final center = await showAcademicCenterPicker(
               context,
