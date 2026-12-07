@@ -39,24 +39,36 @@ macro_rules! uuid_id {
     };
 }
 
-uuid_id!(/// Identificador de um Centro Acadêmico.
-    AcademicCenterId);
-uuid_id!(/// Identificador de uma instituição de ensino.
-    InstitutionId);
-uuid_id!(/// Identificador de um curso no catálogo.
+uuid_id! {
+    /// Identificador de um Centro Acadêmico.
+    AcademicCenterId
+}
+uuid_id! {
+    /// Identificador de uma instituição de ensino.
+    InstitutionId
+}
+uuid_id! {
+    /// Identificador de um curso no catálogo.
     #[derive(sqlx::Type)]
     #[sqlx(transparent)]
-    CourseId);
-uuid_id!(/// Identificador da conta interna do CApp.
+    CourseId
+}
+uuid_id! {
+    /// Identificador da conta interna do CApp.
     #[derive(sqlx::Type)]
     #[sqlx(transparent)]
-    AccountId);
-uuid_id!(/// Identificador de um cargo efetivo de um CA.
+    AccountId
+}
+uuid_id! {
+    /// Identificador de um cargo efetivo de um CA.
     #[derive(sqlx::Type)]
     #[sqlx(transparent)]
-    RoleId);
-uuid_id!(/// Identificador de um modelo de cargo predefinido.
-    RoleTemplateId);
+    RoleId
+}
+uuid_id! {
+    /// Identificador de um modelo de cargo predefinido.
+    RoleTemplateId
+}
 
 impl RoleTemplateId {
     /// Modelo predefinido de Presidente.
