@@ -1410,8 +1410,7 @@ paths:
         A conta autenticada é registrada como autora. O CA deve estar ativo e
         pertencer à instituição da conta. A criação grava um rascunho por padrão.
         Use submit_for_review para enviar a notícia para homologação ou
-        publish_directly para publicação direta pela gestão ou submit_for_review
-        para enviar uma proposta estudantil para homologação. Use um modo por vez.
+        publish_directly para publicar com a permissão correspondente.
       security:
         - FirebaseIdToken: []
           FirebaseAppCheck: []
@@ -1428,7 +1427,6 @@ paths:
                 body: {type: string}
                 submit_for_review: {type: boolean, default: false}
                 publish_directly: {type: boolean, default: false}
-                submit_for_review: {type: boolean, default: false}
             example:
               ca_id: "11111111-1111-4111-8111-111111111111"
               title: Assembleia geral
@@ -1554,6 +1552,44 @@ paths:
           description: App Check recusado.
         "404":
           description: Evento publicado indisponível no CA informado.
+
+  /api/v1/events:
+    post:
+      operationId: createCenterEvent
+      tags: [Eventos]
+      summary: Cria rascunho, publica diretamente ou envia proposta para homologação
+      description: A sessão determina o autor. Estudantes da instituição do CA podem enviar propostas para homologação. A gestão pode criar rascunhos e publicar diretamente.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [academic_center_id, author_id, title, description, location, starts_at, ends_at]
+              properties:
+                academic_center_id: {type: string, format: uuid}
+                author_id: {type: string, format: uuid}
+                title: {type: string}
+                description: {type: string}
+                location: {type: string}
+                starts_at: {type: string, format: date-time}
+                ends_at: {type: string, format: date-time}
+                publish_directly: {type: boolean, default: false}
+                submit_for_review: {type: boolean, default: false}
+                requires_registration: {type: boolean, default: true}
+                max_capacity: {type: integer, minimum: 1}
+                registration_opens_at: {type: string, format: date-time}
+                registration_deadline: {type: string, format: date-time}
+      responses:
+        "201":
+          description: Evento criado com o estado do percurso solicitado.
+        "400":
+          description: Dados do evento inválidos ou modos de publicação incompatíveis.
+        "403":
+          description: Conta sem autorização para o percurso solicitado no CA.
 
   /api/v1/events/{id}/review:
     post:
