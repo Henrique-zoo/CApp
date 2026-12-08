@@ -358,7 +358,17 @@ impl NewsRepositoryPort for PgNewsRepository {
             r#"
             SELECT id, ca_id, author_id, title, body, status, revision, created_at, published_at, archived_at
             FROM news_article
-            WHERE ca_id = $1 AND status = $2
+            WHERE status = $2 AND (
+                ca_id = $1 OR ($2 = 'published' AND EXISTS (
+                    SELECT 1 FROM news_share s
+                    JOIN academic_center target ON target.id = s.target_ca_id
+                    JOIN academic_center source ON source.id = news_article.ca_id
+                    WHERE s.news_id = news_article.id AND s.target_ca_id = $1
+                      AND s.shared_revision = news_article.revision AND s.status = 'accepted'
+                      AND target.status = 'active' AND source.status = 'active'
+                      AND target.institution_id = source.institution_id
+                ))
+            )
             ORDER BY published_at DESC NULLS LAST, created_at DESC
             "#,
         )

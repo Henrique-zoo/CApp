@@ -6,6 +6,7 @@
 pub mod dto;
 mod editing;
 pub mod handlers;
+mod sharing;
 
 use axum::{
     Router,
@@ -31,6 +32,12 @@ pub fn news_routes() -> Router<AppState> {
         )
         .route("/news/{id}/publish", patch(handlers::publish_news_handler))
         .route("/news/{id}/review", post(handlers::review))
+        .route("/news/{id}/shares", post(sharing::propose))
+        .route("/academic-centers/{id}/news-shares", get(sharing::pending))
+        .route(
+            "/academic-centers/{id}/news-shares/{share_id}",
+            post(sharing::decide),
+        )
         .route("/news/{id}/archive", patch(handlers::archive_news_handler))
         .route(
             "/news/{id}/submit-for-review",

@@ -400,6 +400,17 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
           : NewsFeedPage(
               gateway: dependencies.newsFeed,
               onCreate: _createNews,
+              sharing: center.permissions.contains('news:share')
+                  ? dependencies.newsFeed
+                  : null,
+              selectShareTarget: (context) async {
+                final target = await showAcademicCenterPicker(
+                  context,
+                  load: dependencies.sessionController.listAcademicCenters,
+                  selectedId: center.id,
+                );
+                return target?.id;
+              },
               canReview: center.permissions.contains('news:approve'),
               onEdit: !center.permissions.contains('news:approve')
                   ? null

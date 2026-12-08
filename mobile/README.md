@@ -551,7 +551,7 @@ composição fica disponível na página **CA** após o cadastro.
 | --- | --- |
 | Identidade e contexto | Entrar com Microsoft, concluir o perfil, editar os dados acadêmicos e o favorito em **Conta → Editar perfil**, reabrir a conta salva, criar um CA sem seleção prévia e trocar de CA. |
 | Gestão do CA | Conferir a composição, criar e arquivar cargos personalizados, vincular e desvincular integrantes, encerrar um mandato e registrar a sucessão. A gestão anterior aparece no histórico. |
-| Notícias e eventos | Propor, revisar e ler notícias. Propor eventos como estudante, homologar pela gestão, inscrever-se, reabrir a agenda e cancelar a inscrição. |
+| Notícias e eventos | Propor, revisar e ler notícias. Compartilhar uma revisão publicada e aprovar sua exibição no mural do CA destinatário. Propor eventos como estudante, homologar pela gestão, inscrever-se, reabrir a agenda e cancelar a inscrição. |
 | Demandas | Criar nos fóruns aplicáveis, comentar, responder, atualizar o status e abrir notificações de demandas de outros CAs da conta. |
 | Consultas | Criar e programar uma enquete identificada, votar uma vez, reabrir para conferir o voto e consultar o resultado após o fim do período ou encerramento pela gestão. |
 | Materiais e FAQ | Consultar materiais por disciplina e publicar links ou PDFs com permissão. Buscar o FAQ e editar seu conteúdo pela gestão. |
@@ -571,8 +571,9 @@ Para fechar a entrega em um ambiente real:
 O perfil permite definir e substituir o favorito. A remoção de um favorito
 salvo ainda depende de suporte da API. A gestão pode arquivar cargos
 personalizados sem integrantes ativos e criar cargos com as permissões que
-já possui. A edição de cargos em uso, o compartilhamento de notícias entre
-CAs e o cadastro de eleições, comissões e
+já possui. O compartilhamento vale para a revisão aprovada. Uma nova revisão
+precisa de outra decisão do CA destinatário. A edição de cargos em uso e o
+cadastro de eleições, comissões e
 chapas pelo app ainda precisam de fluxos próprios. Consultas com chat,
 modalidades alternativas de voto e públicos separados, prestação de contas
 e pareamento automático também ficam fora desses percursos.

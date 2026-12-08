@@ -18,6 +18,8 @@ class NewsFeedPage extends StatefulWidget {
     this.onCreate,
     this.onEdit,
     this.canReview = false,
+    this.sharing,
+    this.selectShareTarget,
   });
 
   /// Fonte do mural para [academicCenterId].
@@ -28,6 +30,8 @@ class NewsFeedPage extends StatefulWidget {
   final Future<void> Function()? onCreate;
   final Future<bool?> Function(PublishedNews)? onEdit;
   final bool canReview;
+  final NewsSharingGateway? sharing;
+  final Future<UuidValue?> Function(BuildContext)? selectShareTarget;
 
   @override
   State<NewsFeedPage> createState() => _NewsFeedPageState();
@@ -35,6 +39,7 @@ class NewsFeedPage extends StatefulWidget {
 
 class _NewsFeedPageState extends State<NewsFeedPage> {
   bool _pending = false;
+  bool _sendingShare = false;
   late Future<List<PublishedNews>> _articles = _load();
 
   Future<List<PublishedNews>> _load() => _pending
@@ -90,12 +95,21 @@ class _NewsFeedPageState extends State<NewsFeedPage> {
           appBar: AppBar(
             title: const Text('Notícia'),
             actions: [
-              if (widget.onEdit case final edit?)
+              if (widget.sharing != null &&
+                  widget.selectShareTarget != null &&
+                  !article.shared &&
+                  !_pending)
+                IconButton(
+                  tooltip: 'Compartilhar com outro CA',
+                  icon: const Icon(Icons.share_outlined),
+                  onPressed: () => _share(context, article),
+                ),
+              if (!article.shared && widget.onEdit != null)
                 IconButton(
                   tooltip: 'Editar notícia',
                   icon: const Icon(Icons.edit_outlined),
                   onPressed: () async {
-                    if (await edit(article) != true) return;
+                    if (await widget.onEdit!(article) != true) return;
                     if (context.mounted &&
                         ModalRoute.isCurrentOf(context) == true) {
                       Navigator.of(context).pop();
@@ -141,6 +155,49 @@ class _NewsFeedPageState extends State<NewsFeedPage> {
     );
   }
 
+  Future<void> _share(BuildContext context, PublishedNews article) async {
+    if (_sendingShare) return;
+    _sendingShare = true;
+    try {
+      final target = await widget.selectShareTarget!(context);
+      if (target == null || !context.mounted) return;
+      if (target == widget.academicCenterId) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Selecione outro Centro Acadêmico.')),
+        );
+        return;
+      }
+      await widget.sharing!.share(article, target);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Compartilhamento enviado para o CA.')),
+        );
+      }
+    } on Exception {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não foi possível compartilhar esta revisão. Atualize o mural.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      _sendingShare = false;
+    }
+  }
+
+  Future<void> _openShares(NewsSharingGateway sharing) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            _NewsSharesPage(center: widget.academicCenterId, gateway: sharing),
+      ),
+    );
+    if (mounted) await _refresh();
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder(
     key: ValueKey((widget.academicCenterId, widget.gateway, _pending)),
@@ -184,6 +241,11 @@ class _NewsFeedPageState extends State<NewsFeedPage> {
                   _pending ? 'Ver publicadas' : 'Ver pendentes de homologação',
                 ),
               ),
+            if (widget.sharing case final sharing?)
+              TextButton(
+                onPressed: () => _openShares(sharing),
+                child: const Text('Compartilhamentos recebidos'),
+              ),
             if (widget.onCreate case final create?)
               ListTile(
                 leading: const Icon(Icons.add),
@@ -215,5 +277,100 @@ class _NewsFeedPageState extends State<NewsFeedPage> {
         ),
       );
     },
+  );
+}
+
+class _NewsSharesPage extends StatefulWidget {
+  const _NewsSharesPage({required this.center, required this.gateway});
+
+  final UuidValue center;
+  final NewsSharingGateway gateway;
+
+  @override
+  State<_NewsSharesPage> createState() => _NewsSharesPageState();
+}
+
+class _NewsSharesPageState extends State<_NewsSharesPage> {
+  late Future<List<PendingNewsShare>> _pending = _load();
+  bool _busy = false;
+
+  Future<List<PendingNewsShare>> _load() =>
+      widget.gateway.pendingShares(widget.center);
+
+  Future<void> _decide(PendingNewsShare share, bool approved) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.gateway.decideShare(widget.center, share, approved);
+    } on Exception {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível decidir este compartilhamento.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _pending = _load();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Compartilhamentos recebidos')),
+    body: FutureBuilder(
+      future: _pending,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return Center(
+            child: TextButton(
+              onPressed: () => setState(() => _pending = _load()),
+              child: const Text('Tentar novamente'),
+            ),
+          );
+        }
+        final shares = snapshot.requireData;
+        if (shares.isEmpty) {
+          return const Center(child: Text('Nenhum compartilhamento pendente.'));
+        }
+        return ListView(
+          children: [
+            for (final share in shares)
+              ExpansionTile(
+                key: ValueKey(share.id),
+                title: Text(share.title),
+                subtitle: Text(share.source),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: SelectableText(share.body),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton(
+                        onPressed: _busy ? null : () => _decide(share, false),
+                        child: const Text('Rejeitar'),
+                      ),
+                      FilledButton(
+                        onPressed: _busy ? null : () => _decide(share, true),
+                        child: const Text('Exibir no mural'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+          ],
+        );
+      },
+    ),
   );
 }

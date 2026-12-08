@@ -184,6 +184,7 @@ void main() {
         title: 'Feira de cursos',
         body: 'Veja a programação',
         publishedAt: null,
+        shared: false,
       ),
     ]);
     await tester.pumpAndSettle();

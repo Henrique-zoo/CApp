@@ -1131,7 +1131,7 @@ async fn academic_center_creation_persists_the_initial_management() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(body["error"]["code"], "courses_not_offered_by_institution");
 
-    let (status, body) = request(&app, "/academic-centers", &jwt, Some(registration)).await;
+    let (status, body) = request(&app, "/academic-centers", &jwt, Some(registration.clone())).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let center = Uuid::parse_str(body["id"].as_str().unwrap()).unwrap();
     let (status, mandate) = request(
@@ -1279,6 +1279,40 @@ async fn academic_center_creation_persists_the_initial_management() {
     assert_eq!(status, StatusCode::CREATED, "{published}");
     assert_eq!(published["status"], "published");
     assert!(published["published_at"].is_string());
+
+    let mut target_registration = registration;
+    target_registration["name"] = json!("Centro Acadêmico Destinatário");
+    target_registration["acronym"] = json!("CAD");
+    let (status, target) =
+        request(&app, "/academic-centers", &jwt, Some(target_registration)).await;
+    assert_eq!(status, StatusCode::CREATED, "{target}");
+    let target = target["id"].as_str().unwrap();
+    let share_path = format!("/news/{}/shares", published["id"].as_str().unwrap());
+    let sharing = json!({"target_ca_id": target, "revision": published["revision"]});
+    let (status, _) = request(&app, &share_path, &jwt, Some(sharing.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body) = request(&app, &share_path, &president_jwt, Some(sharing)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let target_feed = format!("/news?ca_id={target}");
+    let (_, feed) = request(&app, &target_feed, &jwt, None).await;
+    assert_eq!(feed, json!([]));
+    let pending_path = format!("/academic-centers/{target}/news-shares");
+    let (status, pending) = request(&app, &pending_path, &president_jwt, None).await;
+    assert_eq!(status, StatusCode::OK, "{pending}");
+    let share = &pending[0];
+    assert_eq!(share["title"], published["title"]);
+    let decision = format!("{pending_path}/{}", share["id"].as_str().unwrap());
+    let (status, body) = request(
+        &app,
+        &decision,
+        &president_jwt,
+        Some(json!({"revision": share["revision"], "approved": true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (_, feed) = request(&app, &target_feed, &jwt, None).await;
+    assert_eq!(feed[0]["id"], published["id"]);
+    assert_eq!(feed[0]["ca_id"], json!(center));
 
     let event = json!({
         "academic_center_id": center,

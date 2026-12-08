@@ -7,7 +7,7 @@ import '../../../infrastructure/backend/news/news_api.dart';
 import '../application/published_news.dart';
 
 /// Adaptador do catálogo de notícias publicadas.
-final class BackendNewsFeed implements NewsFeedGateway {
+final class BackendNewsFeed implements NewsFeedGateway, NewsSharingGateway {
   const BackendNewsFeed(this._api);
 
   final NewsApi _api;
@@ -33,10 +33,37 @@ final class BackendNewsFeed implements NewsFeedGateway {
         revision: article['revision'] as int,
         title: article['title'] as String,
         body: article['body'] as String,
+        shared: article['ca_id'] != null && article['ca_id'] != ca.uuid,
         publishedAt: publishedAt == null ? null : DateTime.parse(publishedAt),
       );
     }).toList();
   }
+
+  @override
+  Future<void> share(PublishedNews article, UuidValue target) =>
+      _api.share(article.id.uuid, target.uuid, article.revision);
+
+  @override
+  Future<List<PendingNewsShare>> pendingShares(UuidValue center) async {
+    final data = (await _api.pendingShares(center.uuid)).data!;
+    return [
+      for (final item in data.cast<Map<String, dynamic>>())
+        (
+          id: UuidValue.withFormatValidation(item['id'] as String),
+          revision: item['revision'] as int,
+          source: item['source'] as String,
+          title: item['title'] as String,
+          body: item['body'] as String,
+        ),
+    ];
+  }
+
+  @override
+  Future<void> decideShare(
+    UuidValue center,
+    PendingNewsShare share,
+    bool approved,
+  ) => _api.decideShare(center.uuid, share.id.uuid, share.revision, approved);
 
   @override
   Future<void> review(PublishedNews article, bool approved) =>

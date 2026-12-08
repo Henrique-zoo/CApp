@@ -1493,6 +1493,108 @@ paths:
         "409":
           description: O estado ou a revisão da notícia mudou.
 
+  /news/{id}/shares:
+    post:
+      operationId: proposeNewsShare
+      tags: [Notícias]
+      summary: Envia uma revisão publicada para outro CA da instituição
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_ca_id, revision]
+              properties:
+                target_ca_id: {type: string, format: uuid}
+                revision: {type: integer, minimum: 1}
+      responses:
+        "204":
+          description: Compartilhamento pendente de decisão pelo destino.
+        "403":
+          description: Conta sem permissão de compartilhamento no CA de origem.
+        "404":
+          description: Notícia ou CA indisponível.
+        "409":
+          description: Revisão modificada ou compartilhamento já solicitado.
+
+  /academic-centers/{id}/news-shares:
+    get:
+      operationId: listIncomingNewsShares
+      tags: [Notícias]
+      summary: Lista compartilhamentos pendentes no CA destinatário
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Revisões encaminhadas para decisão.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, revision, source, title, body]
+                  properties:
+                    id: {type: string, format: uuid}
+                    revision: {type: integer, minimum: 1}
+                    source: {type: string}
+                    title: {type: string}
+                    body: {type: string}
+        "403":
+          description: Conta sem permissão para gerir compartilhamentos.
+        "404":
+          description: CA destinatário indisponível.
+
+  /academic-centers/{id}/news-shares/{shareId}:
+    post:
+      operationId: decideIncomingNewsShare
+      tags: [Notícias]
+      summary: Aceita ou rejeita a revisão encaminhada
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+        - in: path
+          name: shareId
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, approved]
+              properties:
+                revision: {type: integer, minimum: 1}
+                approved: {type: boolean}
+      responses:
+        "204":
+          description: Decisão gravada.
+        "403":
+          description: Conta sem permissão para gerir compartilhamentos.
+        "409":
+          description: Revisão modificada ou decisão já registrada.
+
   /api/v1/academic-centers/{caId}/events:
     get:
       operationId: listCenterEvents

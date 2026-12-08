@@ -12,6 +12,31 @@ final class NewsApi {
 
   final Dio _dio;
 
+  Options _authenticated() =>
+      Options(extra: const {'firebaseAuth': true, 'firebaseAppCheck': true});
+
+  Future<void> share(String id, String target, int revision) => _dio.post<void>(
+    '/news/$id/shares',
+    data: {'target_ca_id': target, 'revision': revision},
+    options: _authenticated(),
+  );
+
+  Future<Response<List<dynamic>>> pendingShares(String center) => _dio.get(
+    '/academic-centers/$center/news-shares',
+    options: _authenticated(),
+  );
+
+  Future<void> decideShare(
+    String center,
+    String share,
+    int revision,
+    bool approved,
+  ) => _dio.post<void>(
+    '/academic-centers/$center/news-shares/$share',
+    data: {'revision': revision, 'approved': approved},
+    options: _authenticated(),
+  );
+
   /// Lista os artigos publicados no mural do CA identificado pelo UUID.
   Future<Response<List<dynamic>>> list(
     String academicCenterId, {

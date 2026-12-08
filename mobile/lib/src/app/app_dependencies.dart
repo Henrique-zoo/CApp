@@ -136,7 +136,7 @@ final class AppDependencies {
   );
 
   /// Fornece o mural de notícias publicadas no CA selecionado.
-  late final NewsFeedGateway newsFeed = BackendNewsFeed(_backendApi.news);
+  late final BackendNewsFeed newsFeed = BackendNewsFeed(_backendApi.news);
 
   final FirebaseAccountAuth _accountAuth;
   final SharedPreferencesAsync _preferences;

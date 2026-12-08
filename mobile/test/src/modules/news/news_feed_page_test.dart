@@ -22,6 +22,7 @@ final class _NewsFeed implements NewsFeedGateway {
         title: 'Notícia publicada',
         body: 'Conteúdo da notícia.',
         publishedAt: DateTime.utc(2026, 12, 1),
+        shared: false,
       ),
     ];
   }

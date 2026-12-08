@@ -10,7 +10,26 @@ typedef PublishedNews = ({
   String title,
   String body,
   DateTime? publishedAt,
+  bool shared,
 });
+
+typedef PendingNewsShare = ({
+  UuidValue id,
+  int revision,
+  String source,
+  String title,
+  String body,
+});
+
+abstract interface class NewsSharingGateway {
+  Future<void> share(PublishedNews article, UuidValue target);
+  Future<List<PendingNewsShare>> pendingShares(UuidValue center);
+  Future<void> decideShare(
+    UuidValue center,
+    PendingNewsShare share,
+    bool approved,
+  );
+}
 
 /// Consulta de notícias visíveis no mural de um Centro Acadêmico.
 abstract interface class NewsFeedGateway {
