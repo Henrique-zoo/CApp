@@ -16,6 +16,8 @@ typedef StudentPoll = ({
   bool closed,
   bool identified,
   bool hasVoted,
+  bool eligibleToVote,
+  bool representedCoursesOnly,
   int totalVotes,
   List<StudentPollOption> options,
 });
@@ -27,6 +29,7 @@ typedef StudentPollDraft = ({
   List<String> options,
   DateTime? startsAt,
   DateTime? endsAt,
+  bool representedCoursesOnly,
 });
 
 /// Operações disponíveis nas consultas do CA.

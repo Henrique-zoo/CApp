@@ -24,7 +24,7 @@ use crate::{
             application::{
                 commands::{self, ClosePollCommand, CreatePollCommand, VotePollCommand},
                 error::PollApplicationError,
-                ports::{AcademicCenterRepository, PollRepository},
+                ports::{AcademicCenterRepository, PollAuthorizationPort, PollRepository},
                 queries::{self, GetPollQuery, ListPollsQuery},
             },
             domain::entities::PollError,
@@ -171,6 +171,28 @@ pub(crate) async fn create_poll(
 ) -> ApiResult<(StatusCode, Json<PollResponse>)> {
     let identity = identity.into_inner();
     ensure_poll_center(&state, academic_center_id, identity.institution_id).await?;
+    let audience = payload.target_audience.as_deref().map(str::trim);
+    if !matches!(
+        audience,
+        None | Some("" | "all_students" | "represented_courses")
+    ) {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "unsupported_poll_audience",
+            "Escolha estudantes da instituição ou dos cursos representados.",
+            None,
+        ));
+    }
+    if payload.vote_modality.as_deref().is_some_and(|value| {
+        !value.trim().is_empty() && !value.trim().eq_ignore_ascii_case("identified")
+    }) {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "unsupported_poll_modality",
+            "Esta consulta usa votação identificada.",
+            None,
+        ));
+    }
 
     let starts_at = payload.starts_at.unwrap_or_else(Utc::now);
 
@@ -245,6 +267,14 @@ pub(crate) async fn get_poll(
         .map_err(map_poll_app_error)?;
 
     let mut response = PollResponse::from_entity_and_results(&poll, &results);
+    response.eligible_to_vote = Some(
+        identity.is_student()
+            && state
+                .pg_database
+                .is_student_eligible_to_vote(identity.user_id, &poll)
+                .await
+                .map_err(map_poll_app_error)?,
+    );
     response.has_voted = Some(
         state
             .pg_database

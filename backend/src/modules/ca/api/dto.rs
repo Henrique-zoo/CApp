@@ -542,6 +542,9 @@ pub struct PollResponse {
     /// Indica se a própria conta já votou. Incluído ao consultar os detalhes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub has_voted: Option<bool>,
+    /// Elegibilidade acadêmica da conta, incluída nos detalhes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eligible_to_vote: Option<bool>,
     /// Opções de voto e apuração de resultados.
     pub options: Vec<PollOptionResponse>,
     /// Instante de criação da consulta.
@@ -575,6 +578,7 @@ impl PollResponse {
             status: poll.status().to_string(),
             total_votes: results.total_votes,
             has_voted: None,
+            eligible_to_vote: None,
             options,
             created_at: poll.created_at(),
             updated_at: poll.updated_at(),

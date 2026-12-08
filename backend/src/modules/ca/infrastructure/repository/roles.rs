@@ -186,13 +186,38 @@ impl PollAuthorizationPort for PgDatabase {
             .map_err(|error| PollApplicationError::Repository(error.to_string()))
     }
 
-    /// Mantém a participação de estudantes autenticados conforme a política atual.
+    /// As consultas de cursos representados exigem vínculo confirmado com um desses cursos.
     async fn is_student_eligible_to_vote(
         &self,
-        _user_id: Uuid,
-        _poll: &StudentPoll,
+        user_id: Uuid,
+        poll: &StudentPoll,
     ) -> Result<bool, PollApplicationError> {
-        Ok(true)
+        if poll.vote_modality() != "identified" {
+            return Ok(false);
+        }
+        match poll.target_audience() {
+            "all_students" => Ok(true),
+            "represented_courses" => sqlx::query_scalar(
+                "SELECT EXISTS (
+                    SELECT 1 FROM academic_center_course course
+                    JOIN academic_center c ON c.id = course.academic_center_id
+                    JOIN institution i ON i.id = c.institution_id
+                    JOIN institutional_verification v ON v.institution_id = i.id
+                    WHERE c.id = $1 AND v.user_id = $2
+                      AND lower(btrim(course.course_name)) = lower(btrim(v.course_name))
+                      AND v.student_membership_confirmed
+                      AND v.microsoft_tenant_id = i.microsoft_tenant_id
+                      AND v.microsoft_student_group_id = i.microsoft_student_group_id
+                      AND v.checked_at <= now() AND v.expires_at > now()
+                )",
+            )
+            .bind(poll.academic_center_id())
+            .bind(user_id)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|error| PollApplicationError::Repository(error.to_string())),
+            _ => Ok(false),
+        }
     }
 }
 

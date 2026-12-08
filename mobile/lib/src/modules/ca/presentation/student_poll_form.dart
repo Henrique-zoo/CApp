@@ -23,6 +23,7 @@ class _StudentPollFormState extends State<StudentPollForm> {
   DateTime? _start;
   DateTime? _end;
   bool _saving = false;
+  bool _representedCoursesOnly = false;
   String? _error;
 
   List<String> get _options => _choices.text
@@ -72,6 +73,7 @@ class _StudentPollFormState extends State<StudentPollForm> {
         options: _options,
         startsAt: _start,
         endsAt: end == null ? null : DateTime(end.year, end.month, end.day + 1),
+        representedCoursesOnly: _representedCoursesOnly,
       ));
       if (mounted) Navigator.pop(context, true);
     } on StudentPollFailure catch (failure) {
@@ -153,6 +155,16 @@ class _StudentPollFormState extends State<StudentPollForm> {
                       icon: const Icon(Icons.clear),
                     ),
               onTap: _saving ? null : () => _chooseDate(start: true),
+            ),
+            SwitchListTile(
+              title: const Text('Somente cursos representados pelo CA'),
+              subtitle: const Text(
+                'Desativado permite votar a estudantes da instituição.',
+              ),
+              value: _representedCoursesOnly,
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() => _representedCoursesOnly = value),
             ),
             ListTile(
               title: const Text('Último dia para votar'),

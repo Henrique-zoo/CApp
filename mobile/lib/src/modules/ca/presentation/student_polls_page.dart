@@ -225,6 +225,7 @@ class _PollDetailsState extends State<_PollDetails> {
         final canVote =
             widget.isStudent &&
             poll.identified &&
+            poll.eligibleToVote &&
             !voted &&
             !ended &&
             !now.isBefore(poll.startsAt);
@@ -239,6 +240,10 @@ class _PollDetailsState extends State<_PollDetails> {
                 child: Text(description),
               ),
             Text(_status(poll, now)),
+            if (poll.representedCoursesOnly)
+              const Text(
+                'Votação para estudantes dos cursos representados pelo CA.',
+              ),
             Text('Início em ${dates.formatShortDate(poll.startsAt)}'),
             if (poll.endsAt case final end?)
               Text(
@@ -247,6 +252,14 @@ class _PollDetailsState extends State<_PollDetails> {
               ),
             const SizedBox(height: 16),
             if (voted) const Text('Seu voto está registrado.'),
+            if (widget.isStudent &&
+                poll.identified &&
+                !poll.eligibleToVote &&
+                !ended &&
+                !voted)
+              const Text(
+                'Seu vínculo acadêmico está fora do público desta consulta.',
+              ),
             if (!poll.identified && !ended)
               const Text(
                 'Esta modalidade de votação não está disponível no app.',

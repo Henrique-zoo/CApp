@@ -553,7 +553,7 @@ composição fica disponível na página **CA** após o cadastro.
 | Gestão do CA | Conferir a composição, criar e arquivar cargos personalizados, vincular e desvincular integrantes, encerrar um mandato e registrar a sucessão. A gestão anterior aparece no histórico. |
 | Notícias e eventos | Propor, revisar e ler notícias. Compartilhar uma revisão publicada e aprovar sua exibição no mural do CA destinatário. Propor eventos como estudante, homologar pela gestão, inscrever-se, reabrir a agenda e cancelar a inscrição. |
 | Demandas | Criar nos fóruns aplicáveis, comentar, responder, atualizar o status e abrir notificações de demandas de outros CAs da conta. |
-| Consultas | Criar e programar uma enquete identificada, votar uma vez, reabrir para conferir o voto e consultar o resultado após o fim do período ou encerramento pela gestão. |
+| Consultas | Criar e programar uma enquete identificada para a instituição ou para os cursos representados, votar uma vez e consultar o resultado após o encerramento. |
 | Materiais e FAQ | Consultar materiais por disciplina e publicar links ou PDFs com permissão. Buscar o FAQ e editar seu conteúdo pela gestão. |
 | Apadrinhamento | Configurar um programa, abrir inscrições, participar, gerenciar participantes e realizar pareamento manual. |
 | Eleições | Cadastrar o período, a comissão e as chapas. Registrar chaves, publicar e conferir o manifesto, votar, consultar recibos e acompanhar a apuração. |
@@ -575,7 +575,7 @@ já possui. O compartilhamento vale para a revisão aprovada. Uma nova revisão
 precisa de outra decisão do CA destinatário. Para alterar o limite de um
 cargo personalizado, toque nele em **CA → Gestão e integrantes → Cargos da
 gestão**. O limite deve comportar a ocupação atual. Consultas com chat,
-modalidades alternativas de voto e públicos separados, prestação de contas
+voto secreto, prestação de contas
 e pareamento automático também ficam fora desses percursos.
 
 ### Assinatura do APK Android para distribuição

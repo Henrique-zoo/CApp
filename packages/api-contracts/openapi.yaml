@@ -7797,11 +7797,11 @@ components:
           description: Data e hora UTC de término da votação.
         targetAudience:
           type: [string, "null"]
-          description: Público-alvo da consulta (padrão all_students).
+          description: Use all_students para estudantes da instituição ou represented_courses para cursos representados pelo CA.
         voteModality:
           type: [string, "null"]
           enum: [identified, secret, null]
-          description: Modalidade de votação (identified ou secret).
+          description: Modalidade de votação. A criação aceita identified. O valor secret é reservado.
     VotePollRequest:
       type: object
       required: [optionId]
@@ -7891,6 +7891,9 @@ components:
         hasVoted:
           type: boolean
           description: Indica se a própria conta já votou. Incluído ao consultar os detalhes.
+        eligibleToVote:
+          type: boolean
+          description: Indica se a conta integra o público acadêmico da consulta. Incluído nos detalhes.
         options:
           type: array
           items:

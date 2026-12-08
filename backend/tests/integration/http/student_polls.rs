@@ -587,5 +587,43 @@ async fn test_academic_center_student_polls_complete_lifecycle() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body_not_found["error"]["code"], "ca_not_found");
 
+    sqlx::query(
+        "INSERT INTO academic_center_course VALUES ($1, 'Engenharia de Redes de Comunicação')",
+    )
+    .bind(caer_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let polls_path = format!("/api/v1/academic-centers/{caer_id}/polls");
+    let mut restricted = json!({
+        "title": "Consulta dos cursos do CA", "options": ["Sim", "Não"],
+        "targetAudience": "represented_courses"
+    });
+    let (status, created) =
+        request(&app, "POST", &polls_path, &jwt_a, Some(restricted.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let detail = format!("{polls_path}/{}", created["id"].as_str().unwrap());
+    let vote = json!({"optionId": created["options"][0]["id"]});
+    for (jwt, eligible, expected) in [
+        (&jwt_a, true, StatusCode::CREATED),
+        (&jwt_b, false, StatusCode::FORBIDDEN),
+    ] {
+        let (_, poll) = request(&app, "GET", &detail, jwt, None).await;
+        assert_eq!(poll["eligibleToVote"], eligible);
+        let (status, body) = request(
+            &app,
+            "POST",
+            &format!("{detail}/votes"),
+            jwt,
+            Some(vote.clone()),
+        )
+        .await;
+        assert_eq!(status, expected, "{body}");
+    }
+    restricted["voteModality"] = json!("secret");
+    let (status, body) = request(&app, "POST", &polls_path, &jwt_a, Some(restricted)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "unsupported_poll_modality");
+
     database.close().await;
 }

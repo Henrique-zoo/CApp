@@ -25,6 +25,8 @@ void main() {
       'title': 'Funcionamento da biblioteca',
       'description': 'Decidir o horário.',
       'voteModality': 'identified',
+      'targetAudience': 'represented_courses',
+      'eligibleToVote': true,
       'startsAt': '2020-01-01T00:00:00Z',
       'endsAt': null,
       'status': closed ? 'closed' : 'open',
@@ -47,6 +49,7 @@ void main() {
         }
         if (options.method == 'POST' && options.path == root) {
           expect(options.data['options'], ['Estender', 'Manter']);
+          expect(options.data['targetAudience'], 'represented_courses');
           created = true;
           return jsonTestResponse(response(), status: 201);
         }
@@ -83,8 +86,20 @@ void main() {
       find.widgetWithText(TextFormField, 'Opções de voto'),
       'Estender\nManter',
     );
-    await tester.ensureVisible(find.text('Cadastrar consulta'));
-    await tester.tap(find.text('Cadastrar consulta'));
+    await tester.tap(find.text('Somente cursos representados pelo CA'));
+    final submit = find.text('Cadastrar consulta');
+    await tester.scrollUntilVisible(
+      submit,
+      150,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(submit);
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Funcionamento da biblioteca'));
