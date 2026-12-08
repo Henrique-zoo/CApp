@@ -553,7 +553,7 @@ composição fica disponível na página **CA** após o cadastro.
 | Gestão do CA | Conferir a composição, criar e arquivar cargos personalizados, vincular e desvincular integrantes, encerrar um mandato e registrar a sucessão. A gestão anterior aparece no histórico. |
 | Notícias e eventos | Propor, revisar e ler notícias. Compartilhar uma revisão publicada e aprovar sua exibição no mural do CA destinatário. Propor eventos como estudante, homologar pela gestão, inscrever-se, reabrir a agenda e cancelar a inscrição. |
 | Demandas | Criar nos fóruns aplicáveis, comentar, responder, atualizar o status e abrir notificações de demandas de outros CAs da conta. |
-| Consultas | Criar uma enquete identificada, secreta ou uma proposta só com discussão. Configurar separadamente o público da discussão e do voto. Conferir o resultado e continuar a discussão após encerrar. |
+| Consultas | Criar uma enquete identificada, secreta ou uma proposta só com discussão. Configurar separadamente quem pode acessar, discutir, votar e consultar os resultados. Continuar a discussão após encerrar. |
 | Materiais e FAQ | Consultar materiais por disciplina e publicar links ou PDFs com permissão. Buscar o FAQ e editar seu conteúdo pela gestão. |
 | Apadrinhamento | Configurar um programa, abrir inscrições e gerenciar participantes. Na formação manual de pares, a gestão pode pedir uma sugestão do mesmo curso e confirmar o par. |
 | Prestação de contas | Publicar receitas e despesas em reais com comprovante PDF pela gestão. Consultar os lançamentos e salvar os comprovantes em **CA → Prestação de contas**. |
@@ -577,8 +577,8 @@ precisa de outra decisão do CA destinatário. Para alterar o limite de um
 cargo personalizado, toque nele em **CA → Gestão e integrantes → Cargos da
 gestão**. O limite deve comportar a ocupação atual. O voto secreto grava a
 participação e a contagem agregada em tabelas diferentes. Os totais ficam
-ocultos até o encerramento. A abertura da consulta e a leitura do resultado
-usam o acesso institucional do CA. O pareamento automático fica fora
+ocultos até o encerramento. Os públicos podem incluir a instituição ou os
+cursos representados pelo CA. O pareamento automático fica fora
 desses percursos. A
 prestação de contas atual registra e consulta lançamentos publicados. As
 etapas de retificação e consolidação fazem parte da evolução planejada.

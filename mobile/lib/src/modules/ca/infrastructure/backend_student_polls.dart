@@ -34,6 +34,8 @@ final class BackendStudentPolls implements StudentPollsGateway {
       'voteModality': draft.secret ? 'secret' : 'identified',
       if (draft.representedCoursesOnly) 'targetAudience': 'represented_courses',
       'discussionAudience': ?draft.discussionAudience,
+      if (draft.restrictedAccess) 'accessAudience': 'represented_courses',
+      if (draft.restrictedResults) 'resultsAudience': 'represented_courses',
     }),
   );
 
@@ -76,6 +78,7 @@ final class BackendStudentPolls implements StudentPollsGateway {
     identified: data['voteModality'] == 'identified',
     hasVoted: data['hasVoted'] == true,
     eligibleToVote: data['eligibleToVote'] != false,
+    resultsVisible: data['resultsVisible'] != false,
     representedCoursesOnly: data['targetAudience'] == 'represented_courses',
     discussionAudience: data['discussionAudience'] as String?,
     totalVotes: data['totalVotes'] as int,

@@ -27,11 +27,55 @@ use crate::{
                 ports::{AcademicCenterRepository, PollAuthorizationPort, PollRepository},
                 queries::{self, GetPollQuery, ListPollsQuery},
             },
-            domain::entities::PollError,
+            domain::entities::{Permission, PollError, PollResults, StudentPoll},
         },
-        identity::api::extractors::AuthenticatedInstitutionalIdentity,
+        identity::{
+            api::extractors::AuthenticatedInstitutionalIdentity,
+            application::services::authentication::AuthenticatedIdentity,
+        },
     },
 };
+
+pub(super) struct PollViewer {
+    represented: bool,
+    manager: bool,
+}
+
+impl PollViewer {
+    pub(super) async fn new(
+        state: &AppState,
+        identity: &AuthenticatedIdentity,
+        center: Uuid,
+    ) -> ApiResult<Self> {
+        let represented = identity.is_student()
+            && state
+                .pg_database
+                .student_in_represented_courses(center, identity.user_id)
+                .await
+                .map_err(|_| ApiError::internal_server_error())?;
+        let manager = state
+            .authorization
+            .has_permission(identity.user_id, center, &Permission::CreateStudentPolls)
+            .await
+            .map_err(|_| ApiError::internal_server_error())?;
+        Ok(Self {
+            represented,
+            manager,
+        })
+    }
+
+    pub(super) fn can_access(&self, poll: &StudentPoll) -> bool {
+        poll.access_audience() == "institution" || self.represented || self.manager
+    }
+
+    fn response(&self, poll: &StudentPoll, results: &PollResults) -> PollResponse {
+        let mut response = PollResponse::from_entity_and_results(poll, results);
+        if poll.results_audience() == "represented_courses" && !self.represented {
+            response.hide_results();
+        }
+        response
+    }
+}
 
 pub(super) async fn ensure_poll_center(
     state: &AppState,
@@ -199,6 +243,21 @@ pub(crate) async fn create_poll(
             None,
         ));
     }
+    if [&payload.access_audience, &payload.results_audience]
+        .into_iter()
+        .any(|audience| {
+            audience
+                .as_deref()
+                .is_some_and(|audience| !matches!(audience, "institution" | "represented_courses"))
+        })
+    {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "unsupported_poll_audience",
+            "Escolha a instituição ou os cursos representados para acesso e resultados.",
+            None,
+        ));
+    }
     if payload.vote_modality.as_deref().is_some_and(|value| {
         !matches!(
             value.trim().to_lowercase().as_str(),
@@ -226,6 +285,8 @@ pub(crate) async fn create_poll(
         target_audience: payload.target_audience,
         vote_modality: payload.vote_modality,
         discussion_audience: discussion.map(str::to_owned),
+        access_audience: payload.access_audience,
+        results_audience: payload.results_audience,
     };
 
     let poll = commands::execute_create_poll(
@@ -251,20 +312,25 @@ pub(crate) async fn list_polls(
     State(state): State<AppState>,
     identity: AuthenticatedInstitutionalIdentity,
     Path(academic_center_id): Path<Uuid>,
-) -> ApiResult<Json<Vec<PollResponse>>> {
+) -> ApiResult<impl axum::response::IntoResponse> {
     ensure_poll_center(&state, academic_center_id, identity.0.institution_id).await?;
     let query = ListPollsQuery { academic_center_id };
+    let viewer = PollViewer::new(&state, &identity.0, academic_center_id).await?;
 
     let pairs = queries::execute_list_polls(&state.pg_database, &state.pg_database, query)
         .await
         .map_err(map_poll_app_error)?;
 
-    let responses = pairs
+    let responses: Vec<_> = pairs
         .iter()
-        .map(|(poll, results)| PollResponse::from_entity_and_results(poll, results))
+        .filter(|(poll, _)| viewer.can_access(poll))
+        .map(|(poll, results)| viewer.response(poll, results))
         .collect();
 
-    Ok(Json(responses))
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "private, no-store")],
+        Json(responses),
+    ))
 }
 
 /// Recupera os detalhes e resultados apurados de uma consulta estudantil.
@@ -286,7 +352,13 @@ pub(crate) async fn get_poll(
         .await
         .map_err(map_poll_app_error)?;
 
-    let mut response = PollResponse::from_entity_and_results(&poll, &results);
+    let viewer = PollViewer::new(&state, &identity, academic_center_id).await?;
+    if !viewer.can_access(&poll) {
+        return Err(map_poll_app_error(PollApplicationError::PollNotFound(
+            poll_id,
+        )));
+    }
+    let mut response = viewer.response(&poll, &results);
     response.eligible_to_vote = Some(
         identity.is_student()
             && state
@@ -335,11 +407,20 @@ pub(crate) async fn vote_poll(
         user_id: identity.user_id,
         voted_at: Utc::now(),
     };
-    let secret = PollRepository::find_by_id(&state.pg_database, poll_id)
+    let poll = PollRepository::find_by_id(&state.pg_database, poll_id)
         .await
         .map_err(PollApplicationError::from)
         .map_err(map_poll_app_error)?
-        .is_some_and(|poll| poll.vote_modality() == "secret");
+        .filter(|poll| poll.academic_center_id() == academic_center_id)
+        .ok_or_else(|| map_poll_app_error(PollApplicationError::PollNotFound(poll_id)))?;
+    if !PollViewer::new(&state, &identity, academic_center_id)
+        .await?
+        .can_access(&poll)
+    {
+        return Err(map_poll_app_error(PollApplicationError::PollNotFound(
+            poll_id,
+        )));
+    }
 
     let vote = commands::execute_vote_poll(
         &state.pg_database,
@@ -351,7 +432,7 @@ pub(crate) async fn vote_poll(
     .map_err(map_poll_app_error)?;
 
     let mut response = VoteResponse::from(&vote);
-    if secret {
+    if poll.vote_modality() == "secret" {
         response.option_id = None;
         response.user_id = None;
     }
@@ -375,6 +456,7 @@ pub(crate) async fn close_poll(
         closed_by_id: identity.user_id,
         closed_at: Utc::now(),
     };
+    let viewer = PollViewer::new(&state, &identity, academic_center_id).await?;
 
     let closed_poll = commands::execute_close_poll(
         &state.pg_database,
@@ -395,7 +477,7 @@ pub(crate) async fn close_poll(
         })?;
 
     let results = closed_poll.tally_results(&vote_counts);
-    let response = PollResponse::from_entity_and_results(&closed_poll, &results);
+    let response = viewer.response(&closed_poll, &results);
 
     Ok(Json(response))
 }

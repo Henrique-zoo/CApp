@@ -695,5 +695,60 @@ async fn test_academic_center_student_polls_complete_lifecycle() {
     let (status, _) = request(&app, "GET", &discussion, &jwt_b, None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
+    let (_, separate_results) = request(
+        &app,
+        "POST",
+        &polls_path,
+        &jwt_a,
+        Some(json!({"title":"Apuração restrita", "options":["Sim","Não"],
+            "resultsAudience":"represented_courses"})),
+    )
+    .await;
+    let results_path = format!("{polls_path}/{}", separate_results["id"].as_str().unwrap());
+    let (status, _) = request(
+        &app,
+        "POST",
+        &format!("{results_path}/votes"),
+        &jwt_b,
+        Some(json!({"optionId": separate_results["options"][0]["id"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, counts) = request(&app, "GET", &results_path, &jwt_a, None).await;
+    assert_eq!(counts["resultsVisible"], true);
+    assert_eq!(counts["totalVotes"], 1);
+    let (_, hidden) = request(&app, "GET", &results_path, &jwt_b, None).await;
+    assert_eq!(hidden["hasVoted"], true);
+    assert_eq!(hidden["resultsVisible"], false);
+    assert_eq!(hidden["totalVotes"], 0);
+    assert_eq!(hidden["options"][0]["voteCount"], 0);
+
+    let (_, limited) = request(
+        &app,
+        "POST",
+        &polls_path,
+        &jwt_a,
+        Some(json!({"title":"Acesso restrito", "options":["Sim","Não"],
+            "accessAudience":"represented_courses"})),
+    )
+    .await;
+    let limited_id = limited["id"].as_str().unwrap();
+    let (status, _) = request(
+        &app,
+        "GET",
+        &format!("{polls_path}/{limited_id}"),
+        &jwt_b,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, list) = request(&app, "GET", &polls_path, &jwt_b, None).await;
+    assert!(
+        list.as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["id"] != limited_id)
+    );
+
     database.close().await;
 }

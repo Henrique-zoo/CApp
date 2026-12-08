@@ -58,6 +58,8 @@ async fn should_create_poll_successfully_by_authorized_manager() {
         target_audience: Some("all_students".to_string()),
         vote_modality: Some("identified".to_string()),
         discussion_audience: None,
+        access_audience: None,
+        results_audience: None,
     };
 
     let poll = commands::execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd)
@@ -107,6 +109,8 @@ async fn should_fail_create_poll_when_user_not_permitted() {
         target_audience: None,
         vote_modality: None,
         discussion_audience: None,
+        access_audience: None,
+        results_audience: None,
     };
 
     let err = commands::execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd.clone())
@@ -144,6 +148,8 @@ async fn should_fail_create_poll_when_ca_inactive_or_not_found() {
         target_audience: None,
         vote_modality: None,
         discussion_audience: None,
+        access_audience: None,
+        results_audience: None,
     };
 
     let err = commands::execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd.clone())
@@ -193,6 +199,8 @@ async fn should_fail_create_poll_with_invalid_options_or_dates() {
         target_audience: None,
         vote_modality: None,
         discussion_audience: None,
+        access_audience: None,
+        results_audience: None,
     };
     let err_few = commands::execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd_few)
         .await
@@ -214,6 +222,8 @@ async fn should_fail_create_poll_with_invalid_options_or_dates() {
         target_audience: None,
         vote_modality: None,
         discussion_audience: None,
+        access_audience: None,
+        results_audience: None,
     };
     let err_dup = commands::execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd_dup)
         .await
@@ -236,6 +246,8 @@ async fn should_fail_create_poll_with_invalid_options_or_dates() {
         target_audience: None,
         vote_modality: None,
         discussion_audience: None,
+        access_audience: None,
+        results_audience: None,
     };
     let err_dates = commands::execute_create_poll(&ca_repo, &poll_repo, &auth_port, cmd_dates)
         .await
@@ -276,6 +288,8 @@ async fn should_vote_successfully_and_prevent_duplicate_vote() {
             target_audience: None,
             vote_modality: None,
             discussion_audience: None,
+            access_audience: None,
+            results_audience: None,
         },
     )
     .await
@@ -403,6 +417,8 @@ async fn should_enforce_ca_isolation_strictly() {
             target_audience: None,
             vote_modality: None,
             discussion_audience: None,
+            access_audience: None,
+            results_audience: None,
         },
     )
     .await
@@ -499,6 +515,8 @@ async fn should_close_poll_and_block_subsequent_votes() {
             target_audience: None,
             vote_modality: None,
             discussion_audience: None,
+            access_audience: None,
+            results_audience: None,
         },
     )
     .await
@@ -590,6 +608,8 @@ async fn should_list_polls_of_academic_center() {
                 target_audience: None,
                 vote_modality: None,
                 discussion_audience: None,
+                access_audience: None,
+                results_audience: None,
             },
         )
         .await

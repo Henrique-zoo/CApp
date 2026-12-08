@@ -7962,6 +7962,14 @@ components:
           type: [string, "null"]
           enum: [all_students, represented_courses, null]
           description: Público da discussão, definido independentemente do público de votação.
+        accessAudience:
+          type: [string, "null"]
+          enum: [institution, represented_courses, null]
+          description: Público autorizado a abrir a proposta. O padrão é institution.
+        resultsAudience:
+          type: [string, "null"]
+          enum: [institution, represented_courses, null]
+          description: Público autorizado a ler a apuração. O padrão é institution.
     VotePollRequest:
       type: object
       required: [optionId]
@@ -8058,6 +8066,17 @@ components:
           type: string
           enum: [all_students, represented_courses]
           description: Público da discussão quando está habilitada.
+        accessAudience:
+          type: string
+          enum: [institution, represented_courses]
+          description: Público de acesso à proposta.
+        resultsAudience:
+          type: string
+          enum: [institution, represented_courses]
+          description: Público autorizado a ler as contagens.
+        resultsVisible:
+          type: boolean
+          description: Quando falso, os totais e as contagens vêm zerados para esta conta.
         options:
           type: array
           items:

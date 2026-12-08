@@ -26,6 +26,8 @@ class _StudentPollFormState extends State<StudentPollForm> {
   bool _representedCoursesOnly = false;
   bool _secret = false;
   bool _voting = true;
+  bool _restrictedAccess = false;
+  bool _restrictedResults = false;
   String _discussion = 'disabled';
   String? _error;
 
@@ -83,6 +85,8 @@ class _StudentPollFormState extends State<StudentPollForm> {
         representedCoursesOnly: _representedCoursesOnly,
         secret: _secret,
         discussionAudience: _discussion == 'disabled' ? null : _discussion,
+        restrictedAccess: _restrictedAccess,
+        restrictedResults: _restrictedResults,
       ));
       if (mounted) Navigator.pop(context, true);
     } on StudentPollFailure catch (failure) {
@@ -178,6 +182,17 @@ class _StudentPollFormState extends State<StudentPollForm> {
                   ? null
                   : (value) => setState(() => _discussion = value!),
             ),
+            _viewAudience(
+              'Público de acesso',
+              _restrictedAccess,
+              (value) => setState(() => _restrictedAccess = value),
+            ),
+            if (_voting)
+              _viewAudience(
+                'Público dos resultados',
+                _restrictedResults,
+                (value) => setState(() => _restrictedResults = value),
+              ),
             ListTile(
               title: Text(_voting ? 'Início da votação' : 'Início da consulta'),
               subtitle: Text(
@@ -251,4 +266,18 @@ class _StudentPollFormState extends State<StudentPollForm> {
       ),
     );
   }
+
+  Widget _viewAudience(
+    String label,
+    bool restricted,
+    ValueChanged<bool> change,
+  ) => DropdownButtonFormField<bool>(
+    initialValue: restricted,
+    decoration: InputDecoration(labelText: label),
+    items: const [
+      DropdownMenuItem(value: false, child: Text('Toda a instituição')),
+      DropdownMenuItem(value: true, child: Text('Cursos representados')),
+    ],
+    onChanged: _saving ? null : (value) => change(value!),
+  );
 }

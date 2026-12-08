@@ -481,6 +481,10 @@ pub struct CreatePollRequest {
     pub vote_modality: Option<String>,
     /// Ativa a discussão para o público informado.
     pub discussion_audience: Option<String>,
+    /// Público para abrir a proposta, padrão instituição.
+    pub access_audience: Option<String>,
+    /// Público para ler as contagens, padrão instituição.
+    pub results_audience: Option<String>,
 }
 /// Corpo da requisição para registrar um voto na enquete.
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -536,6 +540,12 @@ pub struct PollResponse {
     /// Público da discussão quando ela está habilitada.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discussion_audience: Option<String>,
+    /// Público para abrir a proposta.
+    pub access_audience: String,
+    /// Público para ler as contagens.
+    pub results_audience: String,
+    /// Indica se a resposta inclui contagens reais para a conta.
+    pub results_visible: bool,
     /// Início do período de votação.
     pub starts_at: DateTime<Utc>,
     /// Término do período de votação (se definido).
@@ -589,6 +599,9 @@ impl PollResponse {
             target_audience: poll.target_audience().to_string(),
             vote_modality: poll.vote_modality().to_string(),
             discussion_audience: poll.discussion_audience().map(str::to_owned),
+            access_audience: poll.access_audience().to_owned(),
+            results_audience: poll.results_audience().to_owned(),
+            results_visible: !hidden,
             starts_at: poll.starts_at(),
             ends_at: poll.ends_at(),
             status: poll.status().to_string(),
@@ -600,6 +613,16 @@ impl PollResponse {
             updated_at: poll.updated_at(),
             closed_at: poll.closed_at(),
             closed_by_id: poll.closed_by_id(),
+        }
+    }
+
+    /// Oculta as contagens sem retirar a descrição ou as opções de voto.
+    pub fn hide_results(&mut self) {
+        self.results_visible = false;
+        self.total_votes = 0;
+        for option in &mut self.options {
+            option.vote_count = 0;
+            option.percentage = 0.0;
         }
     }
 }

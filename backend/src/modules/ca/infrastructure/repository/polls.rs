@@ -40,6 +40,10 @@ pub struct StudentPollRow {
     pub vote_modality: String,
     /// Público opcional da discussão da consulta.
     pub discussion_audience: Option<String>,
+    /// Público de acesso à proposta.
+    pub access_audience: String,
+    /// Público da apuração.
+    pub results_audience: String,
     /// Início do período de votação.
     pub starts_at: DateTime<Utc>,
     /// Término do período de votação (opcional).
@@ -121,8 +125,9 @@ impl PollRepository for PgDatabase {
             "INSERT INTO student_poll (
                 id, academic_center_id, created_by_id, title, description,
                 target_audience, vote_modality, starts_at, ends_at, status,
-                created_at, updated_at, closed_at, closed_by_id, discussion_audience
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+                created_at, updated_at, closed_at, closed_by_id, discussion_audience,
+                access_audience, results_audience
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
         )
         .bind(poll.id())
         .bind(poll.academic_center_id())
@@ -139,6 +144,8 @@ impl PollRepository for PgDatabase {
         .bind(poll.closed_at())
         .bind(poll.closed_by_id())
         .bind(poll.discussion_audience())
+        .bind(poll.access_audience())
+        .bind(poll.results_audience())
         .execute(&mut *tx)
         .await
         .map_err(|e| PollRepositoryError::Internal(e.to_string()))?;
@@ -169,7 +176,8 @@ impl PollRepository for PgDatabase {
         let poll_row: Option<StudentPollRow> = sqlx::query_as(
             "SELECT id, academic_center_id, created_by_id, title, description,
                     target_audience, vote_modality, starts_at, ends_at, status,
-                    created_at, updated_at, closed_at, closed_by_id, discussion_audience
+                    created_at, updated_at, closed_at, closed_by_id, discussion_audience,
+                    access_audience, results_audience
              FROM student_poll WHERE id = $1",
         )
         .bind(id)
@@ -223,7 +231,8 @@ impl PollRepository for PgDatabase {
             options,
         )
         .map_err(|e| PollRepositoryError::Internal(e.to_string()))?
-        .with_discussion_audience(poll_row.discussion_audience);
+        .with_discussion_audience(poll_row.discussion_audience)
+        .with_view_audiences(poll_row.access_audience, poll_row.results_audience);
 
         Ok(Some(entity))
     }
@@ -235,7 +244,8 @@ impl PollRepository for PgDatabase {
         let poll_rows: Vec<StudentPollRow> = sqlx::query_as(
             "SELECT id, academic_center_id, created_by_id, title, description,
                     target_audience, vote_modality, starts_at, ends_at, status,
-                    created_at, updated_at, closed_at, closed_by_id, discussion_audience
+                    created_at, updated_at, closed_at, closed_by_id, discussion_audience,
+                    access_audience, results_audience
              FROM student_poll WHERE academic_center_id = $1 ORDER BY created_at DESC",
         )
         .bind(ca_id)
@@ -287,7 +297,8 @@ impl PollRepository for PgDatabase {
                 options,
             )
             .map_err(|e| PollRepositoryError::Internal(e.to_string()))?
-            .with_discussion_audience(poll_row.discussion_audience);
+            .with_discussion_audience(poll_row.discussion_audience)
+            .with_view_audiences(poll_row.access_audience, poll_row.results_audience);
 
             polls.push(entity);
         }

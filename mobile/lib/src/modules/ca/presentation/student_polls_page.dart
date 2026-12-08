@@ -271,7 +271,11 @@ class _PollDetailsState extends State<_PollDetails> {
               const Text(
                 'Seu vínculo acadêmico está fora do público desta consulta.',
               ),
-            if (hasVoting && ended)
+            if (hasVoting && ended && !poll.resultsVisible)
+              const Text(
+                'O resultado está disponível para o público configurado.',
+              ),
+            if (hasVoting && poll.resultsVisible && (ended || poll.identified))
               Text('Total de votos registrados: ${poll.totalVotes}'),
             if (poll.discussionAudience != null)
               OutlinedButton(
@@ -303,11 +307,15 @@ class _PollDetailsState extends State<_PollDetails> {
                         value: option.id,
                         enabled: !_saving,
                         title: Text(option.title),
+                        secondary: poll.resultsVisible && poll.identified
+                            ? Text('${option.votes} voto(s)')
+                            : null,
                       )
                     else
                       ListTile(
                         title: Text(option.title),
-                        trailing: ended
+                        trailing:
+                            poll.resultsVisible && (ended || poll.identified)
                             ? Text('${option.votes} voto(s)')
                             : null,
                       ),

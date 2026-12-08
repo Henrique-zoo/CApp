@@ -34,6 +34,10 @@ pub struct CreatePollCommand {
     pub vote_modality: Option<String>,
     /// Público da discussão, independente do voto.
     pub discussion_audience: Option<String>,
+    /// Público para abrir a proposta. A ausência mantém a instituição.
+    pub access_audience: Option<String>,
+    /// Público para ler a apuração. A ausência mantém a instituição.
+    pub results_audience: Option<String>,
 }
 
 /// Executa o caso de uso de criação de consulta estudantil.
@@ -80,7 +84,11 @@ where
         cmd.target_audience,
         cmd.vote_modality,
         cmd.discussion_audience,
-    )?;
+    )?
+    .with_view_audiences(
+        cmd.access_audience.unwrap_or_else(|| "institution".into()),
+        cmd.results_audience.unwrap_or_else(|| "institution".into()),
+    );
 
     poll_repo.save(&poll).await?;
 

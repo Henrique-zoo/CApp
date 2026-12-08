@@ -17,6 +17,7 @@ typedef StudentPoll = ({
   bool identified,
   bool hasVoted,
   bool eligibleToVote,
+  bool resultsVisible,
   bool representedCoursesOnly,
   String? discussionAudience,
   int totalVotes,
@@ -33,6 +34,8 @@ typedef StudentPollDraft = ({
   bool representedCoursesOnly,
   bool secret,
   String? discussionAudience,
+  bool restrictedAccess,
+  bool restrictedResults,
 });
 
 typedef StudentPollMessage = ({String author, String body});

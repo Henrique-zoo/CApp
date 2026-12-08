@@ -100,18 +100,18 @@ void main() {
       find.widgetWithText(TextFormField, 'Opções de voto'),
       'Estender\nManter',
     );
-    await tester.tap(find.text('Somente cursos representados pelo CA'));
+    final courseToggle = find.text('Somente cursos representados pelo CA');
+    final formScroll = find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(courseToggle, 150, scrollable: formScroll);
+    await tester.pumpAndSettle();
+    await tester.tap(courseToggle);
     final submit = find.text('Cadastrar consulta');
-    await tester.scrollUntilVisible(
-      submit,
-      150,
-      scrollable: find
-          .descendant(
-            of: find.byType(ListView),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
+    await tester.scrollUntilVisible(submit, 150, scrollable: formScroll);
     await tester.pumpAndSettle();
     await tester.tap(submit);
     await tester.pumpAndSettle();

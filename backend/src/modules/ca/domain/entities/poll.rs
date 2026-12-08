@@ -359,6 +359,8 @@ pub struct StudentPoll {
     target_audience: String,
     vote_modality: String,
     discussion_audience: Option<String>,
+    access_audience: String,
+    results_audience: String,
     starts_at: DateTime<Utc>,
     ends_at: Option<DateTime<Utc>>,
     status: PollStatus,
@@ -448,6 +450,8 @@ impl StudentPoll {
             target_audience: audience,
             vote_modality: modality,
             discussion_audience,
+            access_audience: "institution".into(),
+            results_audience: "institution".into(),
             starts_at,
             ends_at,
             status: PollStatus::Open,
@@ -497,6 +501,8 @@ impl StudentPoll {
             target_audience: target_audience.trim().to_string(),
             vote_modality: vote_modality.trim().to_string(),
             discussion_audience: None,
+            access_audience: "institution".into(),
+            results_audience: "institution".into(),
             starts_at,
             ends_at,
             status,
@@ -630,6 +636,23 @@ impl StudentPoll {
     /// Restaura o público de discussão armazenado.
     pub fn with_discussion_audience(mut self, audience: Option<String>) -> Self {
         self.discussion_audience = audience;
+        self
+    }
+
+    /// Público de acesso à proposta.
+    pub fn access_audience(&self) -> &str {
+        &self.access_audience
+    }
+
+    /// Público autorizado a ler as contagens.
+    pub fn results_audience(&self) -> &str {
+        &self.results_audience
+    }
+
+    /// Configura separadamente o acesso à consulta e as contagens da enquete.
+    pub fn with_view_audiences(mut self, access: String, results: String) -> Self {
+        self.access_audience = access;
+        self.results_audience = results;
         self
     }
 

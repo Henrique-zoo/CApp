@@ -21,7 +21,7 @@ use crate::{
     },
 };
 
-use super::polls::ensure_poll_center;
+use super::polls::{PollViewer, ensure_poll_center};
 
 #[derive(Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
@@ -56,7 +56,11 @@ async fn authorize(
                 None,
             )
         })?;
-    let allowed = identity.0.is_student()
+    let can_open = PollViewer::new(state, &identity.0, center)
+        .await?
+        .can_access(&poll);
+    let allowed = can_open
+        && identity.0.is_student()
         && match poll.discussion_audience() {
             Some("all_students") => true,
             Some("represented_courses") => state
