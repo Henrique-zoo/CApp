@@ -36,7 +36,11 @@ class FinancePage extends StatefulWidget {
 class _FinancePageState extends State<FinancePage> {
   late Future<List<FinancialRecord>> _entries = widget.list();
 
-  void _reload() => setState(() => _entries = widget.list());
+  void _reload() {
+    setState(() {
+      _entries = widget.list();
+    });
+  }
 
   Future<void> _newEntry() async {
     await Navigator.of(context).push<bool>(

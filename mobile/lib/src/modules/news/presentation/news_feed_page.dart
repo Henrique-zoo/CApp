@@ -332,7 +332,9 @@ class _NewsSharesPageState extends State<_NewsSharesPage> {
         if (snapshot.hasError) {
           return Center(
             child: TextButton(
-              onPressed: () => setState(() => _pending = _load()),
+              onPressed: () => setState(() {
+                _pending = _load();
+              }),
               child: const Text('Tentar novamente'),
             ),
           );

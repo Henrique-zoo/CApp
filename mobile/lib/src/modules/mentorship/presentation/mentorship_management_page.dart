@@ -50,7 +50,11 @@ class _MentorshipManagementPageState extends State<MentorshipManagementPage> {
         ),
       ),
     );
-    if (mounted) setState(() => _programs = _load());
+    if (mounted) {
+      setState(() {
+        _programs = _load();
+      });
+    }
   }
 
   void _open(MentorshipProgram program, {required bool pairing}) {
@@ -86,7 +90,9 @@ class _MentorshipManagementPageState extends State<MentorshipManagementPage> {
       if (snapshot.hasError) {
         return Center(
           child: TextButton(
-            onPressed: () => setState(() => _programs = _load()),
+            onPressed: () => setState(() {
+              _programs = _load();
+            }),
             child: const Text('Tentar carregar os programas novamente'),
           ),
         );

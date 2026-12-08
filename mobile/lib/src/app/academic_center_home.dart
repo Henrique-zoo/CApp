@@ -99,14 +99,16 @@ class _AcademicCenterHomeState extends State<AcademicCenterHome> {
                 ),
               if (elections.hasError)
                 TextButton(
-                  onPressed: () =>
-                      setState(() => _elections = widget.loadElections()),
+                  onPressed: () => setState(() {
+                    _elections = widget.loadElections();
+                  }),
                   child: const Text('Tentar carregar eleições novamente'),
                 ),
               if (programs.hasError)
                 TextButton(
-                  onPressed: () =>
-                      setState(() => _programs = widget.loadPrograms?.call()),
+                  onPressed: () => setState(() {
+                    _programs = widget.loadPrograms?.call();
+                  }),
                   child: const Text('Tentar carregar apadrinhamento novamente'),
                 ),
               if (!loading &&
