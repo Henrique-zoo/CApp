@@ -534,8 +534,9 @@ comando completo e os endereços para emulador, Android físico via USB e Wi-Fi.
 Com um CA selecionado no cabeçalho, o rodapé oferece **Início**, **Notícias**,
 **CA**, **Eventos** e **Conta**. O Início destaca votações abertas e programas
 de apadrinhamento com inscrições abertas. A página **CA** apresenta a gestão
-vigente e dá acesso a FAQ, Demandas, Materiais e aos catálogos de eleições e
-apadrinhamento, conforme disponíveis para a conta. Antes de selecionar um CA,
+vigente e dá acesso ao histórico, à composição da gestão, a consultas
+estudantis, FAQ, Demandas, Materiais, Eleições e Apadrinhamento, conforme
+disponíveis para a conta. Antes de selecionar um CA,
 o rodapé oferece **Início**, **Criar** e **Conta**.
 
 Ao criar um CA, informe as datas do primeiro mandato, o nome opcional da
@@ -543,6 +544,38 @@ gestão e os ocupantes dos cargos. O início do mandato pode anteceder o
 cadastro. Presidente, vice-presidente e tesoureiro aceitam um ocupante cada.
 Ao criar um cargo personalizado, informe quantas pessoas podem ocupá-lo. A
 composição fica disponível na página **CA** após o cadastro.
+
+### Verificação da entrega funcional
+
+| Área | Percurso disponível para validar |
+| --- | --- |
+| Identidade e contexto | Entrar com Microsoft, concluir o perfil, editar os dados acadêmicos e o favorito em **Conta → Editar perfil**, reabrir a conta salva, criar um CA sem seleção prévia e trocar de CA. |
+| Gestão do CA | Conferir a composição atual, vincular e desvincular integrantes, encerrar um mandato e registrar a sucessão com cargos existentes. A gestão anterior aparece no histórico. |
+| Notícias e eventos | Propor, revisar e ler notícias. Criar, editar, homologar e publicar eventos pela gestão. Inscrever-se, reabrir a agenda e cancelar a inscrição. |
+| Demandas | Criar nos fóruns aplicáveis, comentar, responder, atualizar o status e abrir notificações de demandas de outros CAs da conta. |
+| Consultas | Criar e programar uma enquete identificada, votar uma vez, reabrir para conferir o voto e consultar o resultado após o fim do período ou encerramento pela gestão. |
+| Materiais e FAQ | Consultar materiais por disciplina e publicar links ou PDFs com permissão. Buscar o FAQ e editar seu conteúdo pela gestão. |
+| Apadrinhamento | Configurar um programa, abrir inscrições, participar, gerenciar participantes e realizar pareamento manual. |
+| Eleições | Abrir uma eleição preparada, conferir seu manifesto, registrar voto, conferir recibo e acompanhar a apuração. |
+
+Para fechar a entrega em um ambiente real:
+
+1. Prepare HTTPS, PostgreSQL e a instituição. Configure Firebase, App Check e
+   o registro Android no Microsoft Entra conforme o [roteiro HTTPS](../deploy/https/README.md).
+2. Execute os percursos com duas contas institucionais reais, uma estudantil e
+   outra com permissões de gestão. Confira troca de CA, notificações, inscrição
+   em eventos e persistência após fechar e reabrir o app.
+3. Prepare a eleição de demonstração com o [roteiro eleitoral](../deploy/elections/README.md).
+   Configure a chave de assinatura de release se a entrega incluir distribuição
+   do APK. O build de validação usa configuração de depuração.
+
+O perfil permite definir e substituir o favorito. A remoção de um favorito
+salvo ainda depende de suporte da API. A gestão usa cargos existentes.
+Administração do catálogo de cargos, proposição de eventos por estudantes,
+compartilhamento de notícias entre CAs e cadastro de eleições, comissões e
+chapas pelo app ainda precisam de fluxos próprios. Consultas com chat,
+modalidades alternativas de voto e públicos separados, prestação de contas
+e pareamento automático também ficam fora desses percursos.
 
 ### Acesso às eleições
 
