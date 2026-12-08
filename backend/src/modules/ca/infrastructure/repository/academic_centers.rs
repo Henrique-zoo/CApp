@@ -102,6 +102,24 @@ impl AcademicCenterRepository for PgDatabase {
     ) -> Result<Vec<Permission>, AcademicCenterRepositoryError> {
         Ok(roles::management_permissions(&self.pool, center_id, user_id).await?)
     }
+
+    async fn represented_course_names(
+        &self,
+        center_id: Uuid,
+    ) -> Result<Vec<String>, AcademicCenterRepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT DISTINCT COALESCE(course.name, represented.course_name) AS name
+             FROM academic_center_course represented
+             JOIN academic_center center ON center.id = represented.academic_center_id
+             LEFT JOIN institution_course offer
+               ON offer.institution_id = center.institution_id AND offer.graph_name = represented.course_name
+             LEFT JOIN course ON course.id = offer.course_id
+             WHERE center.id = $1 ORDER BY name",
+        )
+        .bind(center_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
 }
 
 impl From<sqlx::Error> for AcademicCenterRepositoryError {

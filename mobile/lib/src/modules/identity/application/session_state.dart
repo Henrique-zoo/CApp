@@ -91,6 +91,9 @@ enum SessionOperation {
   /// Encerrando a sessão.
   signingOut,
 
+  /// Removendo uma conta lembrada a partir da tela de entrada.
+  forgettingSavedAccount,
+
   /// Vinculando credenciais e concluindo o perfil no backend.
   completingProfile,
 

@@ -153,7 +153,7 @@ void main() {
     },
   );
 
-  test('restaura somente a última conta ativa após reinício', () async {
+  test('restaura a conta ativa e lista as contas por último acesso', () async {
     var auth = await create();
 
     await login(auth, 'a');
@@ -166,7 +166,17 @@ void main() {
     addTearDown(auth.dispose);
 
     expect(await auth.watchUserId().first, 'b');
-    expect(await auth.savedAccounts(), hasLength(2));
+    expect((await auth.savedAccounts()).map((account) => account.firebaseUid), [
+      'b',
+      'a',
+    ]);
+
+    await auth.signOut();
+    await auth.selectAccount('a');
+    expect((await auth.savedAccounts()).map((account) => account.firebaseUid), [
+      'a',
+      'b',
+    ]);
   });
 
   test('exigir senha remove sessão SDK e bloqueia seleção silenciosa após reinício', () async {

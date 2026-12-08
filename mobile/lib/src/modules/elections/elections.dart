@@ -2,7 +2,7 @@
 library;
 
 export 'application/election_summary.dart'
-    show ElectionSummary, ElectionSetupDraft;
+    show ElectionPreparation, ElectionSummary, ElectionSetupDraft;
 export 'application/voter_registration.dart'
     show VoterRegistration, VoterRegistrationFailure;
 export 'application/voter_registration_service.dart'

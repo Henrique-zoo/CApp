@@ -75,7 +75,7 @@ final academicDataSteps = <StepDefinition>[
     r'^essas informações ficam disponíveis para as regras de acesso do aplicativo$',
     (s) async {
       await s.openAcademicCenter();
-      expect(find.widgetWithText(ListTile, 'Materiais'), findsOneWidget);
+      expect(find.widgetWithText(Tab, 'Materiais'), findsOneWidget);
     },
   ),
   identityStep(
@@ -102,7 +102,7 @@ final academicDataSteps = <StepDefinition>[
     r'^as regras de acesso não tratam os dados ausentes como informações acadêmicas confirmadas$',
     (s) async {
       await s.openAcademicCenter();
-      expect(find.widgetWithText(ListTile, 'Materiais'), findsNothing);
+      expect(find.widgetWithText(Tab, 'Materiais'), findsNothing);
     },
   ),
   identityStepWithArguments(
@@ -125,7 +125,7 @@ final academicDataSteps = <StepDefinition>[
     (s) async {
       expect(find.byType(LimitedStudentAccessNotice), findsOneWidget);
       await s.openAcademicCenter();
-      expect(find.widgetWithText(ListTile, 'Materiais'), findsNothing);
+      expect(find.widgetWithText(Tab, 'Materiais'), findsNothing);
     },
   ),
   identityStep(

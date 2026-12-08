@@ -46,6 +46,9 @@ PairingSummary _pairing(String id, String mentorName, String menteeName) =>
     );
 
 final class _ParticipationGateway implements ParticipationGateway {
+  @override
+  Future<List<OpenProgram>> programHistory(String caId) async => [];
+
   final participants = <ParticipantSummary>[
     _participant('v1', 'Bruno', ParticipantRole.veterano),
     _participant('v2', 'Vera', ParticipantRole.veterano),

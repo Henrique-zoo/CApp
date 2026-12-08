@@ -19,6 +19,7 @@ typedef AcademicCenterWorkspaceBuilder = Widget Function(
   Widget action,
   bool restoring,
   Future<bool> Function(UuidValue id) selectCenterById,
+  Future<void> Function()? createCenter,
 );
 
 /// Mantém a escolha enquanto a conta ocupa a área autenticada.
@@ -28,11 +29,15 @@ class AcademicCenterWorkspace extends StatefulWidget {
     required this.state,
     required this.controller,
     required this.builder,
+    this.openCreation,
   });
 
   final SessionSignedIn state;
   final SessionController controller;
   final AcademicCenterWorkspaceBuilder builder;
+
+  /// Abre o formulário para uma conta autorizada e devolve o CA criado.
+  final Future<UuidValue?> Function(BuildContext context)? openCreation;
 
   @override
   State<AcademicCenterWorkspace> createState() =>
@@ -94,6 +99,7 @@ class _AcademicCenterWorkspaceState extends State<AcademicCenterWorkspace> {
       context,
       load: widget.controller.listAcademicCenters,
       selectedId: _center?.id,
+      onCreate: widget.openCreation == null ? null : _createAcademicCenter,
     );
     if (!mounted ||
         center == null ||
@@ -153,6 +159,26 @@ class _AcademicCenterWorkspaceState extends State<AcademicCenterWorkspace> {
     }
   }
 
+  Future<void> _createAcademicCenter() async {
+    if (widget.state.isBusy) return;
+
+    final id = await widget.openCreation?.call(context);
+    if (!mounted || id == null) return;
+
+    final opened = await _selectCenterById(id);
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          opened
+              ? 'Centro Acadêmico criado.'
+              : 'Centro Acadêmico criado, mas não foi possível abri-lo.',
+        ),
+      ),
+    );
+  }
+
   Future<void> _remember(
     AcademicCenterOption center, {
     required bool reportFailure,
@@ -210,13 +236,15 @@ class _AcademicCenterWorkspaceState extends State<AcademicCenterWorkspace> {
                   const Icon(Icons.apartment_rounded, size: 17),
                   const SizedBox(width: 6),
                 ],
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 90),
-                  child: Text(
-                    initials ?? 'Escolher CA',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 90),
+                    child: Text(
+                      initials ?? 'Escolher CA',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -228,6 +256,7 @@ class _AcademicCenterWorkspaceState extends State<AcademicCenterWorkspace> {
       ),
       _restoring,
       _selectCenterById,
+      widget.openCreation == null ? null : _createAcademicCenter,
     );
   }
 }

@@ -96,6 +96,10 @@ pub fn protected_routes() -> Router<AppState> {
             get(participant_handlers::list_open_programs),
         )
         .route(
+            "/ca/{ca_id}/mentorship/programs/history",
+            get(participant_handlers::list_program_history),
+        )
+        .route(
             "/mentorship/programs/{id}/participants",
             get(participant_handlers::list_participants).post(participant_handlers::enroll),
         )

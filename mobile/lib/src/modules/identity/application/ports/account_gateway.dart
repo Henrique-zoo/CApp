@@ -22,6 +22,7 @@ typedef AcademicCenterOption = ({
   String name,
   String? acronym,
   bool representsCourse,
+  List<String> courses,
   Set<String> permissions,
 });
 

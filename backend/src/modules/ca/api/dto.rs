@@ -56,6 +56,9 @@ pub(super) struct AcademicCenterSummaryResponse {
     /// Permissões efetivas da conta, incluídas na consulta do contexto pelo ID.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) permissions: Option<Vec<&'static str>>,
+    /// Cursos representados pelo CA, incluídos na consulta pelo ID.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) courses: Option<Vec<String>>,
 }
 
 impl From<AcademicCenterSummary> for AcademicCenterSummaryResponse {
@@ -67,6 +70,7 @@ impl From<AcademicCenterSummary> for AcademicCenterSummaryResponse {
             acronym: summary.acronym,
             represents_course: summary.represents_course,
             permissions: None,
+            courses: None,
         }
     }
 }

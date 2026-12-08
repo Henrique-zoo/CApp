@@ -28,6 +28,7 @@ class AccountIdentityHarness {
     String? institutionalName = 'Pessoa Exemplo',
     bool student = false,
     String? courseName = 'Engenharia de Software',
+    String? courseDisplayName,
   }) : auth = FakeAuthSession(uid) {
     accounts = FakeAccountAuthentication(auth);
     proof = testVerification(
@@ -35,6 +36,7 @@ class AccountIdentityHarness {
       name: institutionalName,
       student: student,
       courseName: courseName,
+      courseDisplayName: courseDisplayName,
     );
     identity = FakeIdentityGateway(proof)..suggestedEmail = suggestedEmail;
     gateway = FakeAccountGateway(testInternalUser(), proof);

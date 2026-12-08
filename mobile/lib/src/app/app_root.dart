@@ -76,28 +76,44 @@ class _AppRootState extends State<AppRoot> {
       child: CApp(
         sessionController: dependencies.sessionController,
         backendReadinessController: dependencies.backendReadinessController,
-        workspaceBuilder: (state, onSignOut) => AcademicCenterWorkspace(
-          key: ValueKey(state.firebaseUid),
-          state: state,
-          controller: dependencies.sessionController,
-          builder: (center, action, restoring, selectCenterById) {
-            final permissions = center?.permissions ?? const <String>{};
-            return _AcademicCenterTabs(
-              dependencies: dependencies,
+        workspaceBuilder: (state, onSignOut, accountPicker) =>
+            AcademicCenterWorkspace(
+              key: ValueKey(state.firebaseUid),
               state: state,
-              center: center,
-              action: action,
-              restoring: restoring,
-              canManageFaq: permissions.contains('faq:manage'),
-              canManageEvents: permissions.contains('events:publish_direct'),
-              canApproveEvents: permissions.contains('events:approve'),
-              electionId: widget.electionId,
-              manifestHash: widget.manifestHash,
-              onSignOut: onSignOut,
-              onSelectAcademicCenter: selectCenterById,
-            );
-          },
-        ),
+              controller: dependencies.sessionController,
+              openCreation:
+                  state.verification?.profile.affiliation is StudentAffiliation
+                  ? (context) => Navigator.of(context).push<UuidValue>(
+                      MaterialPageRoute(
+                        builder: (_) => CreateAcademicCenterPage(
+                          gateway: dependencies.academicCenterCreation,
+                        ),
+                      ),
+                    )
+                  : null,
+              builder:
+                  (center, action, restoring, selectCenterById, createCenter) {
+                    final permissions = center?.permissions ?? const <String>{};
+                    return _AcademicCenterTabs(
+                      dependencies: dependencies,
+                      state: state,
+                      center: center,
+                      action: action,
+                      accountPicker: accountPicker,
+                      restoring: restoring,
+                      canManageFaq: permissions.contains('faq:manage'),
+                      canManageEvents: permissions.contains(
+                        'events:publish_direct',
+                      ),
+                      canApproveEvents: permissions.contains('events:approve'),
+                      electionId: widget.electionId,
+                      manifestHash: widget.manifestHash,
+                      onSignOut: onSignOut,
+                      onSelectAcademicCenter: selectCenterById,
+                      onCreateAcademicCenter: createCenter,
+                    );
+                  },
+            ),
       ),
     );
   }
@@ -130,6 +146,7 @@ class _AcademicCenterTabs extends StatefulWidget {
     required this.state,
     required this.center,
     required this.action,
+    required this.accountPicker,
     required this.restoring,
     required this.canManageFaq,
     required this.canManageEvents,
@@ -138,12 +155,14 @@ class _AcademicCenterTabs extends StatefulWidget {
     required this.manifestHash,
     required this.onSignOut,
     required this.onSelectAcademicCenter,
+    required this.onCreateAcademicCenter,
   });
 
   final AppDependencies dependencies;
   final SessionSignedIn state;
   final AcademicCenterOption? center;
   final Widget action;
+  final Widget accountPicker;
   final bool restoring;
   final bool canManageFaq;
   final bool canManageEvents;
@@ -152,6 +171,7 @@ class _AcademicCenterTabs extends StatefulWidget {
   final String manifestHash;
   final Future<void> Function(AccountSignOutMode) onSignOut;
   final Future<bool> Function(UuidValue id) onSelectAcademicCenter;
+  final Future<void> Function()? onCreateAcademicCenter;
 
   bool get manager => center?.permissions.contains('demands:manage') ?? false;
 
@@ -236,30 +256,6 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
     final center = await widget.dependencies.sessionController
         .loadAcademicCenterContext(id);
     return mounted && center != null ? _demandsFor(center) : null;
-  }
-
-  Future<void> _createAcademicCenter() async {
-    final id = await Navigator.of(context).push<UuidValue>(
-      MaterialPageRoute(
-        builder: (context) => CreateAcademicCenterPage(
-          gateway: widget.dependencies.academicCenterCreation,
-        ),
-      ),
-    );
-    if (!mounted || id == null) return;
-
-    final opened = await widget.onSelectAcademicCenter(id);
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          opened
-              ? 'Centro Acadêmico criado.'
-              : 'Centro Acadêmico criado, mas não foi possível abri-lo.',
-        ),
-      ),
-    );
   }
 
   Future<void> _createNews() async {
@@ -364,9 +360,10 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
       internalEmail: dependencies.sessionController.internalEmail,
       sessionController: dependencies.sessionController,
       academicCenterAction: widget.action,
+      accountAction: widget.accountPicker,
       onSignOut: widget.onSignOut,
       hasActiveAcademicCenter: center != null,
-      onCreateAcademicCenter: student == null ? null : _createAcademicCenter,
+      onCreateAcademicCenter: widget.onCreateAcademicCenter,
       onCreateNews: _createNews,
       home: center == null
           ? unavailable
@@ -433,21 +430,26 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
       academicCenterHome: center == null
           ? null
           : AcademicCenterPage(
-              key: ValueKey((center.id, dependencies)),
+              key: PageStorageKey((center.id, dependencies)),
               name: center.name,
               acronym: center.acronym,
+              courses: center.courses,
               loadMandate: () => dependencies.currentMandateFor(center.id),
               mandateHistory: (_) => MandateHistoryPage(
                 load: () => dependencies.mandateHistoryFor(center.id),
               ),
-              mandateManagement: (_) => MandateManagementPage(
-                center: center.id,
-                gateway: dependencies.mandateManagement,
-                findMembers: dependencies.academicCenterCreation.findMembers,
-                onChanged: () async {
-                  await widget.onSelectAcademicCenter(center.id);
-                },
-              ),
+              mandateManagement:
+                  !center.permissions.contains('management:manage_members')
+                  ? null
+                  : (_) => MandateManagementPage(
+                      center: center.id,
+                      gateway: dependencies.mandateManagement,
+                      findMembers:
+                          dependencies.academicCenterCreation.findMembers,
+                      onChanged: () async {
+                        await widget.onSelectAcademicCenter(center.id);
+                      },
+                    ),
               studentPolls: (_) => StudentPollsPage(
                 gateway: dependencies.studentPolls,
                 center: center.id,
@@ -485,18 +487,42 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
                       notificationControllerFor: _notificationControllerFor,
                     ),
               elections: (_) => ElectionWorkspace(
-                dependencies: dependencies,
-                academicCenterId: center.id,
-                canPrepare:
-                    student != null &&
-                    center.permissions.contains('elections:manage_commission'),
-                configuredElectionId: widget.electionId,
-                configuredManifestHash: widget.manifestHash,
+                account: widget.state.user?.id,
+                loadElections: () => dependencies.electionsFor(center.id),
+                loadPreparations: () =>
+                    dependencies.electionPreparationsFor(center.id),
+                findMembers: dependencies.academicCenterCreation.findMembers,
+                designate:
+                    center.permissions.contains('elections:manage_commission')
+                    ? (id, account) => dependencies.designateElectionCommission(
+                        center.id,
+                        id,
+                        account,
+                      )
+                    : null,
+                configure: dependencies.configureElection,
+                open: (context, election) => openElection(
+                  context,
+                  dependencies: dependencies,
+                  election: election,
+                  configuredElectionId: widget.electionId,
+                  configuredManifestHash: widget.manifestHash,
+                ),
               ),
-              mentorship: participation,
-              mentorshipConfiguration: mentorshipConfiguration == null
-                  ? null
-                  : (_) => mentorshipConfiguration,
+              mentorship: (_) => MentorshipSection(
+                loadHistory: () =>
+                    dependencies.participation.programHistory(center.id.uuid),
+                participation: participation,
+                management: mentorshipConfiguration == null
+                    ? null
+                    : (_) => mentorshipConfiguration,
+                createProgram: mentorshipConfiguration == null
+                    ? null
+                    : (_) => ProgramConfigurationPage(
+                        service: dependencies.programConfiguration,
+                        caId: center.id.uuid,
+                      ),
+              ),
             ),
       eventsHomeBuilder: events == null
           ? null

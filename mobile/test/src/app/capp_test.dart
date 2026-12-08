@@ -40,6 +40,90 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('seletor da Conta confirma a saída antes de pedir a senha', (
+    tester,
+  ) async {
+    final h = AccountIdentityHarness(student: true);
+    h.accounts.accounts = [
+      const SavedAccount(
+        firebaseUid: 'b',
+        requiresPassword: true,
+        name: 'Conta protegida',
+        email: 'protegida@example.test',
+      ),
+      for (var index = 0; index < 20; index++)
+        SavedAccount(
+          firebaseUid: 'extra-$index',
+          requiresPassword: false,
+          name: 'Conta extra $index',
+        ),
+    ];
+
+    try {
+      h.controller.start();
+      await tester.pumpWidget(
+        CApp(
+          sessionController: h.controller,
+          backendReadinessController: readiness,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SavedAccountPicker), findsNothing);
+      expect(find.text('CApp'), findsOneWidget);
+
+      await openAccount(tester);
+      expect(find.text('CApp'), findsNothing);
+      await tester.tap(find.text('Apelido'));
+      await tester.pumpAndSettle();
+      final sheet = find.byType(BottomSheet);
+      expect(sheet, findsOneWidget);
+      expect(
+        tester.getSize(sheet).height,
+        closeTo(MediaQuery.sizeOf(tester.element(sheet)).height * .65, .1),
+      );
+      final add = find.text('Adicionar conta');
+      expect(add.hitTestable(), findsOneWidget);
+      final list = find.byKey(const ValueKey('saved-account-menu-list'));
+      await tester.drag(list, const Offset(0, -380));
+      await tester.pumpAndSettle();
+      expect(add.hitTestable(), findsOneWidget);
+      await tester.drag(list, const Offset(0, 700));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Conta protegida'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tem certeza que deseja sair?'), findsOneWidget);
+      expect(h.accounts.selectedUid, isNull);
+      await tester.tap(find.widgetWithText(FilledButton, 'Sair'));
+      await tester.pumpAndSettle();
+
+      expect(h.accounts.selectedUid, 'b');
+      expect(find.text('Informe a senha interna desta conta.'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Senha'),
+        'teste123',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Entrar'));
+      await tester.pumpAndSettle();
+      expect(h.auth.currentUserId, 'b');
+      expect(find.byType(MainPage), findsOneWidget);
+
+      await openAccount(tester);
+      await tester.tap(find.text('Apelido'));
+      await tester.pumpAndSettle();
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(find.text('Tem certeza que deseja sair?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Sair'));
+      await tester.pumpAndSettle();
+      expect(find.text('Entrar com Microsoft'), findsOneWidget);
+      expect(find.text('Entrar com e-mail e senha'), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(h.dispose);
+    }
+  });
+
   testWidgets('abre a configuração de apadrinhamento pela página do CA', (
     tester,
   ) async {
@@ -60,18 +144,21 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(NavigationDestination), findsNWidgets(5));
+      final context = tester.element(find.byType(MainPage));
+      final dates = MaterialLocalizations.of(context);
+      expect(Localizations.localeOf(context), const Locale('pt', 'BR'));
+      expect(dates.formatCompactDate(DateTime(2026, 12, 8)), '08/12/2026');
+      expect(dates.cancelButtonLabel.toLowerCase(), 'cancelar');
       expect(find.byIcon(Icons.group_outlined), findsNothing);
       expect(find.text('Configuração do apadrinhamento'), findsNothing);
 
       await tester.tap(find.byIcon(Icons.apartment_outlined));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Configurar apadrinhamento'));
+      await tester.tap(find.text('Apadrinhamento'));
       await tester.pumpAndSettle();
       expect(find.text('Configuração do apadrinhamento'), findsOneWidget);
       expect(find.text('Eleição do Centro Acadêmico'), findsNothing);
 
-      await tester.pageBack();
-      await tester.pumpAndSettle();
       await openAccount(tester);
       expect(find.byType(AccountPage), findsOneWidget);
     } finally {
@@ -165,8 +252,6 @@ void main() {
       await tester.tap(find.text('Materiais'));
       await tester.pumpAndSettle();
       expect(find.text('Acervo estudantil'), findsOneWidget);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
       await openAccount(tester);
       expect(find.byType(AccountPage), findsOneWidget);
     } finally {

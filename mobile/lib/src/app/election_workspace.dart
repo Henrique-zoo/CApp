@@ -7,6 +7,8 @@ library;
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../modules/ca/ca.dart' show InitialMember;
+import '../modules/ca/ca_widgets.dart' show MemberSearchPage;
 import '../modules/elections/elections.dart';
 import '../modules/elections/elections_widgets.dart';
 import 'app_dependencies.dart';
@@ -36,108 +38,209 @@ void openElection(
   );
 }
 
-/// Lista as eleições do contexto acadêmico atual.
+/// Mostra o histórico eleitoral e as preparações visíveis à conta no CA ativo.
 class ElectionWorkspace extends StatefulWidget {
   const ElectionWorkspace({
     super.key,
-    required this.dependencies,
-    required this.academicCenterId,
-    required this.configuredElectionId,
-    required this.configuredManifestHash,
-    this.canPrepare = false,
+    required this.loadElections,
+    required this.loadPreparations,
+    required this.findMembers,
+    required this.open,
+    required this.configure,
+    required this.account,
+    this.designate,
   });
 
-  final AppDependencies dependencies;
-  final UuidValue academicCenterId;
-  final String configuredElectionId;
-  final String configuredManifestHash;
-  final bool canPrepare;
+  final Future<List<ElectionSummary>> Function() loadElections;
+  final Future<List<ElectionPreparation>> Function() loadPreparations;
+  final Future<List<InitialMember>> Function(String) findMembers;
+  final void Function(BuildContext, ElectionSummary) open;
+  final Future<void> Function(UuidValue, ElectionSetupDraft) configure;
+  final UuidValue? account;
+
+  /// Ação fornecida quando a conta pode designar a comissão deste CA.
+  final Future<void> Function(UuidValue election, UuidValue account)? designate;
 
   @override
   State<ElectionWorkspace> createState() => _ElectionWorkspaceState();
 }
 
 class _ElectionWorkspaceState extends State<ElectionWorkspace> {
-  late Future<List<ElectionSummary>> _elections = widget.dependencies
-      .electionsFor(widget.academicCenterId);
+  late var _elections = widget.loadElections();
+  late var _preparations = widget.loadPreparations();
+  bool _designating = false;
 
-  void _reload() => setState(() {
-    _elections = widget.dependencies.electionsFor(widget.academicCenterId);
-  });
+  Future<void> _reload() async {
+    final elections = widget.loadElections();
+    final preparations = widget.loadPreparations();
+    setState(() {
+      _elections = elections;
+      _preparations = preparations;
+    });
+    await (
+      elections.then<void>((_) {}, onError: (Object _) {}),
+      preparations.then<void>((_) {}, onError: (Object _) {}),
+    ).wait;
+  }
 
-  Future<void> _prepare() async {
-    await Navigator.of(context).push<bool>(
+  Future<void> _designate() async {
+    final designate = widget.designate;
+    if (designate == null || _designating) return;
+
+    final member = await Navigator.of(context).push<InitialMember>(
       MaterialPageRoute(
-        builder: (_) => ElectionSetupPage(
-          findMembers: widget.dependencies.academicCenterCreation.findMembers,
-          save: (draft) => widget.dependencies.createElection(
-            widget.academicCenterId,
-            draft,
-          ),
+        builder: (_) => MemberSearchPage(
+          findMembers: widget.findMembers,
+          excluded: const {},
         ),
       ),
     );
-    if (mounted) _reload();
+    if (!mounted || member == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Indicar comissão eleitoral'),
+        content: Text(
+          '${member.nickname} poderá definir o calendário e as chapas desta eleição.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Confirmar indicação'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+
+    setState(() => _designating = true);
+    try {
+      await designate(const Uuid().v4obj(), member.id);
+      if (mounted) await _reload();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Não foi possível indicar a comissão.')),
+      );
+    } finally {
+      if (mounted) setState(() => _designating = false);
+    }
+  }
+
+  Future<void> _configure(ElectionPreparation preparation) async {
+    final account = widget.account;
+    if (account == null || !preparation.canConfigure) return;
+
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ElectionSetupPage(
+          commissionAccount: account,
+          findMembers: widget.findMembers,
+          save: (draft) => widget.configure(preparation.id, draft),
+        ),
+      ),
+    );
+    if (mounted && saved == true) await _reload();
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<ElectionSummary>>(
-    future: _elections,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      if (snapshot.hasError) {
-        return Center(
-          child: TextButton(
-            onPressed: _reload,
-            child: const Text('Tentar carregar eleições novamente'),
-          ),
-        );
-      }
-      final elections = snapshot.requireData;
-      if (elections.isEmpty && !widget.canPrepare) {
-        return const Center(
-          child: Text('Nenhuma eleição disponível neste CA.'),
-        );
-      }
-
-      final dates = MaterialLocalizations.of(context);
-      return ListView(
+  Widget build(BuildContext context) {
+    final dates = MaterialLocalizations.of(context);
+    return RefreshIndicator(
+      onRefresh: _reload,
+      child: ListView(
+        key: const PageStorageKey('election-catalog'),
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
-          if (widget.canPrepare)
-            OutlinedButton(
-              onPressed: _prepare,
-              child: const Text('Preparar eleição'),
-            ),
-          if (elections.isEmpty)
-            const ListTile(title: Text('Nenhuma eleição disponível neste CA.')),
-          for (final election in elections)
-            ListTile(
-              title: Text(switch (election.status) {
-                'preparing' => 'Eleição em preparação',
-                'closed' => 'Eleição encerrada',
-                'cancelled' => 'Eleição cancelada',
-                _ => 'Eleição',
-              }),
-              subtitle: Text(
-                '${dates.formatShortDate(election.startsAt.toLocal())} – '
-                '${dates.formatShortDate(election.endsAt.toLocal())}',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => openElection(
-                context,
-                dependencies: widget.dependencies,
-                election: election,
-                configuredElectionId: widget.configuredElectionId,
-                configuredManifestHash: widget.configuredManifestHash,
+          if (widget.designate != null)
+            FilledButton.icon(
+              onPressed: _designating ? null : _designate,
+              icon: const Icon(Icons.person_add_outlined),
+              label: Text(
+                _designating ? 'Indicando…' : 'Indicar comissão eleitoral',
               ),
             ),
+          FutureBuilder(
+            future: _preparations,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return TextButton(
+                  onPressed: _reload,
+                  child: const Text('Tentar carregar as indicações novamente'),
+                );
+              }
+              return Column(
+                children: [
+                  for (final preparation
+                      in snapshot.data ?? <ElectionPreparation>[])
+                    ListTile(
+                      title: Text(
+                        preparation.canConfigure
+                            ? 'Configurar eleição'
+                            : 'Aguardando configuração',
+                      ),
+                      subtitle: Text(
+                        'Comissão · ${preparation.representative}',
+                      ),
+                      trailing: preparation.canConfigure
+                          ? const Icon(Icons.chevron_right)
+                          : null,
+                      onTap: preparation.canConfigure
+                          ? () => _configure(preparation)
+                          : null,
+                    ),
+                ],
+              );
+            },
+          ),
+          FutureBuilder(
+            future: _elections,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const LinearProgressIndicator();
+              }
+              if (snapshot.hasError) {
+                return TextButton(
+                  onPressed: _reload,
+                  child: const Text('Tentar carregar as eleições novamente'),
+                );
+              }
+              final elections = snapshot.requireData;
+              return Column(
+                children: [
+                  if (elections.isEmpty)
+                    const ListTile(
+                      title: Text('Nenhuma eleição disponível neste CA.'),
+                    ),
+                  for (final election in elections)
+                    ListTile(
+                      title: Text(switch (election.status) {
+                        'preparing' => 'Eleição em preparação',
+                        'closed' => 'Eleição encerrada',
+                        'cancelled' => 'Eleição cancelada',
+                        _ => 'Eleição',
+                      }),
+                      subtitle: Text(
+                        '${dates.formatCompactDate(election.startsAt.toLocal())} – '
+                        '${dates.formatCompactDate(election.endsAt.toLocal())}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => widget.open(context, election),
+                    ),
+                ],
+              );
+            },
+          ),
         ],
-      );
-    },
-  );
+      ),
+    );
+  }
 }
 
 class _ElectionDetails extends StatefulWidget {

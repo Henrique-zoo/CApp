@@ -1,89 +1,105 @@
-//! Cadastro da preparação eleitoral antes da cerimônia de chaves.
-
-use std::collections::HashSet;
+//! Recebe a designação da gestão e a configuração da conta indicada.
 
 use axum::{
     Json,
     extract::{Path, State},
     http::StatusCode,
 };
-use chrono::{DateTime, Timelike, Utc};
-use serde::Deserialize;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
     api::{
         error::{ApiError, ApiResult},
+        extractors::ApiJson,
         state::AppState,
     },
     modules::{
-        ca::{
-            application::ports::AcademicCenterRepository,
-            domain::entities::{AcademicCenterStatus, Permission},
+        ca::domain::entities::Permission,
+        elections::application::services::setup::{
+            self, Configuration, SetupActor, SetupError, Slate,
         },
-        identity::api::extractors::AuthenticatedInstitutionalIdentity,
+        identity::{
+            api::extractors::AuthenticatedInstitutionalIdentity,
+            application::services::authentication::AuthenticatedIdentity,
+        },
     },
 };
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct ElectionSetup {
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct CommissionRequest {
     id: Uuid,
-    starts_at: DateTime<Utc>,
-    ends_at: DateTime<Utc>,
     commission_account_id: Uuid,
-    slates: Vec<SlateSetup>,
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SlateSetup {
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct ConfigurationRequest {
+    starts_at: DateTime<Utc>,
+    ends_at: DateTime<Utc>,
+    slates: Vec<SlateRequest>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SlateRequest {
     name: String,
     account_id: Uuid,
 }
 
-fn invalid(message: &str) -> ApiError {
-    ApiError::new(
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "invalid_election_setup",
-        message,
-        None,
-    )
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PendingSetupResponse {
+    id: Uuid,
+    representative: String,
+    can_configure: bool,
 }
 
-pub(super) async fn create(
-    State(state): State<AppState>,
-    Path(center): Path<Uuid>,
-    identity: AuthenticatedInstitutionalIdentity,
-    Json(setup): Json<ElectionSetup>,
-) -> ApiResult<StatusCode> {
-    let identity = identity.into_inner();
-    let db = &state.pg_database;
-    AcademicCenterRepository::find_by_id(db, center)
-        .await
-        .map_err(|_| ApiError::internal_server_error())?
-        .filter(|ca| {
-            ca.institution_id() == identity.institution_id
-                && ca.status() == AcademicCenterStatus::Active
-        })
-        .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::NOT_FOUND,
-                "ca_not_found",
-                "Centro Acadêmico indisponível.",
-                None,
-            )
-        })?;
-    if !state
+fn setup_error(error: SetupError) -> ApiError {
+    let (status, code) = match error {
+        SetupError::NotFound => (StatusCode::NOT_FOUND, "election_preparation_not_found"),
+        SetupError::Forbidden => (StatusCode::FORBIDDEN, "election_setup_forbidden"),
+        SetupError::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_election_setup"),
+        SetupError::Conflict => (StatusCode::CONFLICT, "election_already_exists"),
+        SetupError::Storage(_) => {
+            tracing::error!(?error, "Falha na preparação eleitoral");
+            return ApiError::internal_server_error();
+        }
+    };
+
+    ApiError::new(status, code, error.to_string(), None)
+}
+
+fn setup_actor(identity: &AuthenticatedIdentity) -> SetupActor {
+    SetupActor {
+        account: identity.user_id,
+        institution: identity.institution_id,
+    }
+}
+
+async fn manages_commission(state: &AppState, actor: SetupActor, center: Uuid) -> ApiResult<bool> {
+    state
         .authorization
         .has_permission(
-            identity.user_id,
+            actor.account,
             center,
             &Permission::ManageElectoralCommission,
         )
         .await
-        .map_err(|_| ApiError::internal_server_error())?
-    {
+        .map_err(|_| ApiError::internal_server_error())
+}
+
+/// Guarda a indicação da gestão sem definir calendário ou chapas.
+pub(super) async fn designate(
+    State(state): State<AppState>,
+    Path(center): Path<Uuid>,
+    identity: AuthenticatedInstitutionalIdentity,
+    ApiJson(request): ApiJson<CommissionRequest>,
+) -> ApiResult<StatusCode> {
+    let actor = setup_actor(&identity.into_inner());
+    if !manages_commission(&state, actor, center).await? {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "election_setup_forbidden",
@@ -91,94 +107,70 @@ pub(super) async fn create(
             None,
         ));
     }
-    if setup.id.is_nil()
-        || setup.starts_at <= Utc::now()
-        || setup.ends_at <= setup.starts_at
-        || setup.starts_at.nanosecond() != 0
-        || setup.ends_at.nanosecond() != 0
-    {
-        return Err(invalid(
-            "Informe um período eleitoral com início futuro e segundos inteiros.",
-        ));
-    }
-    if !(1..=50).contains(&setup.slates.len()) {
-        return Err(invalid("Informe entre uma e cinquenta chapas."));
-    }
-    let mut names = HashSet::new();
-    let mut authorities = HashSet::from([setup.commission_account_id]);
-    let mut account_ids = vec![setup.commission_account_id];
-    let mut slate_names = vec![None];
-    for slate in &setup.slates {
-        let name = slate.name.trim();
-        if name.is_empty()
-            || name.chars().count() > 200
-            || !names.insert(name.to_lowercase())
-            || !authorities.insert(slate.account_id)
-        {
-            return Err(invalid(
-                "Use nomes únicos e uma conta diferente para a comissão e cada chapa.",
-            ));
-        }
-        account_ids.push(slate.account_id);
-        slate_names.push(Some(name));
-    }
 
-    let valid_accounts: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM app_user u
-         JOIN institutional_verification v ON v.user_id = u.id
-         JOIN institution i ON i.id = v.institution_id
-         WHERE u.id = ANY($1) AND u.status = 'active' AND i.id = $2
-           AND v.microsoft_tenant_id = i.microsoft_tenant_id
-           AND v.checked_at <= now() AND v.expires_at > now()",
+    setup::designate(
+        &state.pg_database,
+        actor,
+        center,
+        request.id,
+        request.commission_account_id,
     )
-    .bind(&account_ids)
-    .bind(identity.institution_id)
-    .fetch_one(&db.pool)
     .await
-    .map_err(|_| ApiError::internal_server_error())?;
-    if valid_accounts != account_ids.len() as i64 {
-        return Err(invalid(
-            "Todas as autoridades precisam de uma conta ativa e verificada na instituição.",
-        ));
-    }
-
-    let mut transaction = db
-        .pool
-        .begin()
-        .await
-        .map_err(|_| ApiError::internal_server_error())?;
-    let inserted = sqlx::query(
-        "INSERT INTO election (election_id, academic_center_id, starts_at, ends_at)
-         VALUES ($1, $2, $3, $4) ON CONFLICT (election_id) DO NOTHING",
-    )
-    .bind(setup.id)
-    .bind(center)
-    .bind(setup.starts_at)
-    .bind(setup.ends_at)
-    .execute(&mut *transaction)
-    .await
-    .map_err(|_| ApiError::internal_server_error())?;
-    if inserted.rows_affected() == 0 {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "election_already_exists",
-            "O cadastro desta eleição já foi recebido. Atualize o catálogo.",
-            None,
-        ));
-    }
-    sqlx::query(
-        "INSERT INTO election_authority
-           (election_id, authority_id, account_id, role, slate_id, slate_name, position)
-         SELECT $1, gen_random_uuid(), account, CASE WHEN name IS NULL THEN 'commission' ELSE 'slate' END,
-                CASE WHEN name IS NOT NULL THEN gen_random_uuid() END, name,
-                CASE WHEN name IS NOT NULL THEN position - 1 END
-         FROM unnest($2::uuid[], $3::text[]) WITH ORDINALITY AS setup(account, name, position)",
-    )
-    .bind(setup.id).bind(&account_ids).bind(&slate_names)
-    .execute(&mut *transaction).await.map_err(|_| ApiError::internal_server_error())?;
-    transaction
-        .commit()
-        .await
-        .map_err(|_| ApiError::internal_server_error())?;
+    .map_err(setup_error)?;
     Ok(StatusCode::CREATED)
+}
+
+/// Lista preparações visíveis à conta no Centro Acadêmico selecionado.
+pub(super) async fn list_pending(
+    State(state): State<AppState>,
+    Path(center): Path<Uuid>,
+    identity: AuthenticatedInstitutionalIdentity,
+) -> ApiResult<Json<Vec<PendingSetupResponse>>> {
+    let actor = setup_actor(&identity.into_inner());
+    let can_manage = manages_commission(&state, actor, center).await?;
+    let pending = setup::list_pending(&state.pg_database, actor, center, can_manage)
+        .await
+        .map_err(setup_error)?;
+    Ok(Json(
+        pending
+            .into_iter()
+            .map(|item| PendingSetupResponse {
+                id: item.id,
+                representative: item.representative,
+                can_configure: item.can_configure,
+            })
+            .collect(),
+    ))
+}
+
+/// Aceita as datas e chapas definidas pela conta designada à comissão.
+pub(super) async fn configure(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    identity: AuthenticatedInstitutionalIdentity,
+    ApiJson(request): ApiJson<ConfigurationRequest>,
+) -> ApiResult<StatusCode> {
+    let settings = Configuration {
+        starts_at: request.starts_at,
+        ends_at: request.ends_at,
+        slates: request
+            .slates
+            .into_iter()
+            .map(|slate| Slate {
+                name: slate.name,
+                account: slate.account_id,
+            })
+            .collect(),
+    };
+
+    setup::configure(
+        &state.pg_database,
+        setup_actor(&identity.into_inner()),
+        id,
+        settings,
+        Utc::now(),
+    )
+    .await
+    .map_err(setup_error)?;
+    Ok(StatusCode::NO_CONTENT)
 }

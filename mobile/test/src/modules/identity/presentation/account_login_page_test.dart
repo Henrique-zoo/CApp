@@ -349,6 +349,70 @@ void main() {
   );
 
   entryTest(
+    'esquecer pelo seletor mantém a tela até concluir a limpeza',
+    (tester, h) async {
+      final proofCleanup = Completer<void>();
+      final profileCleanup = Completer<void>();
+      h.store.onRemove = (_) => proofCleanup.future;
+      h.users.onRemove = (_) => profileCleanup.future;
+
+      final page = find.byType(AccountLoginPage);
+      final pageState = tester.state(page);
+      final account = find.widgetWithText(ListTile, 'Minha conta');
+      final microsoft = find.widgetWithText(
+        FilledButton,
+        'Entrar com Microsoft',
+      );
+
+      try {
+        await tester.tap(
+          find.descendant(
+            of: account,
+            matching: find.byType(PopupMenuButton<String>),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Esquecer conta'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(tester.state(page), same(pageState));
+        expect(
+          h.controller.state.operation,
+          SessionOperation.forgettingSavedAccount,
+        );
+        expect(account, findsOneWidget);
+        expect(find.text('Outra conta'), findsOneWidget);
+        expect(tester.widget<FilledButton>(microsoft).onPressed, isNull);
+
+        proofCleanup.complete();
+        await tester.pump();
+        expect(tester.state(page), same(pageState));
+        expect(account, findsOneWidget);
+
+        profileCleanup.complete();
+        await tester.pumpAndSettle();
+        expect(tester.state(page), same(pageState));
+        expect(account, findsNothing);
+        expect(find.text('Outra conta'), findsOneWidget);
+        expect(tester.widget<FilledButton>(microsoft).onPressed, isNotNull);
+      } finally {
+        if (!proofCleanup.isCompleted) proofCleanup.complete();
+        if (!profileCleanup.isCompleted) profileCleanup.complete();
+        await tester.pumpAndSettle();
+      }
+    },
+    configure: (h) => h.accounts.accounts = [
+      _savedAccount,
+      const SavedAccount(
+        firebaseUid: 'b',
+        requiresPassword: false,
+        name: 'Outra conta',
+      ),
+    ],
+  );
+
+  entryTest(
     'lista longa rola sem esconder as opções de entrada no celular',
     (tester, h) async {
       tester.view.devicePixelRatio = 1;
@@ -365,7 +429,17 @@ void main() {
 
       expect(tester.getBottomLeft(microsoft).dy, lessThan(640));
 
-      await tester.ensureVisible(find.text('Conta 19'));
+      final accounts = find.byKey(const PageStorageKey('entry-saved-accounts'));
+      expect(tester.getSize(accounts).height, lessThanOrEqualTo(640 * .42));
+      expect(find.text('Conta 19').hitTestable(), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Conta 19'),
+        180,
+        scrollable: find.descendant(
+          of: accounts,
+          matching: find.byType(Scrollable),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('Conta 19').hitTestable(), findsOneWidget);

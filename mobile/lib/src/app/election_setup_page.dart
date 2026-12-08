@@ -1,4 +1,4 @@
-/// Cadastro do período eleitoral e das contas participantes da cerimônia.
+/// Formulário pelo qual a comissão define o calendário e as chapas.
 library;
 
 import 'package:flutter/material.dart';
@@ -13,19 +13,19 @@ class ElectionSetupPage extends StatefulWidget {
     super.key,
     required this.findMembers,
     required this.save,
+    required this.commissionAccount,
   });
 
   final Future<List<InitialMember>> Function(String) findMembers;
   final Future<void> Function(ElectionSetupDraft) save;
+  final UuidValue commissionAccount;
 
   @override
   State<ElectionSetupPage> createState() => _ElectionSetupPageState();
 }
 
 class _ElectionSetupPageState extends State<ElectionSetupPage> {
-  final _id = const Uuid().v4obj();
   final _slates = <({String name, InitialMember member})>[];
-  InitialMember? _commission;
   DateTime? _startsAt;
   DateTime? _endsAt;
   String? _error;
@@ -56,26 +56,21 @@ class _ElectionSetupPageState extends State<ElectionSetupPage> {
     });
   }
 
-  Future<InitialMember?> _pickMember({required bool commission}) =>
+  Future<InitialMember?> _pickMember() =>
       Navigator.of(context).push<InitialMember>(
         MaterialPageRoute(
           builder: (_) => MemberSearchPage(
             findMembers: widget.findMembers,
             excluded: {
+              widget.commissionAccount,
               for (final slate in _slates) slate.member.id,
-              if (!commission && _commission != null) _commission!.id,
             },
           ),
         ),
       );
 
-  Future<void> _pickCommission() async {
-    final member = await _pickMember(commission: true);
-    if (mounted && member != null) setState(() => _commission = member);
-  }
-
   Future<void> _addSlate() async {
-    final member = await _pickMember(commission: false);
+    final member = await _pickMember();
     if (!mounted || member == null) return;
     final name = await showDialog<String>(
       context: context,
@@ -119,7 +114,6 @@ class _ElectionSetupPageState extends State<ElectionSetupPage> {
   Future<void> _submit() async {
     final startsAt = _startsAt;
     final endsAt = _endsAt;
-    final commission = _commission;
     if (startsAt == null ||
         endsAt == null ||
         !startsAt.isAfter(DateTime.now()) ||
@@ -129,8 +123,8 @@ class _ElectionSetupPageState extends State<ElectionSetupPage> {
       );
       return;
     }
-    if (commission == null || _slates.isEmpty) {
-      setState(() => _error = 'Selecione a comissão e pelo menos uma chapa.');
+    if (_slates.isEmpty) {
+      setState(() => _error = 'Selecione pelo menos uma chapa.');
       return;
     }
     setState(() {
@@ -139,10 +133,8 @@ class _ElectionSetupPageState extends State<ElectionSetupPage> {
     });
     try {
       await widget.save((
-        id: _id,
         startsAt: startsAt,
         endsAt: endsAt,
-        commission: commission.id,
         slates: [
           for (final slate in _slates)
             (name: slate.name, account: slate.member.id),
@@ -165,12 +157,12 @@ class _ElectionSetupPageState extends State<ElectionSetupPage> {
     final dates = MaterialLocalizations.of(context);
     String dateLabel(DateTime? value) => value == null
         ? 'Selecionar data e horário'
-        : '${dates.formatShortDate(value)} às ${dates.formatTimeOfDay(TimeOfDay.fromDateTime(value))}';
+        : '${dates.formatCompactDate(value)} às ${dates.formatTimeOfDay(TimeOfDay.fromDateTime(value))}';
 
     return PopScope(
       canPop: !_saving,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Preparar eleição')),
+        appBar: AppBar(title: const Text('Configurar eleição')),
         body: SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(16),
@@ -184,11 +176,6 @@ class _ElectionSetupPageState extends State<ElectionSetupPage> {
                 title: const Text('Encerramento'),
                 subtitle: Text(dateLabel(_endsAt)),
                 onTap: _saving ? null : () => _pickTime(start: false),
-              ),
-              ListTile(
-                title: const Text('Representante da comissão'),
-                subtitle: Text(_commission?.nickname ?? 'Selecionar conta'),
-                onTap: _saving ? null : _pickCommission,
               ),
               for (final slate in _slates)
                 ListTile(
@@ -209,7 +196,7 @@ class _ElectionSetupPageState extends State<ElectionSetupPage> {
               if (_error case final message?) Text(message),
               FilledButton(
                 onPressed: _saving ? null : _submit,
-                child: Text(_saving ? 'Cadastrando…' : 'Cadastrar eleição'),
+                child: Text(_saving ? 'Cadastrando…' : 'Salvar configuração'),
               ),
             ],
           ),

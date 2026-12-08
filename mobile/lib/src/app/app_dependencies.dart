@@ -212,12 +212,22 @@ final class AppDependencies {
   Future<List<ElectionSummary>> electionsFor(UuidValue academicCenter) =>
       _backendApi.ballots.listForAcademicCenter(academicCenter);
 
-  Future<void> createElection(UuidValue center, ElectionSetupDraft draft) =>
-      _backendApi.ballots.createSetup(center, {
-        'id': draft.id.uuid,
+  /// Indica quem representará a comissão da nova eleição deste CA.
+  Future<void> designateElectionCommission(
+    UuidValue center,
+    UuidValue id,
+    UuidValue account,
+  ) => _backendApi.ballots.designateCommission(center, id, account);
+
+  /// Consulta eleições que aguardam configuração pela comissão.
+  Future<List<ElectionPreparation>> electionPreparationsFor(UuidValue center) =>
+      _backendApi.ballots.listPreparations(center);
+
+  /// Envia as escolhas da comissão para a eleição indicada.
+  Future<void> configureElection(UuidValue id, ElectionSetupDraft draft) =>
+      _backendApi.ballots.configureSetup(id, {
         'startsAt': draft.startsAt.toUtc().toIso8601String(),
         'endsAt': draft.endsAt.toUtc().toIso8601String(),
-        'commissionAccountId': draft.commission.uuid,
         'slates': [
           for (final slate in draft.slates)
             {'name': slate.name, 'accountId': slate.account.uuid},

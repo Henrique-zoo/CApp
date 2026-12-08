@@ -217,6 +217,20 @@ pub trait InstitutionRepository {
         &self,
         tenant_id: Uuid,
     ) -> Result<Option<Institution>, InstitutionRepositoryError>;
+
+    /// Consulta o nome de exibição do curso ofertado pela instituição.
+    ///
+    /// `institution_id` identifica o cadastro interno. `graph_name` é o nome
+    /// do Graph normalizado pela evidência institucional. Os dois formam a
+    /// chave de busca da oferta.
+    ///
+    /// Retorna `None` quando a oferta não está cadastrada. Nesse caso, o cliente
+    /// pode exibir o próprio nome do Graph. Falhas de leitura retornam erro.
+    async fn find_course_display_name(
+        &self,
+        institution_id: Uuid,
+        graph_name: &str,
+    ) -> Result<Option<String>, InstitutionRepositoryError>;
 }
 
 /// Persistência da conta interna, com provisionamento idempotente por UID.

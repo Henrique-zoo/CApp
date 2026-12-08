@@ -31,6 +31,10 @@ final class ParticipationService {
   Future<List<OpenProgram>> listOpenPrograms(String caId) =>
       _gateway.listOpenPrograms(caId);
 
+  /// Consulta o histórico divulgado pelo CA selecionado.
+  Future<List<OpenProgram>> programHistory(String caId) =>
+      _gateway.programHistory(caId);
+
   /// Inscreve a conta em [programId] com o [role] declarado.
   ///
   /// O papel não pode ser corrigido depois: a interface deve confirmá-lo antes

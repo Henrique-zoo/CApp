@@ -221,7 +221,7 @@ class _NewsFeedPageState extends State<NewsFeedPage> {
       final dates = MaterialLocalizations.of(context);
       String? publicationDate(PublishedNews article) {
         final date = article.publishedAt;
-        return date == null ? null : dates.formatShortDate(date.toLocal());
+        return date == null ? null : dates.formatCompactDate(date.toLocal());
       }
 
       return RefreshIndicator(

@@ -306,8 +306,6 @@ void main() {
       await _tap(tester, 'Materiais');
       await _tap(tester, _computing.name);
       await _tap(tester, _math.name);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.home_outlined));
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.apartment_outlined));

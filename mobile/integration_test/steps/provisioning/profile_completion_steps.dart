@@ -7,6 +7,7 @@ library;
 import 'package:capp/src/app/app.dart';
 import 'package:capp/src/modules/identity/identity.dart';
 import 'package:capp/src/modules/identity/identity_widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/identity_scenario.dart';
@@ -211,7 +212,7 @@ final profileCompletionSteps = <StepDefinition>[
     (s) => s.editCredentials(),
   ),
   identityStep(r'^ele volta à primeira etapa$', (s) async {
-    await s.tester.pageBack();
+    await s.tester.tap(find.byType(BackButton));
     await s.tester.pumpAndSettle();
   }),
   identityStep(

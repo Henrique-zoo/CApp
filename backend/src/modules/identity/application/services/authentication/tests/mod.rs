@@ -125,9 +125,14 @@ async fn first_verification_persists_positive_evidence_with_all_identifiers() {
                 && v.microsoft_student_group_id() == student_group_id()
                 && v.institution_id() == institution_id()
                 && v.student_membership_confirmed()
+                && v.course_name() == Some("Curso de Teste")
                 && v.expires_at() == v.checked_at() + Duration::days(120)
         })
         .returning(|_| Ok(true));
+    repo.expect_find_course_display_name()
+        .with(eq(institution_id()), eq("Curso de Teste"))
+        .once()
+        .returning(|_, _| Ok(Some("Nome no catálogo".into())));
 
     let before = Utc::now();
     let result = super::verify_institutional_identity(
@@ -146,6 +151,10 @@ async fn first_verification_persists_positive_evidence_with_all_identifiers() {
     assert_eq!(result.user.status(), UserStatus::Incomplete);
 
     assert_eq!(result.verification.profile.id, MICROSOFT_OBJECT_ID);
+    assert_eq!(
+        result.verification.course_display_name.as_deref(),
+        Some("Nome no catálogo")
+    );
     assert!(matches!(
         result.verification.profile.affiliation,
         InstitutionalAffiliation::Student { course_name: ref name }
@@ -995,6 +1004,10 @@ async fn graph_email_is_transient_and_only_suggested_for_incomplete_accounts() {
             Ok(user)
         });
         repo.expect_save().times(1).returning(|_| Ok(true));
+        repo.expect_find_course_display_name()
+            .with(eq(institution_id()), eq("Curso de Teste"))
+            .once()
+            .returning(|_, _| Ok(None));
 
         let result = super::verify_institutional_identity(
             &directory,
@@ -1009,6 +1022,7 @@ async fn graph_email_is_transient_and_only_suggested_for_incomplete_accounts() {
         let expected = mail.filter(|email| !complete && !email.trim().is_empty());
 
         assert_eq!(result.suggested_email.as_deref(), expected);
+        assert!(result.verification.course_display_name.is_none());
 
         if complete {
             assert_eq!(result.user.email(), None);

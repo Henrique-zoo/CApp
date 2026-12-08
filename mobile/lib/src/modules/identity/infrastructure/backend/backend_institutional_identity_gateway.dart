@@ -160,11 +160,14 @@ final class BackendInstitutionalIdentityGateway
     final acronym = row['acronym'];
     final representsCourse = row['representsCourse'];
     final permissions = row['permissions'];
+    final courses = row['courses'];
     if (id is! String ||
         name is! String ||
         name.trim().isEmpty ||
         (acronym != null && acronym is! String) ||
         (representsCourse != null && representsCourse is! bool) ||
+        (courses != null &&
+            (courses is! List || courses.any((course) => course is! String))) ||
         (permissions != null &&
             (permissions is! List ||
                 permissions.any((value) => value is! String)))) {
@@ -175,6 +178,9 @@ final class BackendInstitutionalIdentityGateway
       name: name,
       acronym: acronym as String?,
       representsCourse: representsCourse == true,
+      courses: List.unmodifiable(
+        (courses as List?)?.cast<String>() ?? const <String>[],
+      ),
       permissions: Set.unmodifiable(
         (permissions as List?)?.cast<String>() ?? const <String>[],
       ),

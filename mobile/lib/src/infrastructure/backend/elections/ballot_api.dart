@@ -23,16 +23,60 @@ final class BallotApi {
   BallotApi(this._dio);
   final Dio _dio;
 
-  Future<void> createSetup(UuidValue center, Map<String, Object?> body) async {
+  /// Registra a indicação da comissão no CA ativo.
+  Future<void> designateCommission(
+    UuidValue center,
+    UuidValue id,
+    UuidValue account,
+  ) async {
     _requireHttps();
     await _dio.post<void>(
       '/academic-centers/${center.uuid}/elections',
-      data: body,
-      options: Options(
-        extra: const {'firebaseAuth': true, 'firebaseAppCheck': true},
-      ),
+      data: {'id': id.uuid, 'commissionAccountId': account.uuid},
+      options: Options(extra: _setupAuth, followRedirects: false),
     );
   }
+
+  /// Consulta as preparações que a conta pode visualizar.
+  Future<List<({UuidValue id, String representative, bool canConfigure})>>
+  listPreparations(UuidValue center) async {
+    _requireHttps();
+    final response = await _dio.get<List<dynamic>>(
+      '/academic-centers/${center.uuid}/elections/preparations',
+      options: Options(extra: _setupAuth, followRedirects: false),
+    );
+
+    final rows = response.data;
+    if (rows == null) {
+      throw const FormatException('Lista de preparações ausente');
+    }
+    return rows.map((row) {
+      if (row case {
+        'id': final String id,
+        'representative': final String representative,
+        'canConfigure': final bool canConfigure,
+      }) {
+        return (
+          id: UuidValue.withFormatValidation(id),
+          representative: representative,
+          canConfigure: canConfigure,
+        );
+      }
+      throw const FormatException('Preparação eleitoral inválida');
+    }).toList();
+  }
+
+  /// Envia o calendário e as chapas definidos pela comissão.
+  Future<void> configureSetup(UuidValue id, Map<String, Object?> body) async {
+    _requireHttps();
+    await _dio.put<void>(
+      '/elections/${id.uuid}/setup',
+      data: body,
+      options: Options(extra: _setupAuth, followRedirects: false),
+    );
+  }
+
+  static const _setupAuth = {'firebaseAuth': true, 'firebaseAppCheck': true};
 
   void _requireHttps() {
     if (!Uri.parse(_dio.options.baseUrl).isScheme('https')) {

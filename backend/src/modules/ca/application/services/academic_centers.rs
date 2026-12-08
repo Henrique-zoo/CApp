@@ -164,6 +164,16 @@ pub async fn list_academic_centers(
         .await?)
 }
 
+/// Dados do CA apresentados na área autenticada.
+pub struct AcademicCenterDetails {
+    /// Nome, sigla e identificador do CA.
+    pub summary: AcademicCenterSummary,
+    /// Ações que a gestão vigente permite à conta.
+    pub permissions: Vec<Permission>,
+    /// Nomes de exibição dos cursos representados.
+    pub courses: Vec<String>,
+}
+
 /// Recupera um CA salvo mesmo quando ele está fora da primeira página da busca.
 ///
 /// `id` corresponde ao identificador lembrado pelo cliente e `institution_id`
@@ -173,7 +183,7 @@ pub async fn get_active_academic_center(
     repository: &impl AcademicCenterRepository,
     actor: &AuthenticatedIdentity,
     id: Uuid,
-) -> Result<Option<(AcademicCenterSummary, Vec<Permission>)>, AcademicCenterApplicationError> {
+) -> Result<Option<AcademicCenterDetails>, AcademicCenterApplicationError> {
     let center = repository.find_by_id(id).await?.filter(|center| {
         center.institution_id() == actor.institution_id
             && center.status() == AcademicCenterStatus::Active
@@ -189,7 +199,12 @@ pub async fn get_active_academic_center(
         represents_course: None,
     };
     let permissions = repository.management_permissions(id, actor.user_id).await?;
-    Ok(Some((summary, permissions)))
+    let courses = repository.represented_course_names(id).await?;
+    Ok(Some(AcademicCenterDetails {
+        summary,
+        permissions,
+        courses,
+    }))
 }
 
 /// Cadastra um CA e devolve seu identificador após confirmar a transação.

@@ -154,6 +154,12 @@ final class MentorshipApi {
     ),
   );
 
+  /// Recupera o histórico de programas divulgado pelo CA.
+  Future<OpenProgramListResponse> programHistory(UuidValue caId) async =>
+      OpenProgramListResponse.fromJson(
+        await _send('GET', '/ca/${_id(caId)}/mentorship/programs/history'),
+      );
+
   /// Inscreve a conta em [programId] com o papel de [request] (HTTP 201).
   Future<ParticipantResponse> enroll(
     UuidValue programId,

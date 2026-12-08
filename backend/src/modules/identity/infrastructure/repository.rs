@@ -71,6 +71,28 @@ impl InstitutionRepository for PgDatabase {
 
         row.map(InstitutionRow::into_entity).transpose()
     }
+
+    async fn find_course_display_name(
+        &self,
+        institution_id: Uuid,
+        graph_name: &str,
+    ) -> Result<Option<String>, InstitutionRepositoryError> {
+        let name = sqlx::query_scalar(
+            "SELECT course.name
+             FROM institution_course AS offer
+             JOIN course ON course.id = offer.course_id
+             WHERE offer.institution_id = $1 AND offer.graph_name = $2",
+        )
+        .bind(institution_id)
+        .bind(graph_name)
+        .fetch_optional(&self.pool)
+        .await
+        .inspect_err(|error| {
+            tracing::error!(%error, %institution_id, "Falha ao consultar nome de exibição do curso");
+        })?;
+
+        Ok(name)
+    }
 }
 impl From<sqlx::Error> for InstitutionalVerificationRepositoryError {
     /// Converte erro SQLx no marcador de falha de persistência da evidência.

@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::modules::identity::{
     application::{
-        error::AuthenticationError,
+        error::{AuthenticationError, InstitutionRepositoryError},
         ports::{
             IdentityTokenVerifier, InstitutionRepository, InstitutionalAffiliation,
             InstitutionalDirectory, InstitutionalProfile, InstitutionalVerificationRepository,
@@ -74,6 +74,9 @@ pub struct InstitutionalVerificationResult {
     /// Perfil externo obtido e associado à identidade autenticada nesta operação.
     pub profile: InstitutionalProfile,
 
+    /// Nome cadastrado para exibir o curso, quando há uma oferta correspondente.
+    pub course_display_name: Option<String>,
+
     /// Instituição associada ao usuário.
     pub institution: Institution,
 
@@ -129,8 +132,8 @@ pub struct InstitutionalAuthResult {
 ///
 /// # Retorno
 ///
-/// Conta provisionada, perfil externo e validade da evidência registrada. Não
-/// associa curso, emite token ou administra sessão. O relógio deve estar sincronizado
+/// Conta provisionada, perfil externo, nome de exibição do curso consultado no
+/// catálogo e validade da evidência registrada. O relógio deve estar sincronizado
 /// com os provedores e com as demais instâncias da aplicação.
 ///
 /// # Erros
@@ -247,6 +250,8 @@ pub async fn verify_institutional_identity(
         return Err(AuthenticationError::InstitutionalVerificationRequired);
     }
 
+    let course_display_name = course_display_name(repositories, &verification).await?;
+
     let suggested_email = if user.status() == UserStatus::Incomplete {
         profile
             .mail
@@ -263,10 +268,31 @@ pub async fn verify_institutional_identity(
         user,
         verification: InstitutionalVerificationResult {
             profile,
+            course_display_name,
             institution,
             expires_at,
         },
     })
+}
+
+/// Usa a instituição e o curso da evidência para consultar o rótulo da oferta.
+///
+/// Sem curso confirmado ou sem oferta correspondente, retorna `None`. O nome
+/// do Graph na evidência permanece disponível para identificar o vínculo.
+pub(super) async fn course_display_name(
+    repository: &impl InstitutionRepository,
+    evidence: &InstitutionalVerification,
+) -> Result<Option<String>, InstitutionRepositoryError> {
+    if evidence.student_membership_confirmed()
+        && let Some(name) = evidence.course_name().map(str::trim)
+        && !name.is_empty()
+    {
+        return repository
+            .find_course_display_name(evidence.institution_id(), name)
+            .await;
+    }
+
+    Ok(None)
 }
 
 /// Autentica uma requisição usando evidência institucional já persistida.

@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:capp/src/app/academic_center_home.dart';
+import 'package:capp/src/app/election_workspace.dart';
 import 'package:capp/src/infrastructure/backend/ca/academic_center_mandates_api.dart';
 import 'package:capp/src/modules/ca/infrastructure/backend_current_mandate.dart';
 import 'package:capp/src/modules/ca/ca_widgets.dart';
@@ -68,6 +69,90 @@ void main() {
     expect(find.textContaining('Saída em'), findsOneWidget);
   });
 
+  testWidgets('troca o conteúdo do CA abaixo da identificação', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AcademicCenterPage(
+            name: 'Centro Acadêmico de Estatística',
+            acronym: 'CAEST',
+            courses: const ['Estatística'],
+            elections: (_) => const _ListViewFixture('Histórico eleitoral'),
+            mentorship: (_) =>
+                const _ListViewFixture('Histórico de apadrinhamento'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Eleições'));
+    await tester.pumpAndSettle();
+    expect(find.text('Histórico eleitoral'), findsOneWidget);
+    expect(find.text('Centro Acadêmico de Estatística'), findsOneWidget);
+
+    await tester.tap(find.text('Apadrinhamento'));
+    await tester.pumpAndSettle();
+    expect(find.text('Histórico de apadrinhamento'), findsOneWidget);
+  });
+
+  testWidgets('gestão confirma indicação e a comissão configura a preparação', (
+    tester,
+  ) async {
+    UuidValue? designation;
+    Future<void> mount({bool manager = false, bool commission = false}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ElectionWorkspace(
+                key: ValueKey((manager, commission)),
+                account: commission ? _second : _first,
+                loadElections: () async => [],
+                loadPreparations: () async => [
+                  if (designation case final id?)
+                    (
+                      id: id,
+                      representative: 'Beatriz',
+                      canConfigure: commission,
+                    ),
+                ],
+                findMembers: (_) async => [(id: _second, nickname: 'Beatriz')],
+                designate: manager
+                    ? (id, account) async {
+                        expect(account, _second);
+                        designation = id;
+                      }
+                    : null,
+                configure: (_, _) async {},
+                open: (_, _) {},
+              ),
+            ),
+          ),
+        );
+
+    await mount(manager: true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Indicar comissão eleitoral'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Beatriz');
+    await tester.tap(find.byTooltip('Buscar integrantes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Beatriz'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirmar indicação'));
+    await tester.pumpAndSettle();
+    expect(designation, isNotNull);
+    expect(find.text('Aguardando configuração'), findsOneWidget);
+    expect(find.text('Configurar eleição'), findsNothing);
+
+    await mount(commission: true);
+    await tester.pumpAndSettle();
+    expect(find.text('Indicar comissão eleitoral'), findsNothing);
+    await tester.tap(find.text('Configurar eleição'));
+    await tester.pumpAndSettle();
+    expect(find.text('Início da votação'), findsOneWidget);
+    expect(find.text('Adicionar chapa'), findsOneWidget);
+  });
+
   testWidgets('Início destaca a votação aberta e abre o programa do CA', (
     tester,
   ) async {
@@ -128,7 +213,7 @@ void main() {
     expect(openedMentorship, isTrue);
   });
 
-  testWidgets('página do CA apresenta a gestão vigente e abre a FAQ', (
+  testWidgets('página do CA apresenta a gestão e abre a FAQ e as contas', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -144,6 +229,7 @@ void main() {
               members: [(name: 'Ada Lovelace', role: 'Presidente')],
             ),
             faq: (_) => const Text('Como usar o espaço do CA?'),
+            finances: (_) => const Text('Lançamentos do CA'),
           ),
         ),
       ),
@@ -159,9 +245,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Como usar o espaço do CA?'), findsOneWidget);
 
-    await tester.pageBack();
+    await tester.tap(find.text('Prestação de contas'));
     await tester.pumpAndSettle();
-    expect(find.text('Centro de Computação'), findsOneWidget);
+    expect(find.text('Lançamentos do CA'), findsOneWidget);
+
+    await tester.tap(find.text('Gestão'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ada Lovelace'), findsOneWidget);
   });
 
   testWidgets('mural abre o artigo e troca de CA sem exibir notícias antigas', (
@@ -219,4 +309,13 @@ final class _NewsFeed implements NewsFeedGateway {
   @override
   Future<List<PublishedNews>> listPublished(UuidValue academicCenterId) =>
       requests.putIfAbsent(academicCenterId, Completer.new).future;
+}
+
+class _ListViewFixture extends StatelessWidget {
+  const _ListViewFixture(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => ListView(children: [Text(label)]);
 }

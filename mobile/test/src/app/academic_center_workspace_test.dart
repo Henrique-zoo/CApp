@@ -24,27 +24,34 @@ void main() {
         name: 'Centro de Computação',
         acronym: 'CACC',
         representsCourse: false,
+        courses: const <String>[],
         permissions: const <String>{},
       ));
 
       Widget app() => CApp(
         sessionController: h.controller,
         backendReadinessController: readiness,
-        workspaceBuilder: (state, onSignOut) => AcademicCenterWorkspace(
-          key: ValueKey(state.firebaseUid),
-          state: state,
-          controller: h.controller,
-          builder: (center, action, restoring, selectCreatedCenter) => MainPage(
-            state: state,
-            onSignOut: onSignOut,
-            academicCenterAction: action,
-            hasActiveAcademicCenter: center != null,
-            home: Text('Atividades de ${center?.id.uuid}'),
-            newsHome: Text('Notícias de ${center?.id.uuid}'),
-            academicCenterHome: Text('Informações de ${center?.id.uuid}'),
-            eventsHomeBuilder: (_, _) => Text('Eventos de ${center?.id.uuid}'),
-          ),
-        ),
+        workspaceBuilder: (state, onSignOut, accountPicker) =>
+            AcademicCenterWorkspace(
+              key: ValueKey(state.firebaseUid),
+              state: state,
+              controller: h.controller,
+              builder: (center, action, restoring, selectCreatedCenter, _) =>
+                  MainPage(
+                    state: state,
+                    onSignOut: onSignOut,
+                    academicCenterAction: action,
+                    accountAction: accountPicker,
+                    hasActiveAcademicCenter: center != null,
+                    home: Text('Atividades de ${center?.id.uuid}'),
+                    newsHome: Text('Notícias de ${center?.id.uuid}'),
+                    academicCenterHome: Text(
+                      'Informações de ${center?.id.uuid}',
+                    ),
+                    eventsHomeBuilder: (_, _) =>
+                        Text('Eventos de ${center?.id.uuid}'),
+                  ),
+            ),
       );
 
       try {
@@ -54,6 +61,20 @@ void main() {
 
         expect(find.text('CAT'), findsOneWidget);
         expect(find.text('Atividades de ${favorite.id.uuid}'), findsOneWidget);
+
+        final header = find.byType(AppBar);
+        final brand = find.descendant(of: header, matching: find.text('CApp'));
+        expect(brand, findsOneWidget);
+        expect(find.byType(SavedAccountPicker), findsNothing);
+
+        final navigation = tester.widget<NavigationBar>(
+          find.byType(NavigationBar),
+        );
+        expect(navigation.height, 52);
+        expect(
+          navigation.labelBehavior,
+          NavigationDestinationLabelBehavior.alwaysHide,
+        );
 
         final destinations = tester.widgetList<NavigationDestination>(
           find.byType(NavigationDestination),
@@ -69,6 +90,11 @@ void main() {
         await tester.tap(find.byIcon(Icons.article_outlined));
         await tester.pumpAndSettle();
         expect(find.text('Notícias de ${favorite.id.uuid}'), findsOneWidget);
+        expect(
+          find.descendant(of: header, matching: find.text('CApp')),
+          findsOneWidget,
+        );
+        expect(find.byType(SavedAccountPicker), findsNothing);
 
         await tester.tap(find.byIcon(Icons.apartment_outlined));
         await tester.pumpAndSettle();
@@ -146,6 +172,7 @@ void main() {
       name: 'Centro recém-criado',
       acronym: 'CRC',
       representsCourse: true,
+      courses: const <String>[],
       permissions: const <String>{},
     ));
 
@@ -155,31 +182,29 @@ void main() {
         CApp(
           sessionController: h.controller,
           backendReadinessController: readiness,
-          workspaceBuilder: (state, onSignOut) => AcademicCenterWorkspace(
-            state: state,
-            controller: h.controller,
-            builder: (center, action, restoring, selectCreatedCenter) =>
-                MainPage(
-                  state: state,
-                  onSignOut: onSignOut,
-                  academicCenterAction: action,
-                  hasActiveAcademicCenter: center != null,
-                  home: Column(
-                    children: [
-                      Text('Atual: ${center?.id.uuid}'),
-                      TextButton(
-                        onPressed: () => selectCreatedCenter(created),
-                        child: const Text('Abrir CA criado'),
-                      ),
-                    ],
-                  ),
-                ),
-          ),
+          workspaceBuilder: (state, onSignOut, accountPicker) =>
+              AcademicCenterWorkspace(
+                state: state,
+                controller: h.controller,
+                openCreation: (_) async => created,
+                builder: (center, action, restoring, _, createCenter) =>
+                    MainPage(
+                      state: state,
+                      onSignOut: onSignOut,
+                      academicCenterAction: action,
+                      accountAction: accountPicker,
+                      onCreateAcademicCenter: createCenter,
+                      hasActiveAcademicCenter: center != null,
+                      home: Text('Atual: ${center?.id.uuid}'),
+                    ),
+              ),
         ),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Abrir CA criado'));
+      await tester.tap(find.byTooltip('Selecionar Centro Acadêmico'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Criar CA'));
       await tester.pumpAndSettle();
 
       expect(find.text('Atual: ${created.uuid}'), findsOneWidget);
@@ -202,6 +227,7 @@ void main() {
           name: 'CA $index',
           acronym: null,
           representsCourse: false,
+          courses: const <String>[],
           permissions: const <String>{},
         ),
     ];

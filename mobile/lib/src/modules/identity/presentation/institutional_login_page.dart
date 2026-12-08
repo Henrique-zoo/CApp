@@ -179,6 +179,7 @@ class InstitutionalLoginPage extends StatelessWidget {
           : const Icon(Icons.refresh),
       label: Text(switch (state.operation) {
         SessionOperation.signingOut => 'Saindo...',
+        SessionOperation.forgettingSavedAccount => 'Removendo conta...',
         SessionOperation.signingIn => 'Entrando...',
         SessionOperation.verifyingInstitution => 'Conectando...',
         SessionOperation.completingProfile => 'Concluindo perfil...',

@@ -24,7 +24,9 @@
 ///
 /// A área pronta começa em Início. O cabeçalho permite trocar o Centro
 /// Acadêmico que orienta a navegação entre as abas do rodapé.
-/// A página Conta apresenta o perfil. Um aviso persistente de acesso limitado
+/// A página Conta apresenta o perfil e seu cabeçalho permite escolher outra
+/// conta salva ou adicionar uma. A escolha atravessa o gate para que a tela
+/// de entrada a aplique depois da saída. Um aviso persistente de acesso limitado
 /// acompanha todas as abas quando não há grupo e curso institucionais confirmados.
 /// Falha exclusiva de persistência acrescenta um aviso e preserva a entrada na
 /// execução atual.
@@ -44,6 +46,7 @@ library;
 
 import 'package:capp/src/presentation/presentation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:uuid/uuid.dart';
 
 import '../modules/ca/ca_widgets.dart';
@@ -55,10 +58,11 @@ import 'session_gate.dart';
 import 'theme.dart';
 import 'main_page.dart';
 
-/// Fornece a área principal com a conta atual e a ação de saída da sessão.
+/// Fornece a área principal com a conta atual e os controles da sessão.
 typedef SignedInWorkspaceBuilder = Widget Function(
   SessionSignedIn state,
   Future<void> Function(AccountSignOutMode) onSignOut,
+  Widget accountPicker,
 );
 
 /// Apresenta a interface correspondente à situação atual da sessão.
@@ -68,7 +72,7 @@ typedef SignedInWorkspaceBuilder = Widget Function(
 ///
 /// A área principal somente é montada após restauração de cache válido
 /// ou conclusão bem-sucedida da verificação no backend.
-class CApp extends StatelessWidget {
+class CApp extends StatefulWidget {
   /// Recebe os controladores já iniciados e pertencentes à composição.
   ///
   /// A sessão seleciona o destino. A prontidão informa o resultado da consulta
@@ -116,6 +120,21 @@ class CApp extends StatelessWidget {
   /// Configuração do apadrinhamento (§ 9.4), acessível pela página do CA.
   final Widget? mentorshipHome;
 
+  @override
+  State<CApp> createState() => _CAppState();
+}
+
+class _CAppState extends State<CApp> {
+  SavedAccount? _nextAccount;
+
+  SessionController get sessionController => widget.sessionController;
+
+  @override
+  void didUpdateWidget(covariant CApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sessionController != sessionController) _nextAccount = null;
+  }
+
   /// Solicita saída apenas para uma conta conhecida e sem outra operação.
   ///
   /// O controlador publica os diagnósticos das falhas esperadas. Contextos
@@ -123,19 +142,27 @@ class CApp extends StatelessWidget {
   /// no callback do botão. Exceções sem diagnóstico publicado e Errors propagam.
   Future<void> _signOut({
     AccountSignOutMode mode = AccountSignOutMode.keepSession,
+    SavedAccount? nextAccount,
   }) async {
-    final current = sessionController.state;
+    final controller = sessionController;
+    final current = controller.state;
 
     if (current is! SessionSignedIn || current.isBusy) return;
 
     try {
-      await sessionController.signOut(mode: mode);
+      await controller.signOut(mode: mode);
+      if (mounted &&
+          identical(controller, sessionController) &&
+          controller.state is SessionSignedOut &&
+          nextAccount != null) {
+        setState(() => _nextAccount = nextAccount);
+      }
     } on SessionIdentityChangedException {
       // A operação deixou de pertencer à conta que originou o clique.
     } on SessionCacheRemovalException {
       // A autenticação já terminou; a entrada apresenta o aviso de limpeza.
     } on Exception catch (error, stackTrace) {
-      if (!identical(sessionController.state.failureDetails?.cause, error)) {
+      if (!identical(controller.state.failureDetails?.cause, error)) {
         Error.throwWithStackTrace(error, stackTrace);
       }
     }
@@ -170,7 +197,12 @@ class CApp extends StatelessWidget {
         ),
       ),
       entryBuilder: (_, state) => _buildApplication(
-        AccountLoginPage(controller: sessionController, state: state),
+        AccountLoginPage(
+          controller: sessionController,
+          state: state,
+          initialAccount: _nextAccount,
+          onInitialAccountConsumed: () => _nextAccount = null,
+        ),
       ),
       profileBuilder: (_, state) => _buildApplication(
         ProfileCompletionPage(controller: sessionController, state: state),
@@ -186,23 +218,38 @@ class CApp extends StatelessWidget {
         final accountId = state.user?.id;
         final student =
             state.verification?.profile.affiliation is StudentAffiliation;
-        final materials = materialsBuilder;
-        final demands = demandsHomeBuilder;
-        final faq = faqHome;
-        final mentorship = mentorshipHome;
+        final materials = widget.materialsBuilder;
+        final demands = widget.demandsHomeBuilder;
+        final faq = widget.faqHome;
+        final mentorship = widget.mentorshipHome;
+        final nickname = state.user?.nickname?.trim();
+        final accountPicker = SavedAccountPicker(
+          nickname: nickname == null || nickname.isEmpty ? 'Conta' : nickname,
+          currentUid: state.firebaseUid,
+          loadAccounts: sessionController.savedAccounts,
+          canRequirePassword: sessionController.hasInternalPassword,
+          busy: state.isBusy,
+          onLeave: (mode, account) =>
+              _signOut(mode: mode, nextAccount: account),
+        );
 
         return _buildApplication(
           TemporaryWarning(
             warningId: warning,
             message: warning == null ? null : sessionFailureMessage(state),
             child:
-                workspaceBuilder?.call(state, (mode) => _signOut(mode: mode)) ??
+                widget.workspaceBuilder?.call(
+                  state,
+                  (mode) => _signOut(mode: mode),
+                  accountPicker,
+                ) ??
                 MainPage(
                   state: state,
                   internalEmail: sessionController.internalEmail,
                   sessionController: sessionController,
-                  home: electionHome,
-                  eventsHomeBuilder: eventsHomeBuilder,
+                  accountAction: accountPicker,
+                  home: widget.electionHome,
+                  eventsHomeBuilder: widget.eventsHomeBuilder,
                   academicCenterHome: AcademicCenterPage(
                     materials: student && accountId != null && materials != null
                         ? (_) => materials(accountId)
@@ -211,9 +258,7 @@ class CApp extends StatelessWidget {
                         ? null
                         : (context) => demands(context, state),
                     faq: faq == null ? null : (_) => faq,
-                    mentorshipConfiguration: mentorship == null
-                        ? null
-                        : (_) => mentorship,
+                    mentorship: mentorship == null ? null : (_) => mentorship,
                   ),
                   onSignOut: (mode) => _signOut(mode: mode),
                 ),
@@ -245,10 +290,13 @@ class CApp extends StatelessWidget {
   Widget _buildApplication(Widget home) {
     return MaterialApp(
       title: 'CApp',
+      locale: const Locale('pt', 'BR'),
+      supportedLocales: const [Locale('pt', 'BR')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: createLightTheme(),
       darkTheme: createDarkTheme(),
       builder: (context, child) => BackendReadinessNotice(
-        controller: backendReadinessController,
+        controller: widget.backendReadinessController,
         child: child!,
       ),
       home: home,

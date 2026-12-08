@@ -80,6 +80,25 @@ void main() {
     expect(result.verification.isValidAt(DateTime.utc(2026, 1, 2)), isFalse);
   });
 
+  test('preserva o nome de exibição e aceita cache sem esse campo', () {
+    for (final label in ['Engenharia de Computação', null]) {
+      final proof = testVerification(
+        student: true,
+        courseName: 'Engenharia de computacao',
+        courseDisplayName: label,
+      );
+      final result = codec.decode(
+        codec.encode(firebaseUid: 'user-a', verification: proof),
+        expectedFirebaseUid: 'user-a',
+      ) as SessionCacheFound;
+
+      expect(result.verification, proof);
+      final affiliation =
+          result.verification.profile.affiliation as StudentAffiliation;
+      expect(affiliation.courseLabel, label ?? 'Engenharia de computacao');
+    }
+  });
+
   test('grava versão 2 com instituição e UUIDs textuais sem credenciais', () {
     final json = jsonDecode(
       codec.encode(firebaseUid: 'user-a', verification: testVerification()),

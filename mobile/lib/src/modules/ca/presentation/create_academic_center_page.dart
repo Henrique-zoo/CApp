@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../application/academic_center_creation.dart';
+import 'mandate_date_fields.dart';
 
 /// Reúne os dados do CA, seus cursos e os integrantes da primeira gestão.
 ///
@@ -112,6 +113,12 @@ class _CreateAcademicCenterPageState extends State<CreateAcademicCenterPage> {
   Future<void> _save() async {
     if (_saving || !_form.currentState!.validate()) return;
 
+    final period = parseMandatePeriod(_mandateStart.text, _mandateEnd.text);
+    if (period == null) {
+      setState(() => _error = 'Informe um período válido para o mandato.');
+      return;
+    }
+
     if (_courses.isEmpty) {
       setState(() => _error = 'Selecione pelo menos um curso.');
       return;
@@ -142,8 +149,8 @@ class _CreateAcademicCenterPageState extends State<CreateAcademicCenterPage> {
         courseIds: _courses.toList(),
         initialManagement: List.of(_roles),
         managementName: managementName.isEmpty ? null : managementName,
-        mandateStartDate: _mandateStart.text.trim(),
-        mandateEndDate: _mandateEnd.text.trim(),
+        mandateStartDate: period.start.toIso8601String().split('T').first,
+        mandateEndDate: period.end.toIso8601String().split('T').first,
       ));
       if (mounted) Navigator.of(context).pop(id);
     } on AcademicCenterCreationFailure catch (failure) {
@@ -157,20 +164,6 @@ class _CreateAcademicCenterPageState extends State<CreateAcademicCenterPage> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
-  }
-
-  DateTime? _mandateDate(String? value) {
-    final text = value?.trim();
-    if (text == null || text.length != 10) return null;
-
-    final date = DateTime.tryParse(text);
-    if (date == null ||
-        date.year < 1 ||
-        !date.toIso8601String().startsWith('${text}T')) {
-      return null;
-    }
-
-    return date;
   }
 
   @override
@@ -292,38 +285,10 @@ class _CreateAcademicCenterPageState extends State<CreateAcademicCenterPage> {
             ),
           ),
           const SizedBox(height: 12),
-          TextFormField(
+          MandateDateFields(
+            start: _mandateStart,
+            end: _mandateEnd,
             enabled: !_saving,
-            controller: _mandateStart,
-            keyboardType: TextInputType.datetime,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              labelText: 'Início do mandato',
-              hintText: 'AAAA-MM-DD',
-            ),
-            validator: (value) => _mandateDate(value) == null
-                ? 'Informe a data no formato AAAA-MM-DD.'
-                : null,
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            enabled: !_saving,
-            controller: _mandateEnd,
-            keyboardType: TextInputType.datetime,
-            decoration: const InputDecoration(
-              labelText: 'Fim do mandato',
-              hintText: 'AAAA-MM-DD',
-            ),
-            validator: (value) {
-              final end = _mandateDate(value);
-              if (end == null) return 'Informe a data no formato AAAA-MM-DD.';
-
-              final start = _mandateDate(_mandateStart.text);
-              if (start != null && !end.isAfter(start)) {
-                return 'O fim do mandato deve ser posterior ao início.';
-              }
-              return null;
-            },
           ),
           const SizedBox(height: 12),
           for (final role in _roles) ...[

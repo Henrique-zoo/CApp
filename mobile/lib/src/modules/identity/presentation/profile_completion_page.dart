@@ -475,7 +475,8 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
           if (affiliation is StudentAffiliation) ...[
             const SizedBox(height: 12),
             TextFormField(
-              initialValue: affiliation.courseName,
+              key: ValueKey(affiliation.courseLabel),
+              initialValue: affiliation.courseLabel,
               readOnly: true,
               enabled: !busy,
               decoration: const InputDecoration(

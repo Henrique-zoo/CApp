@@ -12,6 +12,7 @@ mod cryptography;
 mod preparation;
 mod registration;
 pub mod repository;
+mod setup;
 mod tally;
 
 pub use clock::start_election_clock;

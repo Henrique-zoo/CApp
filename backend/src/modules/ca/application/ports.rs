@@ -121,6 +121,14 @@ pub trait AcademicCenterRepository: Send + Sync {
     ) -> Result<Vec<Permission>, AcademicCenterRepositoryError> {
         Ok(Vec::new())
     }
+
+    /// Nomes de exibição dos cursos representados pelo Centro Acadêmico.
+    async fn represented_course_names(
+        &self,
+        _center_id: Uuid,
+    ) -> Result<Vec<String>, AcademicCenterRepositoryError> {
+        Ok(Vec::new())
+    }
 }
 
 /// Persistência atômica do CA, dos cursos e da gestão com seu primeiro mandato.

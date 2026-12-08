@@ -84,11 +84,17 @@ void main() {
       expect(response.user.status, 'incomplete');
       expect(
         response.verification.profile.affiliation,
-        isA<StudentAffiliation>().having(
-          (affiliation) => affiliation.courseName,
-          'curso',
-          'Engenharia de Software',
-        ),
+        isA<StudentAffiliation>()
+            .having(
+              (affiliation) => affiliation.courseName,
+              'nome do Graph',
+              'Engenharia de computacao',
+            )
+            .having(
+              (affiliation) => affiliation.courseDisplayName,
+              'nome no catálogo',
+              'Engenharia de Computação',
+            ),
       );
     },
   );

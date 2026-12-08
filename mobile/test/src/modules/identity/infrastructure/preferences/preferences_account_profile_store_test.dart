@@ -24,6 +24,7 @@ void main() {
           name: 'CA de teste',
           acronym: null as String?,
           representsCourse: false,
+          courses: const <String>[],
           permissions: const <String>{},
         ),
       );

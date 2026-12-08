@@ -8,6 +8,7 @@ library;
 import '../models/saved_account.dart';
 
 abstract interface class AccountAuthentication {
+  /// Lista as contas lembradas, da última acessada até a mais antiga.
   Future<List<SavedAccount>> savedAccounts();
 
   /// Exige senha quando a referência estiver protegida ou o SDK perdeu a sessão.

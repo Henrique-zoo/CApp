@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import '../modules/identity/identity.dart';
 import '../modules/identity/identity_widgets.dart';
+import '../presentation/presentation.dart';
 import 'capp_mark.dart';
 import 'theme.dart';
 
@@ -24,6 +25,7 @@ class MainPage extends StatefulWidget {
     this.academicCenterHome,
     this.eventsHomeBuilder,
     this.academicCenterAction,
+    this.accountAction,
     this.hasActiveAcademicCenter = true,
     this.onCreateAcademicCenter,
     this.onCreateNews,
@@ -52,6 +54,9 @@ class MainPage extends StatefulWidget {
   /// Ação global de seleção do Centro Acadêmico ativo.
   final Widget? academicCenterAction;
 
+  /// Seletor da conta ativa, exibido no cabeçalho da aba Conta.
+  final Widget? accountAction;
+
   /// Determina se as abas com conteúdo de CA podem ocupar o rodapé.
   final bool hasActiveAcademicCenter;
 
@@ -69,15 +74,14 @@ class MainPage extends StatefulWidget {
 }
 
 enum _Destination {
-  home('CApp', 'Início', Icons.home_outlined, Icons.home),
-  news('Notícias', 'Notícias', Icons.article_outlined, Icons.article_rounded),
-  academicCenter('CA', 'CA', Icons.apartment_outlined, Icons.apartment_rounded),
-  events('Eventos', 'Eventos', Icons.event_outlined, Icons.event_rounded),
-  account('Conta', 'Conta', Icons.person_outline, Icons.person);
+  home('Início', Icons.home_outlined, Icons.home),
+  news('Notícias', Icons.article_outlined, Icons.article_rounded),
+  academicCenter('CA', Icons.apartment_outlined, Icons.apartment_rounded),
+  events('Eventos', Icons.event_outlined, Icons.event_rounded),
+  account('Conta', Icons.person_outline, Icons.person);
 
-  const _Destination(this.title, this.label, this.icon, this.selectedIcon);
+  const _Destination(this.label, this.icon, this.selectedIcon);
 
-  final String title;
   final String label;
   final IconData icon;
   final IconData selectedIcon;
@@ -86,6 +90,8 @@ enum _Destination {
 enum _Creation { academicCenter, news }
 
 class _MainPageState extends State<MainPage> {
+  static const _navigationHeight = 52.0;
+
   _Destination _selected = _Destination.home;
 
   @override
@@ -101,30 +107,15 @@ class _MainPageState extends State<MainPage> {
   Widget build(BuildContext context) {
     const empty = SizedBox.expand();
     final current = _selected;
-    final colors = Theme.of(context).colorScheme;
+
     return Scaffold(
-      appBar: AppBar(
-        title: current == _Destination.home
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const CappMark(),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      current.title,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 25,
-                        fontWeight: FontWeight.w800,
-                        color: colors.primary,
-                      ),
-                    ),
-                  ),
-                ],
-              )
-            : Text(current.title),
-        actions: [?widget.academicCenterAction],
+      appBar: AppHeader(
+        brandName: 'CApp',
+        brandMark: const CappMark(),
+        center: current == _Destination.account
+            ? widget.accountAction ?? const Text('Conta')
+            : null,
+        trailing: widget.academicCenterAction,
       ),
       body: Column(
         children: [
@@ -170,9 +161,6 @@ class _MainPageState extends State<MainPage> {
   Widget _navigation(BuildContext context, _Destination current) {
     const destinations = _Destination.values;
     final colors = Theme.of(context).colorScheme;
-    final compact =
-        MediaQuery.sizeOf(context).width < 360 ||
-        MediaQuery.textScalerOf(context).scale(11) > 15;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.surfaceContainerLowest,
@@ -185,11 +173,9 @@ class _MainPageState extends State<MainPage> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: NavigationBar(
-              height: 68,
+              height: _navigationHeight,
               animationDuration: const Duration(milliseconds: 240),
-              labelBehavior: compact
-                  ? NavigationDestinationLabelBehavior.onlyShowSelected
-                  : NavigationDestinationLabelBehavior.alwaysShow,
+              labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
               selectedIndex: destinations.indexOf(current),
               onDestinationSelected: widget.state.isBusy
                   ? null
@@ -245,29 +231,12 @@ class _MainPageState extends State<MainPage> {
   Widget _unscopedNavigation(BuildContext context, _Destination current) {
     final colors = Theme.of(context).colorScheme;
 
-    Widget tabIcon(_Destination destination, {bool selected = false}) => Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _destinationIcon(context, destination, selected: selected),
-        const SizedBox(height: 3),
-        ExcludeSemantics(
-          child: Text(
-            destination.label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? colors.primary : colors.onSurfaceVariant,
-            ),
-          ),
-        ),
-      ],
-    );
-
     Widget tab(_Destination destination) => Expanded(
       child: IconButton(
         tooltip: destination.label,
         isSelected: current == destination,
-        icon: tabIcon(destination),
-        selectedIcon: tabIcon(destination, selected: true),
+        icon: _destinationIcon(context, destination),
+        selectedIcon: _destinationIcon(context, destination, selected: true),
         onPressed: widget.state.isBusy
             ? null
             : () => setState(() => _selected = destination),
@@ -279,7 +248,7 @@ class _MainPageState extends State<MainPage> {
       surfaceTintColor: Colors.transparent,
       shape: const CircularNotchedRectangle(),
       notchMargin: 8,
-      height: 68,
+      height: _navigationHeight,
       padding: EdgeInsets.zero,
       child: Row(
         children: [

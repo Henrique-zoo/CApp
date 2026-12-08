@@ -40,10 +40,11 @@ void main() {
           CApp(
             sessionController: h.controller,
             backendReadinessController: readiness,
-            workspaceBuilder: (state, onSignOut) => Builder(
+            workspaceBuilder: (state, onSignOut, accountPicker) => Builder(
               builder: (context) => MainPage(
                 state: state,
                 onSignOut: onSignOut,
+                accountAction: accountPicker,
                 hasActiveAcademicCenter: false,
                 eventsHomeBuilder: (_, _) => const Text('Eventos'),
                 onCreateAcademicCenter: () async {
@@ -76,6 +77,12 @@ void main() {
 
         expect(find.byTooltip('Início'), findsOneWidget);
         expect(find.byTooltip('Conta'), findsOneWidget);
+        final navigation = find.byType(BottomAppBar);
+        expect(tester.widget<BottomAppBar>(navigation).height, 52);
+        expect(
+          find.descendant(of: navigation, matching: find.byType(Text)),
+          findsNothing,
+        );
         expect(find.byIcon(Icons.event_outlined), findsNothing);
 
         await tester.tap(find.byTooltip('Criar'));
@@ -105,10 +112,23 @@ void main() {
         );
         final endDate = find.widgetWithText(TextFormField, 'Fim do mandato');
         await tester.ensureVisible(startDate);
-        await tester.enterText(startDate, '2025-02-01');
+        await tester.enterText(startDate, '01022025');
+        expect(find.text('01/02/2025'), findsOneWidget);
         await tester.ensureVisible(endDate);
-        await tester.enterText(endDate, '2026-01-31');
+        await tester.enterText(endDate, '31022026');
         final create = find.widgetWithText(FilledButton, 'Criar CA');
+        await tester.ensureVisible(create);
+        await tester.tap(create);
+        await tester.pumpAndSettle();
+        expect(ca.created, isNull);
+        expect(
+          find.text('Informe uma data válida no formato DD/MM/AAAA.'),
+          findsOneWidget,
+        );
+
+        await tester.ensureVisible(endDate);
+        await tester.enterText(endDate, '31/01/2026');
+        expect(find.text('31/01/2026'), findsOneWidget);
         await tester.ensureVisible(create);
         await tester.tap(create);
         await tester.pumpAndSettle();

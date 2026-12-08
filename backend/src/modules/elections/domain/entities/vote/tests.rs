@@ -1,5 +1,7 @@
 //! Regras de aceite, reconstituição e repetição de um voto.
 
+use uuid::Uuid;
+
 use super::*;
 use crate::modules::elections::{
     domain::{
@@ -8,7 +10,6 @@ use crate::modules::elections::{
     },
     test_support,
 };
-use uuid::Uuid;
 
 #[test]
 fn first_acceptance_binds_key_without_prior_registration_in_both_modalities() {

@@ -30,6 +30,9 @@ MentorshipParticipant _participant({
 );
 
 final class _FakeGateway implements ParticipationGateway {
+  @override
+  Future<List<OpenProgram>> programHistory(String caId) async => [];
+
   final calls = <String>[];
   ParticipationFailure? failure;
 

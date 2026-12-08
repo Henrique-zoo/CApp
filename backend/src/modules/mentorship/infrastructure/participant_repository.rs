@@ -15,6 +15,7 @@
 //! A saída só altera `status` e `left_at`; programa, usuário e papel são
 //! imutáveis por gatilho do banco. Nenhum vínculo é tocado.
 
+use chrono::{DateTime, Utc};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -273,5 +274,27 @@ impl OpenProgramCatalog for PgDatabase {
         .fetch_all(&self.pool)
         .await?;
         Ok(programs)
+    }
+
+    async fn past_programs(
+        &self,
+        ca_id: Uuid,
+        institution: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<MentorshipProgram>, ProgramError> {
+        Ok(sqlx::query_as::<_, MentorshipProgram>(&format!(
+            "SELECT {PROGRAM_COLUMNS} FROM mentorship_program
+             WHERE ca_id = $1
+               AND EXISTS (SELECT 1 FROM academic_center
+                           WHERE id = $1 AND institution_id = $2 AND status = 'active')
+               AND (status = 'closed' OR (status = 'open' AND ends_at <= $3))
+             ORDER BY ends_at DESC NULLS LAST, starts_at DESC, id
+             LIMIT 30"
+        ))
+        .bind(ca_id)
+        .bind(institution)
+        .bind(now)
+        .fetch_all(&self.pool)
+        .await?)
     }
 }

@@ -39,10 +39,11 @@ e o SQLx rejeita bancos que já tenham aplicado as versões eleitorais anteriore
    docker compose -f compose.yaml -f compose.elections.yaml --profile backend up -d --build --wait
    ```
 
-4. Com a conta de gestão, abra **CA → Eleições → Preparar eleição**. Informe
-   o período futuro, selecione a conta da comissão e adicione **Aurora** e
-   **Horizonte**, cada uma com a conta de seu representante. Reserve tempo
-   para os três registros de chave e a publicação do manifesto.
+4. Com a conta de gestão, abra **CA → Eleições → Indicar comissão eleitoral**.
+   Selecione o representante e confirme a indicação. Na conta indicada, abra
+   **CA → Eleições → Configurar eleição**. Informe o período futuro e adicione
+   **Aurora** e **Horizonte**, cada uma com a conta de seu representante.
+   Reserve tempo para os três registros de chave e a publicação do manifesto.
 
    Para repetir o ensaio via SQL, use os UUIDs das contas e do CA provisionado.
    Informe horários com segundos inteiros e fuso explícito.

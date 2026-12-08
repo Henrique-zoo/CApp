@@ -2,10 +2,12 @@ openapi: 3.1.0
 
 info:
   title: CApp API
-  version: 7.0.0
+  version: 8.1.0
   description: |
     Contrato das rotas atualmente implementadas no backend CApp.
     Os caminhos são servidos sem prefixo /v1.
+    Desde 8.0.0, a criação eleitoral começa pela indicação da comissão no CA.
+    O representante configura calendário e chapas na preparação indicada.
     Desde 2.0.0, rotas de negócio exigem X-Firebase-AppCheck além do Firebase
     ID token. O servidor verifica assinatura, emissor, audiência, validade e
     App ID permitido. app_check_required e app_check_invalid retornam 403;
@@ -1809,9 +1811,10 @@ paths:
           $ref: "#/components/responses/AccountServiceUnavailable"
 
     post:
-      operationId: prepareAcademicCenterElection
+      operationId: designateElectionCommission
       tags: [Eleições]
-      summary: Cadastra o período, a comissão e as chapas para a preparação eleitoral
+      summary: Inicia a eleição indicando a comissão
+      description: Exige a permissão de gerir a comissão neste CA. O calendário e as chapas serão definidos pela conta indicada.
       security:
         - FirebaseIdToken: []
           FirebaseAppCheck: []
@@ -1826,25 +1829,14 @@ paths:
           application/json:
             schema:
               type: object
-              required: [id, startsAt, endsAt, commissionAccountId, slates]
+              additionalProperties: false
+              required: [id, commissionAccountId]
               properties:
                 id: {type: string, format: uuid}
-                startsAt: {type: string, format: date-time}
-                endsAt: {type: string, format: date-time}
                 commissionAccountId: {type: string, format: uuid}
-                slates:
-                  type: array
-                  minItems: 1
-                  maxItems: 50
-                  items:
-                    type: object
-                    required: [name, accountId]
-                    properties:
-                      name: {type: string, minLength: 1, maxLength: 200}
-                      accountId: {type: string, format: uuid}
       responses:
         "201":
-          description: Eleição em preparação. As contas designadas já podem registrar suas chaves.
+          description: Indicação registrada. A comissão pode configurar esta eleição.
         "403":
           description: Conta sem permissão para gerir a comissão eleitoral.
         "404":
@@ -1852,7 +1844,86 @@ paths:
         "409":
           description: Identificador eleitoral já recebido.
         "422":
-          description: Datas, contas ou composição inválidas.
+          description: A conta indicada não está disponível.
+
+  /academic-centers/{id}/elections/preparations:
+    get:
+      operationId: listAcademicCenterElectionPreparations
+      tags: [Eleições]
+      summary: Lista as indicações que aguardam configuração
+      description: A gestão vê as indicações do CA. Cada representante vê a própria indicação e recebe permissão para configurá-la.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Indicações visíveis à conta.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, representative, canConfigure]
+                  properties:
+                    id: {type: string, format: uuid}
+                    representative: {type: string}
+                    canConfigure: {type: boolean}
+        "403":
+          $ref: "#/components/responses/AccountAccessDenied"
+
+  /elections/{id}/setup:
+    put:
+      operationId: configureDesignatedElection
+      tags: [Eleições]
+      summary: Define o calendário e as chapas da eleição confidencial
+      description: Apenas o representante indicado pode configurar a eleição. Após a gravação, as autoridades podem registrar suas chaves.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [startsAt, endsAt, slates]
+              properties:
+                startsAt: {type: string, format: date-time}
+                endsAt: {type: string, format: date-time}
+                slates:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [name, accountId]
+                    properties:
+                      name: {type: string, minLength: 1, maxLength: 200}
+                      accountId: {type: string, format: uuid}
+      responses:
+        "204":
+          description: Configuração efetivada e autoridades designadas.
+        "403":
+          description: A conta não representa a comissão desta eleição.
+        "404":
+          description: Indicação indisponível.
+        "409":
+          description: A eleição já foi configurada.
+        "422":
+          description: Datas, contas ou chapas inválidas.
 
   /academic-centers/{id}/mandates:
     post:
@@ -5943,6 +6014,27 @@ paths:
         "503":
           $ref: "#/components/responses/AccountServiceUnavailable"
 
+  /ca/{caId}/mentorship/programs/history:
+    get:
+      operationId: listMentorshipProgramHistory
+      tags: [Apadrinhamento]
+      summary: Consulta programas anteriores do CA
+      description: Lista resumos de programas encerrados ou com inscrições terminadas para contas verificadas da instituição do CA.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - $ref: "#/components/parameters/MentorshipCenterId"
+      responses:
+        "200":
+          description: Histórico de programas em ordem do mais recente ao mais antigo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenProgramListResponse"
+        "403":
+          $ref: "#/components/responses/AccountAccessDenied"
+
   /mentorship/programs/{programId}/participants:
     parameters:
       - $ref: "#/components/parameters/MentorshipProgramId"
@@ -6917,6 +7009,12 @@ components:
           description: Permissões efetivas de gestão da conta, retornadas na consulta do CA por ID.
           items:
             type: string
+        courses:
+          type: array
+          uniqueItems: true
+          description: Nomes dos cursos representados, retornados na consulta do CA por ID.
+          items:
+            type: string
     AcademicCenterElectionSummary:
       type: object
       required: [id, startsAt, endsAt, status]
@@ -7341,6 +7439,11 @@ components:
           minLength: 1
           pattern: '\S'
           description: Curso não vazio retornado pelo Graph para integrante do grupo estudantil; associado ao contexto acadêmico vigente do estudante para habilitação de funcionalidades discentes.
+        courseDisplayName:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: Nome de exibição registrado no catálogo para o curso da instituição. Quando ausente, o cliente apresenta courseName.
     NonStudentAffiliation:
       type: object
       additionalProperties: false

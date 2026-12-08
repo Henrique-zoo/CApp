@@ -40,19 +40,19 @@ ThemeData _createTheme(Brightness brightness) {
         onSecondaryContainer: dark
             ? const Color(0xFFFFDDCC)
             : const Color(0xFF702400),
-        surface: dark ? const Color(0xFF17121C) : const Color(0xFFFBF8FC),
-        surfaceContainerLowest: dark ? const Color(0xFF130E19) : Colors.white,
+        surface: dark ? const Color(0xFF121316) : const Color(0xFFFBF8FC),
+        surfaceContainerLowest: dark ? const Color(0xFF0E0F11) : Colors.white,
         surfaceContainerLow: dark
-            ? const Color(0xFF211827)
+            ? const Color(0xFF18191D)
             : const Color(0xFFF7F0FA),
         surfaceContainer: dark
-            ? const Color(0xFF281D30)
+            ? const Color(0xFF1D1E22)
             : const Color(0xFFF1E8F5),
         surfaceContainerHigh: dark
-            ? const Color(0xFF32243B)
+            ? const Color(0xFF24252A)
             : const Color(0xFFECE0F2),
         surfaceContainerHighest: dark
-            ? const Color(0xFF3C2E45)
+            ? const Color(0xFF2A2B31)
             : const Color(0xFFE5D7EE),
         onSurface: dark ? const Color(0xFFF6EFF8) : const Color(0xFF22172A),
         onSurfaceVariant: dark
@@ -86,17 +86,6 @@ ThemeData _createTheme(Brightness brightness) {
       indicatorColor: scheme.primaryContainer,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      labelTextStyle: WidgetStateProperty.resolveWith(
-        (states) => TextStyle(
-          fontSize: 11,
-          fontWeight: states.contains(WidgetState.selected)
-              ? FontWeight.w700
-              : FontWeight.w500,
-          color: states.contains(WidgetState.selected)
-              ? scheme.primary
-              : scheme.onSurfaceVariant,
-        ),
-      ),
       iconTheme: WidgetStateProperty.resolveWith(
         (states) => IconThemeData(
           size: 22,

@@ -78,7 +78,7 @@ class _ElectionAuthorityPageState extends State<ElectionAuthorityPage> {
         builder: (dialog, update) {
           String format(DateTime time) {
             final labels = MaterialLocalizations.of(dialog);
-            return '${labels.formatShortDate(time)} '
+            return '${labels.formatCompactDate(time)} '
                 '${labels.formatTimeOfDay(TimeOfDay.fromDateTime(time))}';
           }
 

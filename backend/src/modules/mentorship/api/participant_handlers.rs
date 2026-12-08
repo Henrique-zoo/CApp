@@ -22,7 +22,7 @@ use crate::{
     api::{error::ApiResult, state::AppState},
     infrastructure::database::PgDatabase,
     modules::{
-        identity::api::extractors::AuthenticatedAccount,
+        identity::api::extractors::{AuthenticatedAccount, AuthenticatedInstitutionalIdentity},
         mentorship::{
             api::{
                 dto::{
@@ -76,6 +76,20 @@ pub(super) async fn list_open_programs(
             ca_id,
             now: now(),
         })
+        .await?;
+    Ok(no_store(Json(OpenProgramListResponse::from(
+        programs.as_slice(),
+    ))))
+}
+
+/// Entrega resumos de programas anteriores a contas da instituição do CA.
+pub(super) async fn list_program_history(
+    State(state): State<AppState>,
+    identity: AuthenticatedInstitutionalIdentity,
+    Path(ca_id): Path<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let programs = service(&state)
+        .list_program_history(ca_id, identity.into_inner().institution_id, now())
         .await?;
     Ok(no_store(Json(OpenProgramListResponse::from(
         programs.as_slice(),

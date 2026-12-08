@@ -59,16 +59,27 @@ async fn request(
     token: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
+    let http_method = match (path, body.is_some()) {
+        ("/users/me/profile", true) => "PUT",
+        (_, true) => "POST",
+        (_, false) => "GET",
+    };
+    request_with_method(app, http_method, path, token, body).await
+}
+
+async fn request_with_method(
+    app: &Router,
+    http_method: &str,
+    path: &str,
+    token: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
     let builder = Request::builder()
+        .method(http_method)
         .uri(path)
         .header("authorization", format!("Bearer {token}"));
     let req = if let Some(body) = body {
         builder
-            .method(if path == "/users/me/profile" {
-                "PUT"
-            } else {
-                "POST"
-            })
             .header("content-type", "application/json")
             .body(Body::from(body.to_string()))
             .unwrap()
@@ -1414,23 +1425,56 @@ async fn academic_center_creation_persists_the_initial_management() {
 
     let election_id = Uuid::new_v4();
     let election_path = format!("/academic-centers/{center}/elections");
-    let setup = json!({
+    let designation = json!({
         "id": election_id,
+        "commissionAccountId": director
+    });
+    let (status, denied) = request(&app, &election_path, &jwt, Some(designation.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
+    let mut invalid_designation = designation.clone();
+    invalid_designation["commissionAccountId"] = json!(Uuid::new_v4());
+    let (status, _) = request(
+        &app,
+        &election_path,
+        &president_jwt,
+        Some(invalid_designation),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, saved) = request(
+        &app,
+        &election_path,
+        &president_jwt,
+        Some(designation.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{saved}");
+    let (status, _) = request(&app, &election_path, &president_jwt, Some(designation)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let setup_path = format!("/elections/{election_id}/setup");
+    let setup = json!({
         "startsAt": "2098-06-01T10:00:00Z",
         "endsAt": "2098-06-01T17:00:00Z",
-        "commissionAccountId": director,
         "slates": [{"name": "Aurora", "accountId": creator}]
     });
-    let (status, denied) = request(&app, &election_path, &jwt, Some(setup.clone())).await;
+    let (status, denied) = request_with_method(
+        &app,
+        "PUT",
+        &setup_path,
+        &president_jwt,
+        Some(setup.clone()),
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
     let mut invalid_setup = setup.clone();
-    invalid_setup["commissionAccountId"] = json!(creator);
-    let (status, _) = request(&app, &election_path, &president_jwt, Some(invalid_setup)).await;
+    invalid_setup["slates"][0]["accountId"] = json!(director);
+    let (status, _) =
+        request_with_method(&app, "PUT", &setup_path, &director_jwt, Some(invalid_setup)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    let (status, saved) = request(&app, &election_path, &president_jwt, Some(setup.clone())).await;
-    assert_eq!(status, StatusCode::CREATED, "{saved}");
-    let (status, _) = request(&app, &election_path, &president_jwt, Some(setup)).await;
-    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, saved) =
+        request_with_method(&app, "PUT", &setup_path, &director_jwt, Some(setup)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{saved}");
     let (_, catalog) = request(&app, &election_path, &president_jwt, None).await;
     assert_eq!(catalog[0]["id"], json!(election_id));
     assert_eq!(catalog[0]["status"], "preparing");

@@ -104,7 +104,10 @@ void main() {
       '00000000-0000-0000-0000-000000000001',
       'Pessoa Exemplo',
       'pessoa@instituicao.example',
-      StudentAffiliation(courseName: 'Engenharia de Software'),
+      StudentAffiliation(
+        courseName: 'Engenharia de computacao',
+        courseDisplayName: 'Engenharia de Computação',
+      ),
       'IEX',
     ),
     (

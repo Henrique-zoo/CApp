@@ -4,6 +4,7 @@
 //! As portas permitem que os casos de uso solicitem persistência e autorização
 //! sem depender de HTTP ou de como o CA mantém os seus cargos.
 
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::error::ProgramError;
@@ -244,6 +245,14 @@ pub trait OpenProgramCatalog: Send + Sync {
     /// chamador com [`MentorshipProgram::accepts_enrollment`]. CA inexistente
     /// devolve lista vazia.
     async fn open_programs(&self, ca_id: Uuid) -> Result<Vec<MentorshipProgram>, ProgramError>;
+
+    /// Programas encerrados ou cuja janela de inscrição acabou, sem rascunhos.
+    async fn past_programs(
+        &self,
+        ca_id: Uuid,
+        institution: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<MentorshipProgram>, ProgramError>;
 }
 
 /// Linha da listagem do gestor: o vínculo e os dados para identificar o par.

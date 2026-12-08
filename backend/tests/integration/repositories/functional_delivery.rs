@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
-use backend::infrastructure::database::{MIGRATOR, run_migrations};
+use backend::infrastructure::database::{MIGRATOR, PgDatabase, run_migrations};
 use backend::modules::{
+    elections::application::services::setup::{self, Configuration, SetupActor, SetupError, Slate},
     events::{
         application::{EventApplicationError, EventRepository},
         domain::{
@@ -11,6 +12,7 @@ use backend::modules::{
         },
         infrastructure::PostgresEventRepository,
     },
+    mentorship::application::ports::OpenProgramCatalog,
     news::{
         application::{
             commands::{CreateNewsArticleCommand, NewNewsStatus},
@@ -19,7 +21,7 @@ use backend::modules::{
         infrastructure::{PgNewsRepository, StaticRoleNewsAuthorization},
     },
 };
-use chrono::{Duration, Utc};
+use chrono::{Duration, SubsecRound, Utc};
 use sqlx::migrate::{Migrate, MigrateError, Migration, MigrationType};
 use uuid::Uuid;
 
@@ -349,5 +351,166 @@ async fn academic_center_venue_review_persists_the_decision_and_publishes_once()
         .unwrap();
     assert_eq!(count, 1);
 
+    db.close().await;
+}
+
+#[tokio::test]
+async fn election_setup_is_visible_and_writable_only_within_the_designation() {
+    let db = TestDatabase::new().await;
+    sqlx::raw_sql(include_str!("../../cucumber/fixtures/api_bdd.sql"))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let center = Uuid::from_u128(0x018f0000_0000_7000_8000_000000000001);
+    let institution = Uuid::from_u128(0x018f0000_0000_7000_8000_000000000000);
+    let manager = SetupActor {
+        account: Uuid::from_u128(0x018f0000_0000_7000_8000_000000000011),
+        institution,
+    };
+    let commission = SetupActor {
+        account: Uuid::from_u128(0x018f0000_0000_7000_8000_000000000012),
+        institution,
+    };
+    let slate = SetupActor {
+        account: Uuid::from_u128(0x018f0000_0000_7000_8000_000000000013),
+        institution,
+    };
+
+    sqlx::query(
+        "INSERT INTO institutional_verification (
+            user_id, microsoft_object_id, institution_id, microsoft_tenant_id,
+            microsoft_student_group_id, student_membership_confirmed, checked_at,
+            expires_at, profile_name, course_name
+         )
+         SELECT u.id, gen_random_uuid(), i.id, i.microsoft_tenant_id,
+                i.microsoft_student_group_id, true, now(), now() + interval '1 day',
+                u.name, 'Engenharia de Redes'
+         FROM app_user u CROSS JOIN institution i WHERE i.id = $1",
+    )
+    .bind(institution)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+
+    let repo = PgDatabase::new(db.pool.clone());
+    let id = Uuid::new_v4();
+    setup::designate(&repo, manager, center, id, commission.account)
+        .await
+        .unwrap();
+
+    let pending = setup::list_pending(&repo, manager, center, true)
+        .await
+        .unwrap();
+    assert_eq!(pending[0].id, id);
+    assert!(!pending[0].can_configure);
+    assert!(
+        setup::list_pending(&repo, commission, center, false)
+            .await
+            .unwrap()[0]
+            .can_configure
+    );
+    assert!(
+        setup::list_pending(&repo, slate, center, false)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let now = Utc::now().trunc_subsecs(0);
+    let config = || Configuration {
+        starts_at: now + Duration::hours(1),
+        ends_at: now + Duration::hours(2),
+        slates: vec![Slate {
+            name: "Aurora".into(),
+            account: slate.account,
+        }],
+    };
+    assert!(matches!(
+        setup::configure(&repo, manager, id, config(), now).await,
+        Err(SetupError::Forbidden)
+    ));
+
+    let (first, second) = tokio::join!(
+        setup::configure(&repo, commission, id, config(), now),
+        setup::configure(&repo, commission, id, config(), now),
+    );
+    assert!(matches!(
+        (&first, &second),
+        (Ok(()), Err(SetupError::Conflict)) | (Err(SetupError::Conflict), Ok(()))
+    ));
+    assert!(
+        setup::list_pending(&repo, commission, center, false)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let authorities: Vec<(String, Uuid)> = sqlx::query_as(
+        "SELECT role, account_id FROM election_authority WHERE election_id = $1 ORDER BY role",
+    )
+    .bind(id)
+    .fetch_all(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        authorities,
+        vec![
+            ("commission".into(), commission.account),
+            ("slate".into(), slate.account)
+        ]
+    );
+    db.close().await;
+}
+
+#[tokio::test]
+async fn mentorship_history_includes_only_past_programs_for_the_requested_center() {
+    let db = TestDatabase::new().await;
+    sqlx::raw_sql(include_str!("../../cucumber/fixtures/api_bdd.sql"))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let center = Uuid::from_u128(0x018f0000_0000_7000_8000_000000000001);
+    let other_center = Uuid::from_u128(0x018f0000_0000_7000_8000_000000000002);
+    let institution = Uuid::from_u128(0x018f0000_0000_7000_8000_000000000000);
+    let creator = Uuid::from_u128(0x018f0000_0000_7000_8000_000000000011);
+    let now = Utc::now().trunc_subsecs(0);
+
+    sqlx::query(
+        "INSERT INTO mentorship_program
+             (id, ca_id, created_by_id, name, status, matching_strategy,
+              mentors_per_mentee, allow_other_courses, starts_at, ends_at)
+         SELECT gen_random_uuid(), ca_id, $3, name, status::mentorship_program_status,
+                'manual', 1, false, $4::timestamptz - interval '3 days', ends_at
+         FROM (VALUES
+             ($1::uuid, 'Programa encerrado', 'closed', NULL),
+             ($1, 'Inscrições terminadas', 'open', $4::timestamptz - interval '1 day'),
+             ($1, 'Inscrições abertas', 'open', $4::timestamptz + interval '1 day'),
+             ($1, 'Rascunho', 'draft', $4::timestamptz - interval '1 day'),
+             ($2::uuid, 'Outro CA', 'closed', NULL)
+         ) AS programs(ca_id, name, status, ends_at)",
+    )
+    .bind(center)
+    .bind(other_center)
+    .bind(creator)
+    .bind(now)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+
+    let repo = PgDatabase::new(db.pool.clone());
+    let history = repo.past_programs(center, institution, now).await.unwrap();
+    assert_eq!(
+        history
+            .iter()
+            .map(|program| program.name())
+            .collect::<Vec<_>>(),
+        ["Inscrições terminadas", "Programa encerrado"],
+    );
+    assert!(
+        repo.past_programs(center, Uuid::new_v4(), now)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     db.close().await;
 }

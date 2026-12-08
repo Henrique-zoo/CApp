@@ -16,6 +16,7 @@ import '../application/ports/account_gateway.dart';
 ///
 /// [load] consulta uma página da instituição da conta. [selectedId] identifica
 /// o contexto atual. [suggestCourse] indica os CAs que representam o curso.
+/// Quando [onCreate] é fornecido, o painel oferece a criação após a lista.
 /// Fechar o painel ou a busca com Voltar retorna nulo.
 Future<AcademicCenterOption?> showAcademicCenterPicker(
   BuildContext context, {
@@ -27,49 +28,66 @@ Future<AcademicCenterOption?> showAcademicCenterPicker(
   load,
   UuidValue? selectedId,
   bool suggestCourse = false,
+  Future<void> Function()? onCreate,
 }) async {
   final result = await showModalBottomSheet<Object>(
     context: context,
+    isScrollControlled: true,
     showDragHandle: true,
-    builder: (context) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-        child: Column(
-          children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                suggestCourse
-                    ? 'Centro Acadêmico favorito'
-                    : 'Centros Acadêmicos',
-                style: Theme.of(context).textTheme.titleLarge,
+    builder: (context) => FractionallySizedBox(
+      heightFactor: .68,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Column(
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  suggestCourse
+                      ? 'Centro Acadêmico favorito'
+                      : 'Centros Acadêmicos',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('open-academic-center-search'),
-              readOnly: true,
-              onTap: () => Navigator.pop(context, _PickerAction.search),
-              decoration: const InputDecoration(
-                labelText: 'Buscar por nome ou sigla',
-                prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('open-academic-center-search'),
+                readOnly: true,
+                onTap: () => Navigator.pop(context, _PickerAction.search),
+                decoration: const InputDecoration(
+                  labelText: 'Buscar por nome ou sigla',
+                  prefixIcon: Icon(Icons.search),
+                  border: OutlineInputBorder(),
+                ),
               ),
-            ),
-            Expanded(
-              child: _CenterResults(
-                load: load,
-                selectedId: selectedId,
-                suggestCourse: suggestCourse,
-                onSelect: (option) => Navigator.pop(context, option),
+              Expanded(
+                child: _CenterResults(
+                  load: load,
+                  selectedId: selectedId,
+                  suggestCourse: suggestCourse,
+                  onSelect: (option) => Navigator.pop(context, option),
+                ),
               ),
-            ),
-          ],
+              if (onCreate != null) ...[
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.add),
+                  title: const Text('Criar CA'),
+                  onTap: () => Navigator.pop(context, _PickerAction.create),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     ),
   );
 
+  if (result == _PickerAction.create && context.mounted) {
+    await onCreate?.call();
+    return null;
+  }
   if (result == _PickerAction.search && context.mounted) {
     return Navigator.of(context).push<AcademicCenterOption>(
       MaterialPageRoute(
@@ -86,7 +104,7 @@ Future<AcademicCenterOption?> showAcademicCenterPicker(
   return null;
 }
 
-enum _PickerAction { search }
+enum _PickerAction { search, create }
 
 class _SearchPage extends StatefulWidget {
   const _SearchPage({

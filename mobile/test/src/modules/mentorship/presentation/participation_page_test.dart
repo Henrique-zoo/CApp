@@ -37,6 +37,9 @@ MentorshipParticipant _participant({
 );
 
 final class _Gateway implements ParticipationGateway {
+  @override
+  Future<List<OpenProgram>> programHistory(String caId) async => [];
+
   List<OpenProgram> programs = [_program];
   MentorshipParticipant? own;
   ParticipationFailure? listFailure;

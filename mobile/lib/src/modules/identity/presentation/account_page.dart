@@ -139,9 +139,6 @@ class _AccountPageState extends State<AccountPage> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final nickname = user?.nickname?.trim();
-    final displayName = nickname == null || nickname.isEmpty
-        ? 'Minha conta'
-        : nickname;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -152,41 +149,26 @@ class _AccountPageState extends State<AccountPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.primaryContainer,
-                    borderRadius: BorderRadius.circular(26),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        CircleAvatar(
-                          radius: 32,
-                          backgroundColor: colors.primary,
-                          foregroundColor: colors.onPrimary,
-                          child: nickname == null || nickname.isEmpty
-                              ? const Icon(Icons.person_rounded, size: 30)
-                              : Text(
-                                  nickname.characters.first.toUpperCase(),
-                                  style: theme.textTheme.headlineSmall
-                                      ?.copyWith(
-                                        color: colors.onPrimary,
-                                        fontWeight: FontWeight.w800,
-                                      ),
+                Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      CircleAvatar(
+                        radius: 64,
+                        backgroundColor: colors.primary,
+                        foregroundColor: colors.onPrimary,
+                        child: nickname == null || nickname.isEmpty
+                            ? const Icon(Icons.person_rounded, size: 30)
+                            : Text(
+                                nickname.characters.first.toUpperCase(),
+                                style: theme.textTheme.displayLarge?.copyWith(
+                                  color: colors.onPrimary,
+                                  fontWeight: FontWeight.w900,
                                 ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          displayName,
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            color: colors.onPrimaryContainer,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
-                    ),
+                              ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 16),

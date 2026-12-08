@@ -539,6 +539,10 @@ estudantis, FAQ, Demandas, Materiais, Eleições e Apadrinhamento, conforme
 disponíveis para a conta. Antes de selecionar um CA,
 o rodapé oferece **Início**, **Criar** e **Conta**.
 
+O seletor no cabeçalho oferece **Criar CA** a estudantes com vínculo confirmado.
+Na aba **Conta**, toque no apelido para trocar de conta ou escolher **Adicionar
+conta**. O app confirma a saída da conta atual antes de continuar a entrada.
+
 Ao criar um CA, informe as datas do primeiro mandato, o nome opcional da
 gestão e os ocupantes dos cargos. O início do mandato pode anteceder o
 cadastro. Presidente, vice-presidente e tesoureiro aceitam um ocupante cada.
@@ -555,9 +559,14 @@ composição fica disponível na página **CA** após o cadastro.
 | Demandas | Criar nos fóruns aplicáveis, comentar, responder, atualizar o status e abrir notificações de demandas de outros CAs da conta. |
 | Consultas | Criar uma enquete identificada, secreta ou uma proposta só com discussão. Configurar separadamente quem pode acessar, discutir, votar e consultar os resultados. Continuar a discussão após encerrar. |
 | Materiais e FAQ | Consultar materiais por disciplina e publicar links ou PDFs com permissão. Buscar o FAQ e editar seu conteúdo pela gestão. |
-| Apadrinhamento | Configurar um programa, abrir inscrições e gerenciar participantes. Na formação manual de pares, a gestão pode pedir uma sugestão do mesmo curso e confirmar o par. |
+| Apadrinhamento | Configurar um programa, abrir inscrições, participar e gerenciar participantes. Na formação manual de pares, a gestão pode pedir uma sugestão do mesmo curso e confirmar o par. |
 | Prestação de contas | Publicar receitas e despesas em reais com comprovante PDF pela gestão. Consultar os lançamentos e salvar os comprovantes em **CA → Prestação de contas**. |
-| Eleições | Cadastrar o período, a comissão e as chapas. Registrar chaves, publicar e conferir o manifesto, votar, consultar recibos e acompanhar a apuração. |
+| Eleições | A gestão indica a comissão. A conta indicada configura período e chapas. As autoridades registram chaves e a comissão publica o manifesto. Eleitores votam, consultam recibos e acompanham a apuração. |
+
+Na aba **CA**, as seções ficam abaixo do nome, da sigla, dos cursos e da gestão
+vigente. A seleção troca o conteúdo da própria aba. As ações de gestão
+acompanham as permissões do CA ativo. Em **Apadrinhamento**, o histórico
+inclui os programas encerrados e os que já concluíram o prazo de inscrição.
 
 Para fechar a entrega em um ambiente real:
 

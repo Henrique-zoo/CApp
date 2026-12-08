@@ -179,9 +179,10 @@ fn verification_json_matches_shared_contract_examples() {
                 name: Some("Pessoa Exemplo".into()),
                 mail: Some("pessoa@instituicao.example".into()),
                 affiliation: InstitutionalAffiliation::Student {
-                    course_name: "Engenharia de Software".into(),
+                    course_name: "Engenharia de computacao".into(),
                 },
             },
+            Some("Engenharia de Computação".to_owned()),
             include_str!(
                 "../../../../../packages/api-contracts/examples/institutional-verification-student.json"
             ),
@@ -195,6 +196,7 @@ fn verification_json_matches_shared_contract_examples() {
                     course_name: "Engenharia de Software".into(),
                 },
             },
+            None,
             include_str!(
                 "../../../../../packages/api-contracts/examples/institutional-verification-student-null-fields.json"
             ),
@@ -206,13 +208,14 @@ fn verification_json_matches_shared_contract_examples() {
                 mail: None,
                 affiliation: InstitutionalAffiliation::NonStudent,
             },
+            None,
             include_str!(
                 "../../../../../packages/api-contracts/examples/institutional-verification-non-student.json"
             ),
         ),
     ];
 
-    for (profile, fixture) in cases {
+    for (profile, course_display_name, fixture) in cases {
         let expected: Value = serde_json::from_str(fixture).unwrap();
         let acronym = expected["verification"]["institution"]["acronym"]
             .as_str()
@@ -220,6 +223,7 @@ fn verification_json_matches_shared_contract_examples() {
         let response =
             dto::InstitutionalVerificationResponse::from(InstitutionalVerificationResult {
                 profile,
+                course_display_name,
                 institution: Institution::new(
                     Uuid::from_u128(2),
                     "Instituição Exemplo".into(),

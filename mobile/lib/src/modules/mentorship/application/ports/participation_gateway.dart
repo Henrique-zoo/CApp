@@ -14,6 +14,9 @@ abstract interface class ParticipationGateway {
   /// Programas do CA [caId] que aceitam inscrição agora.
   Future<List<OpenProgram>> listOpenPrograms(String caId);
 
+  /// Histórico de programas encerrados ou com inscrições terminadas no CA.
+  Future<List<OpenProgram>> programHistory(String caId);
+
   /// Inscreve a conta no programa com o [role] declarado.
   Future<MentorshipParticipant> enroll(String programId, ParticipantRole role);
 

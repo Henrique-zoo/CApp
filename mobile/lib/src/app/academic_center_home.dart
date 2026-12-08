@@ -68,7 +68,7 @@ class _AcademicCenterHomeState extends State<AcademicCenterHome> {
               icon: Icons.how_to_vote_outlined,
               title: 'Votação em andamento',
               description:
-                  'Até ${dates.formatShortDate(election.endsAt.toLocal())}',
+                  'Até ${dates.formatCompactDate(election.endsAt.toLocal())}',
               onTap: () => widget.openElection(context, election),
             ),
           if (openPrograms.isNotEmpty)

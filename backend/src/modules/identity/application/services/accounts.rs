@@ -24,7 +24,6 @@
 
 use uuid::Uuid;
 
-use super::authentication::InstitutionalVerificationResult;
 use crate::modules::{
     ca::{
         application::ports::AcademicCenterRepository,
@@ -39,6 +38,7 @@ use crate::modules::{
                 InstitutionalProfile, InstitutionalVerificationRepository, UserRepository,
                 VerifiedIdentity,
             },
+            services::authentication::{self, InstitutionalVerificationResult},
         },
         domain::{
             UserStatus,
@@ -80,6 +80,7 @@ pub struct AccountSession {
 /// Havendo evidência, confronta seu proprietário e objeto Microsoft com a conta
 /// autenticada antes de reconstruir perfil e instituição. Evidências antigas com
 /// curso ausente ou em branco são reconstituídas com acesso não estudantil.
+/// Quando há curso confirmado, consulta seu nome de exibição no catálogo.
 /// O e-mail do Graph não é recuperado; o e-mail interno permanece na conta.
 ///
 /// Não consulta o Graph, provisiona conta, escreve nos repositórios ou estende o
@@ -151,6 +152,11 @@ pub async fn restore(
                     .ok_or(AuthenticationError::UnknownInstitution)?;
 
                 Some(InstitutionalVerificationResult {
+                    course_display_name: authentication::course_display_name(
+                        repositories,
+                        &evidence,
+                    )
+                    .await?,
                     profile: InstitutionalProfile {
                         id: evidence.microsoft_object_id().to_string(),
                         name: evidence.profile_name().map(ToString::to_string),

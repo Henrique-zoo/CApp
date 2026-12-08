@@ -1,7 +1,7 @@
 /// Página que reúne a gestão e os serviços do Centro Acadêmico selecionado.
 ///
 /// A composição fornece a consulta de mandato e as entradas de cada serviço.
-/// A página abre essas entradas na navegação da sessão atual.
+/// As abas exibem os serviços no contexto do CA e da sessão atual.
 library;
 
 import 'package:flutter/material.dart';
@@ -15,6 +15,7 @@ class AcademicCenterPage extends StatefulWidget {
     this.name,
     this.acronym,
     this.loadMandate,
+    this.courses = const [],
     this.mandateHistory,
     this.mandateManagement,
     this.studentPolls,
@@ -24,12 +25,14 @@ class AcademicCenterPage extends StatefulWidget {
     this.demands,
     this.elections,
     this.mentorship,
-    this.mentorshipConfiguration,
   });
 
   /// Nome oficial e sigla do CA já selecionado no cabeçalho.
   final String? name;
   final String? acronym;
+
+  /// Cursos representados pelo CA, conforme o catálogo da instituição.
+  final List<String> courses;
 
   /// Consulta a gestão vigente deste CA. Ausência de mandato retorna `null`.
   final Future<CurrentMandate?> Function()? loadMandate;
@@ -44,7 +47,6 @@ class AcademicCenterPage extends StatefulWidget {
   final WidgetBuilder? demands;
   final WidgetBuilder? elections;
   final WidgetBuilder? mentorship;
-  final WidgetBuilder? mentorshipConfiguration;
 
   @override
   State<AcademicCenterPage> createState() => _AcademicCenterPageState();
@@ -84,116 +86,164 @@ class _AcademicCenterPageState extends State<AcademicCenterPage> {
     },
   );
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _identity(BuildContext context) {
     final theme = Theme.of(context);
     final mandate = _mandate;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (widget.acronym case final acronym?)
+            Text(
+              acronym,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: theme.colorScheme.primary,
+              ),
+            ),
+          if (widget.name case final name?)
+            Text(name, style: theme.textTheme.headlineSmall),
+          if (widget.courses.isNotEmpty)
+            Text(widget.courses.join(' · '), style: theme.textTheme.bodyMedium),
+          if (mandate != null)
+            FutureBuilder(
+              future: mandate,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: LinearProgressIndicator(),
+                  );
+                }
+                if (snapshot.hasError) {
+                  return TextButton.icon(
+                    onPressed: () =>
+                        setState(() => _mandate = widget.loadMandate?.call()),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Tentar carregar a gestão novamente'),
+                  );
+                }
+                final current = snapshot.data;
+                if (current == null) {
+                  return const Text('Nenhum mandato vigente registrado.');
+                }
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-      children: [
-        if (widget.name case final name?) ...[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (widget.acronym case final acronym?)
-                  Text(
-                    acronym,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: theme.colorScheme.primary,
+                final dates = MaterialLocalizations.of(context);
+                final start = dates.formatCompactDate(current.startDate);
+                final end = dates.formatCompactDate(current.endDate);
+                return Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        current.title ?? 'Gestão atual',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      Text('$start – $end'),
+                    ],
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _management(BuildContext context) => ListView(
+    key: const PageStorageKey('academic-center-management'),
+    children: [
+      if (_mandate case final mandate?)
+        FutureBuilder(
+          future: mandate,
+          builder: (context, snapshot) => Column(
+            children: [
+              for (final member in snapshot.data?.members ?? [])
+                ListTile(
+                  leading: const Icon(Icons.person_outline),
+                  title: Text(member.name),
+                  subtitle: Text(member.role),
+                ),
+            ],
+          ),
+        ),
+      if (widget.mandateHistory case final history?)
+        _link('Histórico de gestões', Icons.history, history),
+      if (widget.mandateManagement case final management?)
+        _link(
+          'Gestão e integrantes',
+          Icons.groups_outlined,
+          management,
+          reloadMandate: true,
+        ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final tabs = <({String label, IconData icon, WidgetBuilder build})>[
+      (label: 'Gestão', icon: Icons.groups_outlined, build: _management),
+      if (widget.elections case final elections?)
+        (label: 'Eleições', icon: Icons.how_to_vote_outlined, build: elections),
+      if (widget.mentorship case final mentorship?)
+        (
+          label: 'Apadrinhamento',
+          icon: Icons.group_outlined,
+          build: mentorship,
+        ),
+      if (widget.studentPolls case final polls?)
+        (label: 'Consultas', icon: Icons.poll_outlined, build: polls),
+      if (widget.finances case final finances?)
+        (
+          label: 'Prestação de contas',
+          icon: Icons.receipt_long_outlined,
+          build: finances,
+        ),
+      if (widget.materials case final materials?)
+        (label: 'Materiais', icon: Icons.school_outlined, build: materials),
+      if (widget.faq case final faq?)
+        (label: 'FAQ', icon: Icons.help_outline, build: faq),
+      if (widget.demands case final demands?)
+        (label: 'Demandas', icon: Icons.forum_outlined, build: demands),
+    ];
+
+    return DefaultTabController(
+      key: ValueKey(tabs.map((tab) => tab.label).join('/')),
+      length: tabs.length,
+      child: NestedScrollView(
+        headerSliverBuilder: (context, _) => [
+          SliverToBoxAdapter(child: _identity(context)),
+          SliverAppBar(
+            primary: false,
+            pinned: true,
+            toolbarHeight: 0,
+            bottom: TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              tabs: [
+                for (final tab in tabs)
+                  Tab(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(tab.icon, size: 18),
+                        const SizedBox(width: 6),
+                        Text(tab.label),
+                      ],
                     ),
                   ),
-                Text(name, style: theme.textTheme.headlineSmall),
               ],
             ),
           ),
-          const SizedBox(height: 20),
         ],
-        if (mandate != null) ...[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text('Gestão atual', style: theme.textTheme.titleMedium),
-          ),
-          FutureBuilder(
-            future: mandate,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: LinearProgressIndicator(),
-                );
-              }
-              if (snapshot.hasError) {
-                return ListTile(
-                  title: const Text('Não foi possível carregar a gestão.'),
-                  trailing: IconButton(
-                    onPressed: () => setState(() {
-                      _mandate = widget.loadMandate?.call();
-                    }),
-                    tooltip: 'Tentar novamente',
-                    icon: const Icon(Icons.refresh),
-                  ),
-                );
-              }
-              final current = snapshot.data;
-              if (current == null) {
-                return const ListTile(
-                  title: Text('Nenhum mandato vigente registrado.'),
-                );
-              }
-
-              final dates = MaterialLocalizations.of(context);
-              final start = dates.formatShortDate(current.startDate);
-              final end = dates.formatShortDate(current.endDate);
-              return Column(
-                children: [
-                  ListTile(
-                    title: Text(current.title ?? 'Mandato vigente'),
-                    subtitle: Text('$start – $end'),
-                  ),
-                  for (final member in current.members)
-                    ListTile(
-                      leading: const Icon(Icons.person_outline),
-                      title: Text(member.name),
-                      subtitle: Text(member.role),
-                    ),
-                ],
-              );
-            },
-          ),
-          const Divider(),
-        ],
-        if (widget.mandateHistory case final history?)
-          _link('Histórico de gestões', Icons.history, history),
-        if (widget.mandateManagement case final management?)
-          _link(
-            'Gestão e integrantes',
-            Icons.groups_outlined,
-            management,
-            reloadMandate: true,
-          ),
-        if (widget.studentPolls case final polls?)
-          _link('Consultas estudantis', Icons.poll_outlined, polls),
-        if (widget.finances case final finances?)
-          _link('Prestação de contas', Icons.receipt_long_outlined, finances),
-        if (widget.materials case final materials?)
-          _link('Materiais', Icons.school_outlined, materials),
-        if (widget.faq case final faq?) _link('FAQ', Icons.help_outline, faq),
-        if (widget.demands case final demands?)
-          _link('Demandas', Icons.forum_outlined, demands),
-        if (widget.elections case final elections?)
-          _link('Eleições', Icons.how_to_vote_outlined, elections),
-        if (widget.mentorship case final mentorship?)
-          _link('Apadrinhamento', Icons.group_outlined, mentorship),
-        if (widget.mentorshipConfiguration case final configuration?)
-          _link(
-            'Configurar apadrinhamento',
-            Icons.settings_outlined,
-            configuration,
-          ),
-      ],
+        body: TabBarView(
+          children: [
+            for (final tab in tabs)
+              Builder(key: ValueKey(tab.label), builder: tab.build),
+          ],
+        ),
+      ),
     );
   }
 }

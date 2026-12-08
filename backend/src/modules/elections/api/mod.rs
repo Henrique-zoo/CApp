@@ -39,8 +39,13 @@ pub fn protected_json_routes() -> Router<AppState> {
     let json = Router::new()
         .route(
             "/academic-centers/{id}/elections",
-            get(handlers::list_for_academic_center).post(setup::create),
+            get(handlers::list_for_academic_center).post(setup::designate),
         )
+        .route(
+            "/academic-centers/{id}/elections/preparations",
+            get(setup::list_pending),
+        )
+        .route("/elections/{id}/setup", put(setup::configure))
         .route(
             "/elections/{id}/receipts/me",
             get(handlers::read_own_receipt),

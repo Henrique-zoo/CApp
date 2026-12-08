@@ -14,3 +14,4 @@ export 'presentation/participants_management_page.dart'
 export 'presentation/manual_pairing_page.dart' show ManualPairingPage;
 export 'presentation/mentorship_management_page.dart'
     show MentorshipManagementPage;
+export 'presentation/mentorship_section.dart' show MentorshipSection;

@@ -14,10 +14,16 @@ typedef ElectionSummary = ({
   String status,
 });
 
-typedef ElectionSetupDraft = ({
+/// Indicação feita pela gestão, ainda sem datas ou chapas definidas.
+typedef ElectionPreparation = ({
   UuidValue id,
+  String representative,
+  bool canConfigure,
+});
+
+/// Configuração enviada por quem representa a comissão.
+typedef ElectionSetupDraft = ({
   DateTime startsAt,
   DateTime endsAt,
-  UuidValue commission,
   List<({String name, UuidValue account})> slates,
 });

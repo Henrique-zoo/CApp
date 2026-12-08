@@ -32,6 +32,12 @@ final class BackendParticipationGateway implements ParticipationGateway {
   });
 
   @override
+  Future<List<OpenProgram>> programHistory(String caId) => _request(() async {
+    final response = await _api.programHistory(_uuid(caId));
+    return response.programs.map(_toOpenProgram).toList();
+  });
+
+  @override
   Future<MentorshipParticipant> enroll(
     String programId,
     ParticipantRole role,

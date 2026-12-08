@@ -27,6 +27,9 @@ ParticipantSummary _summary(
 );
 
 final class _Gateway implements ParticipationGateway {
+  @override
+  Future<List<OpenProgram>> programHistory(String caId) async => [];
+
   final participants = <ParticipantSummary>[
     _summary('a', 'Ana'),
     _summary('b', 'Bruno', role: ParticipantRole.veterano),

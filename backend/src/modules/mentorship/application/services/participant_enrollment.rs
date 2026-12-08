@@ -27,6 +27,7 @@
 //! Gestão e listagem passam por [`MentorshipAuthorization::can_manage_program`]
 //! antes de revelar qualquer dado, como no serviço de configuração.
 
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::super::{
@@ -256,6 +257,16 @@ where
             .collect())
     }
 
+    /// Lista para a comunidade da instituição os programas anteriores do CA.
+    pub async fn list_program_history(
+        &self,
+        ca_id: Uuid,
+        institution: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<MentorshipProgram>, ProgramError> {
+        self.catalog.past_programs(ca_id, institution, now).await
+    }
+
     /// Lê o programa e confere que o ator pode geri-lo.
     async fn manageable_program(
         &self,
@@ -465,6 +476,15 @@ mod tests {
 
     #[async_trait::async_trait]
     impl OpenProgramCatalog for FakeRepository {
+        async fn past_programs(
+            &self,
+            _ca_id: Uuid,
+            _institution: Uuid,
+            _now: DateTime<Utc>,
+        ) -> Result<Vec<MentorshipProgram>, ProgramError> {
+            Ok(Vec::new())
+        }
+
         async fn open_programs(&self, ca_id: Uuid) -> Result<Vec<MentorshipProgram>, ProgramError> {
             let mut programs: Vec<_> = self
                 .state

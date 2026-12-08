@@ -52,6 +52,7 @@ mock! {
     #[async_trait::async_trait]
     impl InstitutionRepository for Repositories {
         async fn find_by_microsoft_tenant_id(&self, tenant_id: Uuid) -> Result<Option<Institution>, InstitutionRepositoryError>;
+        async fn find_course_display_name(&self, institution_id: Uuid, graph_name: &str) -> Result<Option<String>, InstitutionRepositoryError>;
     }
 
     #[async_trait::async_trait]

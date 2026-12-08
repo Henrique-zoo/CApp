@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::modules::identity::{
     application::{
         commands::ProfileCompletion,
-        ports::{InstitutionalAffiliation, InstitutionalProfile},
+        ports::InstitutionalAffiliation,
         services::authentication::{InstitutionalAuthResult, InstitutionalVerificationResult},
     },
     domain::{
@@ -124,40 +124,37 @@ pub(super) struct InstitutionalIdentityResponse {
 pub(super) enum InstitutionalAffiliationResponse {
     /// Estudante com grupo e curso confirmados pelo diretório institucional.
     Student {
-        /// Curso externo não vazio, ainda sem associação ao catálogo.
+        /// Nome de curso informado pelo Graph e usado na identificação do vínculo.
         #[serde(rename = "courseName")]
         course_name: String,
+
+        /// Nome do catálogo usado para apresentar o curso na interface.
+        #[serde(rename = "courseDisplayName", skip_serializing_if = "Option::is_none")]
+        course_display_name: Option<String>,
     },
     /// Usuário cujo grupo estudantil ou curso não foi confirmado; acesso limitado.
     NonStudent,
 }
 
-impl From<InstitutionalAffiliation> for InstitutionalAffiliationResponse {
-    /// Converte o vínculo interno para o contrato JSON sem duplicar o curso.
-    fn from(affiliation: InstitutionalAffiliation) -> Self {
-        match affiliation {
-            InstitutionalAffiliation::Student { course_name } => Self::Student { course_name },
-            InstitutionalAffiliation::NonStudent => Self::NonStudent,
-        }
-    }
-}
-
-impl From<InstitutionalProfile> for InstitutionalIdentityResponse {
-    /// Move os atributos externos para os nomes públicos da API, sem novas consultas.
-    fn from(profile: InstitutionalProfile) -> Self {
-        Self {
-            microsoft_object_id: profile.id,
-            name: profile.name,
-            affiliation: profile.affiliation.into(),
-        }
-    }
-}
-
 impl From<InstitutionalVerificationResult> for InstitutionalVerificationResponse {
     /// Converte perfil e validade sem recalcular o prazo ou duplicar strings.
     fn from(result: InstitutionalVerificationResult) -> Self {
+        let affiliation = match result.profile.affiliation {
+            InstitutionalAffiliation::Student { course_name } => {
+                InstitutionalAffiliationResponse::Student {
+                    course_name,
+                    course_display_name: result.course_display_name,
+                }
+            }
+            InstitutionalAffiliation::NonStudent => InstitutionalAffiliationResponse::NonStudent,
+        };
+
         Self {
-            profile: result.profile.into(),
+            profile: InstitutionalIdentityResponse {
+                microsoft_object_id: result.profile.id,
+                name: result.profile.name,
+                affiliation,
+            },
             institution: result.institution.into(),
             expires_at: result.expires_at,
         }

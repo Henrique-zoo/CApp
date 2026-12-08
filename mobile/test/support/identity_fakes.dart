@@ -33,6 +33,7 @@ InstitutionalVerification testVerification({
   String? institutionAcronym = 'IEX',
   String? name = 'Pessoa Exemplo',
   String? courseName = 'Engenharia de Software',
+  String? courseDisplayName,
 }) => InstitutionalVerification(
   profile: InstitutionalProfile(
     microsoftObjectId: const UuidValue.raw(
@@ -40,7 +41,10 @@ InstitutionalVerification testVerification({
     ),
     name: name,
     affiliation: student && courseName != null && courseName.trim().isNotEmpty
-        ? StudentAffiliation(courseName: courseName)
+        ? StudentAffiliation(
+            courseName: courseName,
+            courseDisplayName: courseDisplayName,
+          )
         : const NonStudentAffiliation(),
   ),
   institution: InstitutionSummary(
@@ -406,7 +410,8 @@ class FakeAccountAuthentication implements AccountAuthentication {
   Future<void>? beforeSignOutCompletes;
 
   @override
-  Future<List<SavedAccount>> savedAccounts() async => accounts;
+  Future<List<SavedAccount>> savedAccounts() async =>
+      List.unmodifiable(accounts);
 
   @override
   Future<void> selectAccount(String uid, {String? password}) async {
@@ -490,6 +495,7 @@ class FakeAccountGateway implements AccountGateway {
       name: 'CA de teste',
       acronym: 'CAT',
       representsCourse: false,
+      courses: const <String>[],
       permissions: const <String>{},
     ),
   ];

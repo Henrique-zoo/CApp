@@ -120,7 +120,10 @@ void main() {
         findsNothing,
       );
       expect(input(tester, 'Curso').readOnly, isTrue);
-      expect(input(tester, 'Curso').controller!.text, 'Engenharia de Software');
+      expect(
+        input(tester, 'Curso').controller!.text,
+        'Engenharia de Computação',
+      );
       expect(input(tester, 'Instituição').readOnly, isTrue);
 
       await continueToCredentials(tester);
@@ -131,7 +134,23 @@ void main() {
     create: () => AccountIdentityHarness(
       suggestedEmail: 'aluno@aluno.unb.br',
       student: true,
-      courseName: 'Engenharia de Software',
+      courseName: 'Engenharia de computacao',
+      courseDisplayName: 'Engenharia de Computação',
+    ),
+  );
+
+  profileTest(
+    'exibe o nome do Graph quando o curso não tem nome de exibição',
+    (tester, h) async {
+      expect(
+        input(tester, 'Curso').controller!.text,
+        'Engenharia de computacao',
+      );
+      expect(input(tester, 'Curso').readOnly, isTrue);
+    },
+    create: () => AccountIdentityHarness(
+      student: true,
+      courseName: 'Engenharia de computacao',
     ),
   );
 

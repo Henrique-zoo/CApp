@@ -405,8 +405,6 @@ void main() {
       expect(find.text('Demanda na navegação principal'), findsOneWidget);
       expect(find.byType(DemandsHome), findsOneWidget);
 
-      await tester.pageBack();
-      await tester.pumpAndSettle();
       await tester.tap(
         find.descendant(
           of: find.byType(NavigationBar),

@@ -10,6 +10,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../modules/mentorship/mentorship.dart';
 import '../modules/mentorship/mentorship_widgets.dart';
@@ -214,6 +215,9 @@ class _MentorshipDevAppState extends State<MentorshipDevApp> {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'CApp (teste do apadrinhamento)',
+    locale: const Locale('pt', 'BR'),
+    supportedLocales: const [Locale('pt', 'BR')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.indigo),
     home: _signedIn
         ? _tabs()

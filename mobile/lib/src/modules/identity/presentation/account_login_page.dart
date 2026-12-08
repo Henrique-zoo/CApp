@@ -1,7 +1,8 @@
 /// Seletor de contas lembradas e escolha explícita da forma de entrada.
 ///
 /// A primeira visualização centraliza as contas salvas em uma caixa de borda
-/// roxa, acima das opções de entrar com e-mail/senha ou Microsoft.
+/// roxa, acima das opções de entrar com e-mail/senha ou Microsoft. A caixa tem
+/// altura limitada e rolagem própria para listas longas.
 /// Não há cabeçalho ou título de seção;
 /// sem contas lembradas, a área da lista permanece vazia.
 /// O formulário interno só aparece após
@@ -20,6 +21,8 @@
 /// pode montar esta tela antes da remoção assíncrona no índice de contas.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/svg.dart';
 
@@ -34,10 +37,18 @@ class AccountLoginPage extends StatefulWidget {
     super.key,
     required this.controller,
     required this.state,
+    this.initialAccount,
+    this.onInitialAccountConsumed,
   });
 
   final SessionController controller;
   final SessionState state;
+
+  /// Conta escolhida no cabeçalho antes de encerrar a sessão anterior.
+  final SavedAccount? initialAccount;
+
+  /// Confirma o recebimento da escolha para que ela seja aplicada uma só vez.
+  final VoidCallback? onInitialAccountConsumed;
 
   @override
   State<AccountLoginPage> createState() => _AccountLoginPageState();
@@ -48,6 +59,7 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
   final _password = TextEditingController();
   late Future<List<SavedAccount>> _accounts;
   SavedAccount? _selected;
+  String? _forgettingUid;
   String? _message;
   bool _working = false;
   bool _showPasswordForm = false;
@@ -57,6 +69,7 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
     super.initState();
 
     _accounts = widget.controller.savedAccounts();
+    _selectInitialAccount();
   }
 
   @override
@@ -77,6 +90,27 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
       _email.clear();
       _password.clear();
     }
+
+    if (oldWidget.initialAccount != widget.initialAccount) {
+      _selectInitialAccount();
+    }
+  }
+
+  void _selectInitialAccount() {
+    final account = widget.initialAccount;
+    if (account == null) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          widget.initialAccount != account ||
+          widget.controller.state is! SessionSignedOut ||
+          widget.controller.state.isBusy) {
+        return;
+      }
+
+      widget.onInitialAccountConsumed?.call();
+      _select(account);
+    });
   }
 
   @override
@@ -86,7 +120,11 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
     super.dispose();
   }
 
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(
+    Future<void> Function() action, {
+    String failureMessage =
+        'Não foi possível concluir a entrada. Tente novamente.',
+  }) async {
     if (_working || widget.controller.state.isBusy) return;
 
     setState(() {
@@ -113,7 +151,7 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
         setState(() {
           _message = error is IdentityException && error.publicMessage != null
               ? error.publicMessage
-              : 'Não foi possível concluir a entrada. Tente novamente.';
+              : failureMessage;
         });
       }
     } finally {
@@ -137,6 +175,24 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
 
     await _run(() => widget.controller.selectAccount(account.firebaseUid));
   }
+
+  Future<void> _forget(SavedAccount account) => _run(() async {
+    setState(() => _forgettingUid = account.firebaseUid);
+
+    try {
+      await widget.controller.forgetSavedAccount(account.firebaseUid);
+    } finally {
+      if (mounted) {
+        final accounts = widget.controller.savedAccounts();
+        setState(() {
+          _accounts = accounts;
+          _forgettingUid = null;
+          _selected = null;
+          _email.clear();
+        });
+      }
+    }
+  }, failureMessage: 'Não foi possível esquecer a conta. Tente novamente.');
 
   /// Abre a entrada interna sem associá-la a uma conta lembrada.
   void _openPasswordLogin() {
@@ -246,6 +302,8 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                             ? null
                             : () => _run(
                                 widget.controller.retryForgottenAccountCleanup,
+                                failureMessage:
+                                    'Não foi possível remover os dados locais.',
                               ),
                         child: const Text('Tentar remover os dados locais'),
                       ),
@@ -319,7 +377,8 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
         );
       }
 
-      if (snapshot.connectionState != ConnectionState.done) {
+      final refreshing = snapshot.connectionState != ConnectionState.done;
+      if (refreshing && !snapshot.hasData) {
         return const LinearProgressIndicator();
       }
 
@@ -329,56 +388,61 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
         return const SizedBox.shrink();
       }
 
-      return Material(
-        color: Theme.of(context).colorScheme.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: Color(0xFF8B5CF6), width: 2),
+      return ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: math.min(280.0, MediaQuery.sizeOf(context).height * .42),
         ),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final account in accounts)
-                ListTile(
-                  leading: Icon(
-                    account.requiresPassword
-                        ? Icons.lock_outline
-                        : Icons.account_circle_outlined,
-                  ),
-                  title: Text(account.name ?? account.email ?? 'Conta salva'),
-                  subtitle:
-                      account.email != null && account.email != account.name
-                      ? Text(account.email!)
-                      : null,
-                  onTap: busy ? null : () => _select(account),
-                  trailing: PopupMenuButton<String>(
-                    enabled: !busy,
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(
-                        value: 'forget',
-                        child: Text('Esquecer conta'),
-                      ),
-                    ],
-                    onSelected: (_) => _run(() async {
-                      await widget.controller.forgetSavedAccount(
-                        account.firebaseUid,
-                      );
+        child: Material(
+          color: Theme.of(context).colorScheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: Color(0xFF8B5CF6), width: 2),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ListView.builder(
+            key: const PageStorageKey('entry-saved-accounts'),
+            primary: false,
+            shrinkWrap: true,
+            padding: const EdgeInsets.all(8),
+            itemCount: accounts.length,
+            itemBuilder: (context, index) {
+              final account = accounts[index];
 
-                      if (mounted) {
-                        setState(() {
-                          _accounts = widget.controller.savedAccounts();
-                          _selected = null;
-
-                          _email.clear();
-                        });
-                      }
-                    }),
-                  ),
+              return ListTile(
+                leading: Icon(
+                  account.requiresPassword
+                      ? Icons.lock_outline
+                      : Icons.account_circle_outlined,
                 ),
-            ],
+                title: Text(account.name ?? account.email ?? 'Conta salva'),
+                subtitle: account.email != null && account.email != account.name
+                    ? Text(account.email!)
+                    : null,
+                onTap: busy || refreshing ? null : () => _select(account),
+                trailing: _forgettingUid == account.firebaseUid
+                    ? const SizedBox(
+                        width: 48,
+                        child: Center(
+                          child: SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(
+                              semanticsLabel: 'Esquecendo conta',
+                            ),
+                          ),
+                        ),
+                      )
+                    : PopupMenuButton<String>(
+                        enabled: !busy && !refreshing,
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                            value: 'forget',
+                            child: Text('Esquecer conta'),
+                          ),
+                        ],
+                        onSelected: (_) => _forget(account),
+                      ),
+              );
+            },
           ),
         ),
       );

@@ -171,9 +171,10 @@ final class SessionCacheCodec {
     final institution = verification.institution;
 
     final Map<String, Object?> affiliation = switch (profile.affiliation) {
-      StudentAffiliation(:final courseName) => {
+      StudentAffiliation(:final courseName, :final courseDisplayName) => {
         'type': 'student',
         'courseName': courseName,
+        'courseDisplayName': ?courseDisplayName,
       },
       NonStudentAffiliation() => {'type': 'nonStudent'},
     };
@@ -238,6 +239,7 @@ final class SessionCacheCodec {
   ///
   /// Estudantes exigem curso não vazio. Um cache antigo com curso nulo ou em
   /// branco é rebaixado para acesso limitado, sem preservar direitos estudantis.
+  /// O nome de exibição é opcional, inclusive em registros da mesma versão.
   /// A variante não estudantil não admite esse campo, inclusive com valor nulo.
   ///
   /// Lança FormatException para discriminador ou conteúdo incompatível.
@@ -250,7 +252,12 @@ final class SessionCacheCodec {
 
         return courseName == null || courseName.trim().isEmpty
             ? const NonStudentAffiliation()
-            : StudentAffiliation(courseName: courseName);
+            : StudentAffiliation(
+                courseName: courseName,
+                courseDisplayName: json.containsKey('courseDisplayName')
+                    ? _readNullableString(json, 'courseDisplayName')
+                    : null,
+              );
 
       case 'nonStudent':
         if (json.containsKey('courseName')) {

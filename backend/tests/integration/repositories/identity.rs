@@ -403,6 +403,45 @@ async fn institution_lookup(pool: &PgPool, repo: &PgDatabase) {
     assert!(institution.acronym().is_none());
 }
 
+/// Usa a oferta da instituição para consultar a grafia de exibição do curso.
+async fn course_display_name_lookup(pool: &PgPool, repo: &PgDatabase) {
+    let first = fixture(pool, true).await;
+    let second = fixture(pool, true).await;
+
+    assert!(repo.save(&first).await.unwrap());
+    assert_eq!(
+        repo.find_course_display_name(second.institution_id(), "Curso")
+            .await
+            .unwrap(),
+        None
+    );
+
+    assert!(repo.save(&second).await.unwrap());
+    sqlx::query(
+        "UPDATE course SET name = 'Curso de Computação'
+         FROM institution_course AS offer
+         WHERE course.id = offer.course_id AND offer.institution_id = $1
+           AND offer.graph_name = 'Curso'",
+    )
+    .bind(first.institution_id())
+    .execute(pool)
+    .await
+    .unwrap();
+
+    for (institution, expected) in [
+        (first.institution_id(), "Curso de Computação"),
+        (second.institution_id(), "Curso"),
+    ] {
+        assert_eq!(
+            repo.find_course_display_name(institution, "Curso")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(expected)
+        );
+    }
+}
+
 /// Evidências vigentes de estudantes e não estudantes preservam todos os identificadores.
 async fn evidence_roundtrip(pool: &PgPool, repo: &PgDatabase) {
     for student in [true, false] {
@@ -881,6 +920,7 @@ async fn postgresql_identity_contracts() {
     legacy_evidence_migration(&pool).await;
     user_provisioning(&pool, &repo).await;
     institution_lookup(&pool, &repo).await;
+    course_display_name_lookup(&pool, &repo).await;
     evidence_roundtrip(&pool, &repo).await;
     uid_isolation(&pool, &repo).await;
     stale_evidence_is_filtered(&pool, &repo).await;

@@ -24,6 +24,9 @@ class _UnusedGateway implements ProgramConfigurationGateway {
 
 /// Gateway de participação que responde sem programas nem participantes.
 class _EmptyParticipationGateway implements ParticipationGateway {
+  @override
+  Future<List<OpenProgram>> programHistory(String caId) async => [];
+
   final opened = <String>[];
 
   @override

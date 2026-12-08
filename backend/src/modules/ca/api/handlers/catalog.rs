@@ -68,9 +68,11 @@ pub(in crate::modules::ca::api) async fn get_active_academic_center(
     let center =
         academic_centers::get_active_academic_center(&state.pg_database, &account.into_inner(), id)
             .await?
-            .map(|(summary, permissions)| {
-                let mut response = AcademicCenterSummaryResponse::from(summary);
-                response.permissions = Some(permissions.iter().map(Permission::as_str).collect());
+            .map(|details| {
+                let mut response = AcademicCenterSummaryResponse::from(details.summary);
+                response.permissions =
+                    Some(details.permissions.iter().map(Permission::as_str).collect());
+                response.courses = Some(details.courses);
                 response
             })
             .ok_or_else(|| {

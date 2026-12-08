@@ -45,9 +45,10 @@ final class StudentAffiliation extends InstitutionalAffiliation {
   /// [courseName] deve vir do vínculo confirmado pelo backend, não de um campo
   /// editável. A construção apenas conserva esse resultado e valida seu conteúdo;
   /// não consulta grupo estudantil, revalida evidência ou associa o texto a um CA.
+  /// [courseDisplayName] é o rótulo opcional do catálogo da instituição.
   /// Na leitura de caches antigos, o codec converte curso nulo/em branco para
   /// acesso não estudantil antes de tentar construir esta variante.
-  StudentAffiliation({required this.courseName}) {
+  StudentAffiliation({required this.courseName, this.courseDisplayName}) {
     if (courseName.trim().isEmpty) {
       throw const FormatException(
         'Vínculo estudantil exige curso institucional',
@@ -58,16 +59,29 @@ final class StudentAffiliation extends InstitutionalAffiliation {
   /// Curso não vazio informado pela instituição.
   final String courseName;
 
-  /// Compara a variante e o curso informado
+  /// Nome de exibição registrado no catálogo, quando disponível.
+  final String? courseDisplayName;
+
+  /// Prefere o nome do catálogo e usa o nome do Graph na ausência de um rótulo.
+  String get courseLabel {
+    final label = courseDisplayName?.trim();
+
+    return label == null || label.isEmpty ? courseName : label;
+  }
+
+  /// Compara a variante e os dois nomes do curso.
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
-        other is StudentAffiliation && other.courseName == courseName;
+        other is StudentAffiliation &&
+            other.courseName == courseName &&
+            other.courseDisplayName == courseDisplayName;
   }
 
   /// Hash compatível com a igualdade por conteúdo.
   @override
-  int get hashCode => Object.hash(StudentAffiliation, courseName);
+  int get hashCode =>
+      Object.hash(StudentAffiliation, courseName, courseDisplayName);
 }
 
 /// Grupo estudantil ou curso não confirmado na consulta institucional.

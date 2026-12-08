@@ -377,6 +377,8 @@ final class SessionController {
   }
 
   /// Remove uma conta lembrada sem selecionar ou autenticar sua sessão.
+  ///
+  /// Mantém a entrada ocupada até remover a referência, a verificação e o perfil.
   Future<void> forgetSavedAccount(String uid) async {
     _requireReadyForOperation(requiresAuthentication: false);
 
@@ -386,7 +388,11 @@ final class SessionController {
 
     final revision = ++_revision;
 
-    _emit(const SessionSignedOut(operation: SessionOperation.signingOut));
+    _emit(
+      const SessionSignedOut(
+        operation: SessionOperation.forgettingSavedAccount,
+      ),
+    );
 
     try {
       await _accountAuthentication.forgetSavedAccount(uid);
@@ -471,7 +477,11 @@ final class SessionController {
 
     final revision = ++_revision;
 
-    _emit(const SessionSignedOut(operation: SessionOperation.signingOut));
+    _emit(
+      const SessionSignedOut(
+        operation: SessionOperation.forgettingSavedAccount,
+      ),
+    );
 
     try {
       await _removeForgottenData(

@@ -47,8 +47,8 @@ class _MandateHistoryPageState extends State<MandateHistoryPage> {
             ExpansionTile(
               title: Text(mandate.title ?? 'Gestão anterior'),
               subtitle: Text(
-                '${dates.formatShortDate(mandate.startDate)} – '
-                '${dates.formatShortDate(mandate.endDate)}',
+                '${dates.formatCompactDate(mandate.startDate)} – '
+                '${dates.formatCompactDate(mandate.endDate)}',
               ),
               children: [
                 for (final member in mandate.members)
@@ -57,7 +57,7 @@ class _MandateHistoryPageState extends State<MandateHistoryPage> {
                     subtitle: Text(member.role),
                     trailing: switch (member.leftAt) {
                       final date? => Text(
-                        'Saída em ${dates.formatShortDate(date)}',
+                        'Saída em ${dates.formatCompactDate(date)}',
                       ),
                       null => null,
                     },

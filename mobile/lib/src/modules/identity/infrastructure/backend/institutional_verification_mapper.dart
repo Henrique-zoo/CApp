@@ -53,8 +53,14 @@ InstitutionalVerification mapInstitutionalVerification(
   final profile = response.profile;
 
   final affiliation = switch (profile.affiliation) {
-    wire_affiliation.StudentAffiliation(:final courseName) =>
-      StudentAffiliation(courseName: courseName),
+    wire_affiliation.StudentAffiliation(
+      :final courseName,
+      :final courseDisplayName,
+    ) =>
+      StudentAffiliation(
+        courseName: courseName,
+        courseDisplayName: courseDisplayName,
+      ),
     wire_affiliation.NonStudentAffiliation() => const NonStudentAffiliation(),
   };
 

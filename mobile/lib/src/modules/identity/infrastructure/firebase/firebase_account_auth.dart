@@ -134,7 +134,9 @@ final class FirebaseAccountAuth
   Future<List<SavedAccount>> savedAccounts() async {
     _requireOpen();
 
-    return List.unmodifiable(_accounts.map((reference) => reference.account));
+    return List.unmodifiable(
+      _accounts.reversed.map((reference) => reference.account),
+    );
   }
 
   FirebaseMicrosoftAuth _delegate(FirebaseAuth auth) =>
@@ -488,6 +490,7 @@ final class FirebaseAccountAuth
       throw const AccountPasswordRequiredException();
     }
 
+    // O índice guarda a ordem das ativações e acrescenta a mais recente no fim.
     final updated = [
       ..._accounts.where((a) => a.firebaseUid != user.uid),
       _reference(auth, user),
