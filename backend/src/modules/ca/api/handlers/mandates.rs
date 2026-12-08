@@ -11,6 +11,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
 };
+use serde::Serialize;
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -32,16 +33,96 @@ use crate::{
                     TransitionMandateCommand,
                 },
                 error::MandateApplicationError,
+                ports::{
+                    AcademicCenterAuthorizationPort, AcademicCenterRepository, RoleRepositoryPort,
+                },
                 queries,
             },
+            domain::entities::AcademicCenterStatus,
         },
         identity::{
-            api::extractors,
+            api::extractors::{self, AuthenticatedInstitutionalIdentity},
             application::ports::{IdentityTokenVerifier, UserRepository},
             domain::entities::user::User,
         },
     },
 };
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MandateRoleOption {
+    id: Uuid,
+    name: String,
+    required: bool,
+    max_members: i32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MandateManagementOptions {
+    can_manage: bool,
+    can_transition: bool,
+    roles: Vec<MandateRoleOption>,
+}
+
+/// Informa quais operações de gestão a conta pode abrir e os cargos disponíveis.
+pub(crate) async fn management_options(
+    State(state): State<AppState>,
+    identity: AuthenticatedInstitutionalIdentity,
+    Path(id): Path<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let identity = identity.into_inner();
+    let database = &state.pg_database;
+    let ca = AcademicCenterRepository::find_by_id(database, id)
+        .await
+        .map_err(|_| ApiError::internal_server_error())?
+        .filter(|center| {
+            center.institution_id() == identity.institution_id
+                && center.status() == AcademicCenterStatus::Active
+        })
+        .ok_or_else(|| {
+            map_mandate_application_error(MandateApplicationError::AcademicCenterNotFound(id))
+        })?;
+    let can_manage = database
+        .is_user_permitted(identity.user_id, &ca)
+        .await
+        .map_err(map_mandate_application_error)?;
+    let can_transition = can_manage
+        || database
+            .can_transition(identity.user_id, &ca)
+            .await
+            .map_err(map_mandate_application_error)?;
+
+    let mut roles = Vec::new();
+    if can_manage || can_transition {
+        roles = database
+            .find_roles_by_ca_id(id)
+            .await
+            .map_err(|_| ApiError::internal_server_error())?
+            .into_iter()
+            .map(|role| MandateRoleOption {
+                id: role.id.into(),
+                name: role.name,
+                required: role.is_mandatory,
+                max_members: role.max_members,
+            })
+            .collect();
+        roles.sort_by(|a, b| {
+            b.required
+                .cmp(&a.required)
+                .then_with(|| a.name.cmp(&b.name))
+        });
+    }
+
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "private, no-store")],
+        Json(MandateManagementOptions {
+            can_manage,
+            can_transition,
+            roles,
+        }),
+    ))
+}
 
 /// Converte um erro de aplicação de mandato para a resposta [`ApiError`] apropriada.
 fn map_mandate_application_error(error: MandateApplicationError) -> ApiError {

@@ -51,6 +51,10 @@ pub fn router() -> Router<AppState> {
             get(handlers::get_current_mandate),
         )
         .route(
+            "/academic-centers/{id}/mandates/management-options",
+            get(handlers::management_options),
+        )
+        .route(
             "/academic-centers/{id}/mandates/history",
             get(handlers::get_mandates_history),
         )

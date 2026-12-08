@@ -1856,6 +1856,44 @@ paths:
         "503":
           $ref: "#/components/responses/AccountServiceUnavailable"
 
+  /academic-centers/{id}/mandates/management-options:
+    get:
+      operationId: getMandateManagementOptions
+      tags: [Centros Acadêmicos]
+      summary: Consulta opções de gestão e sucessão do CA
+      description: Os cargos são retornados para contas com permissão para gerir integrantes ou registrar a gestão sucessora.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Permissões da conta e cargos disponíveis.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [canManage, canTransition, roles]
+                properties:
+                  canManage: {type: boolean}
+                  canTransition: {type: boolean}
+                  roles:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, required, maxMembers]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        required: {type: boolean}
+                        maxMembers: {type: integer, minimum: 1}
+        "404":
+          description: Centro Acadêmico indisponível na instituição da conta.
+
   /academic-centers/{id}/mandates/current:
     get:
       operationId: getCurrentMandate

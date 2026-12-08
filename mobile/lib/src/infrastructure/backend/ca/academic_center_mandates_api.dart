@@ -13,19 +13,45 @@ final class AcademicCenterMandatesApi {
 
   final Dio _dio;
 
+  String _path(UuidValue id) => '/academic-centers/${id.uuid}/mandates';
+
+  Options _authenticated() =>
+      Options(extra: const {'firebaseAuth': true, 'firebaseAppCheck': true});
+
   /// Consulta o mandato vigente identificado pelo UUID do CA.
-  Future<Response<Map<String, dynamic>>> current(UuidValue id) => _dio.get(
-    '/academic-centers/${id.uuid}/mandates/current',
-    options: Options(
-      extra: const {'firebaseAuth': true, 'firebaseAppCheck': true},
-    ),
-  );
+  Future<Response<Map<String, dynamic>>> current(UuidValue id) =>
+      _dio.get('${_path(id)}/current', options: _authenticated());
 
   /// Lista os mandatos anteriores do CA informado.
-  Future<Response<List<dynamic>>> history(UuidValue id) => _dio.get(
-    '/academic-centers/${id.uuid}/mandates/history',
-    options: Options(
-      extra: const {'firebaseAuth': true, 'firebaseAppCheck': true},
-    ),
+  Future<Response<List<dynamic>>> history(UuidValue id) =>
+      _dio.get('${_path(id)}/history', options: _authenticated());
+
+  Future<Response<Map<String, dynamic>>> managementOptions(UuidValue id) =>
+      _dio.get('${_path(id)}/management-options', options: _authenticated());
+
+  Future<void> link(
+    UuidValue id,
+    UuidValue mandate,
+    Map<String, Object?> body,
+  ) => _dio.post<void>(
+    '${_path(id)}/${mandate.uuid}/members',
+    data: body,
+    options: _authenticated(),
   );
+
+  Future<void> unlink(UuidValue id, UuidValue mandate, UuidValue member) =>
+      _dio.post<void>(
+        '${_path(id)}/${mandate.uuid}/members/${member.uuid}/disaffiliate',
+        options: _authenticated(),
+      );
+
+  Future<void> conclude(UuidValue id) =>
+      _dio.post<void>('${_path(id)}/conclude', options: _authenticated());
+
+  Future<void> transition(UuidValue id, Map<String, Object?> body) =>
+      _dio.post<void>(
+        '${_path(id)}/transition',
+        data: body,
+        options: _authenticated(),
+      );
 }

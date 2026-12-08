@@ -16,6 +16,7 @@ class AcademicCenterPage extends StatefulWidget {
     this.acronym,
     this.loadMandate,
     this.mandateHistory,
+    this.mandateManagement,
     this.studentPolls,
     this.materials,
     this.faq,
@@ -32,6 +33,7 @@ class AcademicCenterPage extends StatefulWidget {
   /// Consulta a gestão vigente deste CA. Ausência de mandato retorna `null`.
   final Future<CurrentMandate?> Function()? loadMandate;
   final WidgetBuilder? mandateHistory;
+  final WidgetBuilder? mandateManagement;
   final WidgetBuilder? studentPolls;
 
   /// Entradas fornecidas pela composição segundo o CA e a sessão atuais.
@@ -49,27 +51,36 @@ class AcademicCenterPage extends StatefulWidget {
 class _AcademicCenterPageState extends State<AcademicCenterPage> {
   late Future<CurrentMandate?>? _mandate = widget.loadMandate?.call();
 
-  Widget _link(String title, IconData icon, WidgetBuilder buildPage) =>
-      ListTile(
-        leading: Icon(icon),
-        title: Text(title),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () {
-          // A sessão preserva as preferências de tela ao reabrir cada serviço.
-          final storage = PageStorage.of(context);
-          Navigator.of(context).push<void>(
-            MaterialPageRoute(
-              builder: (context) => Scaffold(
-                appBar: AppBar(title: Text(title)),
-                body: PageStorage(
-                  bucket: storage,
-                  child: Builder(builder: buildPage),
-                ),
-              ),
+  Widget _link(
+    String title,
+    IconData icon,
+    WidgetBuilder buildPage, {
+    bool reloadMandate = false,
+  }) => ListTile(
+    leading: Icon(icon),
+    title: Text(title),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () async {
+      // A sessão preserva as preferências de tela ao reabrir cada serviço.
+      final storage = PageStorage.of(context);
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (context) => Scaffold(
+            appBar: AppBar(title: Text(title)),
+            body: PageStorage(
+              bucket: storage,
+              child: Builder(builder: buildPage),
             ),
-          );
-        },
+          ),
+        ),
       );
+      if (mounted && reloadMandate) {
+        setState(() {
+          _mandate = widget.loadMandate?.call();
+        });
+      }
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -154,6 +165,13 @@ class _AcademicCenterPageState extends State<AcademicCenterPage> {
         ],
         if (widget.mandateHistory case final history?)
           _link('Histórico de gestões', Icons.history, history),
+        if (widget.mandateManagement case final management?)
+          _link(
+            'Gestão e integrantes',
+            Icons.groups_outlined,
+            management,
+            reloadMandate: true,
+          ),
         if (widget.studentPolls case final polls?)
           _link('Consultas estudantis', Icons.poll_outlined, polls),
         if (widget.materials case final materials?)

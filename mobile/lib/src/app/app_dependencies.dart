@@ -56,6 +56,7 @@ import '../infrastructure/backend/backend_api.dart';
 import '../modules/ca/ca.dart';
 import '../modules/ca/infrastructure/backend_academic_center_creation.dart';
 import '../modules/ca/infrastructure/backend_current_mandate.dart';
+import '../modules/ca/infrastructure/backend_mandate_management.dart';
 import '../modules/ca/infrastructure/backend_student_polls.dart';
 import '../modules/demands/demands.dart';
 import '../modules/demands/infrastructure/backend/backend_demands_gateway.dart';
@@ -121,6 +122,9 @@ final class AppDependencies {
   Future<List<MandateHistoryEntry>> mandateHistoryFor(
     UuidValue academicCenter,
   ) => _currentMandate.history(academicCenter);
+
+  late final MandateManagementGateway mandateManagement =
+      BackendMandateManagement(_backendApi.academicCenterMandates);
 
   late final StudentPollsGateway studentPolls = BackendStudentPolls(
     _backendApi.studentPolls,

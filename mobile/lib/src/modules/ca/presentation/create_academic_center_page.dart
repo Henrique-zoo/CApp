@@ -85,7 +85,7 @@ class _CreateAcademicCenterPageState extends State<CreateAcademicCenterPage> {
 
     final member = await Navigator.of(context).push<InitialMember>(
       MaterialPageRoute(
-        builder: (context) => _MemberSearchPage(
+        builder: (context) => MemberSearchPage(
           findMembers: widget.gateway.findMembers,
           excluded: role.members.map((member) => member.id).toSet(),
         ),
@@ -477,17 +477,21 @@ class _CoursesPageState extends State<_CoursesPage> {
 }
 
 /// Pesquisa contas pelo apelido e devolve uma seleção para o cargo atual.
-class _MemberSearchPage extends StatefulWidget {
-  const _MemberSearchPage({required this.findMembers, required this.excluded});
+class MemberSearchPage extends StatefulWidget {
+  const MemberSearchPage({
+    super.key,
+    required this.findMembers,
+    required this.excluded,
+  });
 
   final Future<List<InitialMember>> Function(String) findMembers;
   final Set<UuidValue> excluded;
 
   @override
-  State<_MemberSearchPage> createState() => _MemberSearchPageState();
+  State<MemberSearchPage> createState() => _MemberSearchPageState();
 }
 
-class _MemberSearchPageState extends State<_MemberSearchPage> {
+class _MemberSearchPageState extends State<MemberSearchPage> {
   final _search = TextEditingController();
   Future<List<InitialMember>>? _results;
 

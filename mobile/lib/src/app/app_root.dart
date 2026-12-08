@@ -93,7 +93,7 @@ class _AppRootState extends State<AppRoot> {
               electionId: widget.electionId,
               manifestHash: widget.manifestHash,
               onSignOut: onSignOut,
-              onAcademicCenterCreated: selectCreatedCenter,
+              onSelectAcademicCenter: selectCreatedCenter,
             );
           },
         ),
@@ -136,7 +136,7 @@ class _AcademicCenterTabs extends StatefulWidget {
     required this.electionId,
     required this.manifestHash,
     required this.onSignOut,
-    required this.onAcademicCenterCreated,
+    required this.onSelectAcademicCenter,
   });
 
   final AppDependencies dependencies;
@@ -150,7 +150,7 @@ class _AcademicCenterTabs extends StatefulWidget {
   final String electionId;
   final String manifestHash;
   final Future<void> Function(AccountSignOutMode) onSignOut;
-  final Future<bool> Function(UuidValue id) onAcademicCenterCreated;
+  final Future<bool> Function(UuidValue id) onSelectAcademicCenter;
 
   bool get manager => center?.permissions.contains('demands:manage') ?? false;
 
@@ -245,7 +245,7 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
     );
     if (!mounted || id == null) return;
 
-    final opened = await widget.onAcademicCenterCreated(id);
+    final opened = await widget.onSelectAcademicCenter(id);
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -425,6 +425,14 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
               loadMandate: () => dependencies.currentMandateFor(center.id),
               mandateHistory: (_) => MandateHistoryPage(
                 load: () => dependencies.mandateHistoryFor(center.id),
+              ),
+              mandateManagement: (_) => MandateManagementPage(
+                center: center.id,
+                gateway: dependencies.mandateManagement,
+                findMembers: dependencies.academicCenterCreation.findMembers,
+                onChanged: () async {
+                  await widget.onSelectAcademicCenter(center.id);
+                },
               ),
               studentPolls: (_) => StudentPollsPage(
                 gateway: dependencies.studentPolls,

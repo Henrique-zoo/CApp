@@ -1280,6 +1280,24 @@ async fn academic_center_creation_persists_the_initial_management() {
     assert!(published["published_at"].is_string());
 
     let president_role = roles.iter().find(|role| role.is_mandatory).unwrap().id;
+    let management_options = format!("/academic-centers/{center}/mandates/management-options");
+    let (status, options) = request(&app, &management_options, &president_jwt, None).await;
+    assert_eq!(status, StatusCode::OK, "{options}");
+    assert_eq!(options["canManage"], true);
+    assert_eq!(options["canTransition"], true);
+    assert!(
+        options["roles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|role| { role["id"] == json!(president_role) && role["required"] == true })
+    );
+    let (status, options) = request(&app, &management_options, &jwt, None).await;
+    assert_eq!(status, StatusCode::OK, "{options}");
+    assert_eq!(
+        options,
+        json!({"canManage": false, "canTransition": false, "roles": []})
+    );
     let president_assignment = mandate["members"]
         .as_array()
         .unwrap()
