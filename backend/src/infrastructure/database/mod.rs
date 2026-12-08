@@ -1,11 +1,17 @@
 //! Adaptador PostgreSQL e migrations usados pelo servidor e pelos testes.
 //!
-//! [`MIGRATOR`] incorpora `backend/migrations/` na compilação. O executável o aplica
-//! antes de abrir a porta HTTP; a suíte BDD prepara a base-modelo antes da fixture.
+//! [`MIGRATOR`] incorpora `backend/migrations/` na compilação. O executável chama
+//! [`run_migrations`] antes de abrir a porta HTTP; a suíte BDD prepara a
+//! base-modelo antes da fixture.
 //! [`PgDatabase`] encapsula o pool e recebe implementações de traits de repositório
 //! nos módulos de negócio. Cada chamador administra seu próprio pool.
 
-use sqlx::{PgPool, migrate::Migrator};
+use std::borrow::Cow;
+
+use sqlx::{
+    PgPool,
+    migrate::{Migrate, MigrateError, Migration, MigrationType, Migrator},
+};
 use uuid::Uuid;
 
 use crate::modules::{
@@ -35,8 +41,8 @@ use crate::modules::{
 
 /// Migrations versionadas do backend, embutidas no binário.
 ///
-/// A declaração não acessa o banco. O chamador deve executar [`Migrator::run`]
-/// com o pool do ambiente que deseja preparar. A execução cria, se necessário,
+/// A declaração não acessa o banco. Use [`run_migrations`] na inicialização do
+/// servidor. A execução cria, se necessário,
 /// a tabela de controle `_sqlx_migrations` e aplica somente versões pendentes.
 /// Migrations já aplicadas têm seus checksums validados; alterações ou versões
 /// ausentes são retornadas como [`sqlx::migrate::MigrateError`].
@@ -64,6 +70,58 @@ use crate::modules::{
 /// # }
 /// ```
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+
+/// Aplica as migrations, aceitando a versão do provisionamento publicada na main.
+///
+/// O checksum da versão original é calculado a partir do seu SQL exato. A
+/// versão registrada no banco determina qual cópia o SQLx valida. A migration
+/// `20261207000000` adiciona a preferência de CA nesses bancos.
+///
+/// # Erros
+///
+/// Propaga falhas de conexão ou execução e mantém a validação do SQLx para
+/// versões ausentes e checksums desconhecidos.
+pub async fn run_migrations(pool: &PgPool) -> Result<(), MigrateError> {
+    let original = Migration::new(
+        20261111210000,
+        Cow::Borrowed("provision internal users"),
+        MigrationType::Simple,
+        Cow::Borrowed(include_str!("provision_internal_users_main.sql")),
+        false,
+    );
+
+    // O lock cobre a escolha da versão e a execução. A conexão dedicada é
+    // encerrada ao retornar, liberando o lock mesmo em erro ou cancelamento.
+    let mut conn = pool.acquire().await?.detach();
+    conn.lock().await?;
+    conn.ensure_migrations_table().await?;
+    let applied = conn.list_applied_migrations().await?;
+    let migrations = if applied.iter().any(|migration| {
+        migration.version == original.version && migration.checksum == original.checksum
+    }) {
+        Cow::Owned(
+            MIGRATOR
+                .iter()
+                .map(|migration| {
+                    if migration.version == original.version {
+                        original.clone()
+                    } else {
+                        migration.clone()
+                    }
+                })
+                .collect(),
+        )
+    } else {
+        Cow::Borrowed(MIGRATOR.iter().as_slice())
+    };
+
+    let mut migrator = Migrator {
+        migrations,
+        ..Migrator::DEFAULT
+    };
+    migrator.set_locking(false).run(&mut conn).await
+}
+
 /// Acesso PostgreSQL compartilhado pelas implementações de repositório.
 ///
 /// Clonar este tipo compartilha o mesmo pool de conexões.

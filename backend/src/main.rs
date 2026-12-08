@@ -32,7 +32,7 @@ use backend::{
     },
     config::{AppConfig, Config, ServerConfig},
     infrastructure::{
-        database::{MIGRATOR, PgDatabase},
+        database::{PgDatabase, run_migrations},
         storage::DirectoryMaterialStorage,
         tls,
     },
@@ -119,8 +119,7 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::info!("Aplicando migrations do banco de dados");
 
-    MIGRATOR
-        .run(&pool)
+    run_migrations(&pool)
         .await
         .context("Não foi possível aplicar as migrations do banco de dados")?;
 

@@ -1028,6 +1028,11 @@ locais.
 ### Aplicar e consultar versões
 
 Iniciar o backend com Cargo ou Compose já aplica as migrations pendentes.
+Para atualizar um banco da `main` em `6f301da`, use essa inicialização.
+O servidor reconhece o checksum original de `20261111210000` e aplica
+`20261207000000` para registrar o CA favorito. A CLI usa somente os arquivos
+atuais em `migrations/`, portanto não reconhece essa variante histórica.
+
 Para usar a CLI sem iniciar a API, mantenha o PostgreSQL disponível e execute no
 diretório `backend`, usando os valores locais padrão:
 

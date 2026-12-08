@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use backend::infrastructure::database::{MIGRATOR, run_migrations};
 use backend::modules::{
     events::{
         application::{EventApplicationError, EventRepository},
@@ -19,13 +20,97 @@ use backend::modules::{
     },
 };
 use chrono::{Duration, Utc};
+use sqlx::migrate::{Migrate, MigrateError, Migration, MigrationType};
 use uuid::Uuid;
 
 use crate::support::TestDatabase;
 
 #[tokio::test]
+async fn upgrades_main_with_existing_accounts_and_preserves_the_migration_history() {
+    // Versões da main no commit 6f301da, antes da entrega funcional.
+    const MAIN_VERSIONS: [i64; 12] = [
+        20261019205625,
+        20261019211713,
+        20261019213000,
+        20261028000001,
+        20261111210000,
+        20261112160000,
+        20261114120000,
+        20261114123000,
+        20261118230500,
+        20261119143000,
+        20261123130000,
+        20261123150000,
+    ];
+    let original = Migration::new(
+        20261111210000,
+        "provision internal users".into(),
+        MigrationType::Simple,
+        include_str!("../../../src/infrastructure/database/provision_internal_users_main.sql")
+            .into(),
+        false,
+    );
+    let db = TestDatabase::unmigrated().await;
+    let mut conn = db.pool.acquire().await.unwrap();
+    conn.ensure_migrations_table().await.unwrap();
+    for version in MAIN_VERSIONS {
+        let migration = if version == original.version {
+            &original
+        } else {
+            MIGRATOR
+                .iter()
+                .find(|migration| migration.version == version)
+                .unwrap()
+        };
+        conn.apply(migration).await.unwrap();
+    }
+    let account = Uuid::new_v4();
+    sqlx::query("INSERT INTO app_user (id, firebase_uid) VALUES ($1, 'legacy-account')")
+        .bind(account)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+
+    // Duas instâncias podem iniciar simultaneamente com o mesmo banco.
+    tokio::try_join!(run_migrations(&db.pool), run_migrations(&db.pool)).unwrap();
+    let user = sqlx::query_as::<_, (String, Option<Uuid>)>(
+        "SELECT firebase_uid, favorite_academic_center_id FROM app_user WHERE id = $1",
+    )
+    .bind(account)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(user, ("legacy-account".into(), None));
+    let checksum: String = sqlx::query_scalar(
+        "SELECT encode(checksum, 'hex') FROM _sqlx_migrations WHERE version = $1",
+    )
+    .bind(original.version)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        checksum,
+        "f8911ae00f84fec9bd5491541a0a2d89c87bf4ec3e51cbaf1f939c96fadd9743956c2a98e3f4fc17fff57a6934cff4ba"
+    );
+
+    sqlx::query("UPDATE _sqlx_migrations SET checksum = $2 WHERE version = $1")
+        .bind(original.version)
+        .bind(&[0_u8; 48][..])
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        run_migrations(&db.pool).await,
+        Err(MigrateError::VersionMismatch(20261111210000))
+    ));
+    db.close().await;
+}
+
+#[tokio::test]
 async fn event_registration_consumes_and_releases_the_only_place() {
-    let db = TestDatabase::new().await;
+    let db = TestDatabase::unmigrated().await;
+    run_migrations(&db.pool).await.unwrap();
     sqlx::raw_sql(include_str!("../../cucumber/fixtures/api_bdd.sql"))
         .execute(&db.pool)
         .await

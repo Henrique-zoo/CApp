@@ -52,11 +52,11 @@ container. Consulte `docker compose logs backend` se a inicialização falhar.
 Para inspecionar o PostgreSQL, use `docker compose exec postgres psql -U capp -d capp`
 com o usuário e o banco do seu ambiente.
 
-Use um banco novo para a demonstração da branch de integração. Bancos criados
-por versões anteriores podem parar na validação de checksum do SQLx, por
-exemplo na migration `20261111210000` ao partir da `main`. Para preservar
-os dados existentes, mantenha o banco original e use um projeto Compose
-separado para a demonstração.
+O backend aceita um banco novo e a atualização a partir do esquema da
+`main` em `6f301da`. O upgrade adiciona a preferência de CA e mantém o
+histórico validado pelo SQLx. Versões intermediárias da branch de integração
+podem ter um conjunto diferente de migrations. Teste a atualização em uma
+cópia quando precisar preservar dados desses ambientes.
 
 ## Cadastrar a instituição
 
