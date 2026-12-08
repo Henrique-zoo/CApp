@@ -16,5 +16,5 @@ pub use mandates::{
     disaffiliate_mandate_member, get_current_mandate, get_mandate_by_id, get_mandates_history,
     list_mandates, transition_mandate,
 };
-pub(crate) use mandates::{archive_role, create_role, management_options};
+pub(crate) use mandates::{archive_role, create_role, management_options, update_role_capacity};
 pub(crate) use polls::{close_poll, create_poll, get_poll, list_polls, vote_poll};

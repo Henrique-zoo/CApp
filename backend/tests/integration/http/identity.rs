@@ -1417,6 +1417,34 @@ async fn academic_center_creation_persists_the_initial_management() {
         .unwrap();
     assert_eq!(new_role["maxMembers"], 2);
     assert_eq!(new_role["custom"], true);
+    let occupied_role: Uuid = roles
+        .iter()
+        .find(|role| role.name == "Diretor de Comunicação")
+        .unwrap()
+        .id
+        .into();
+    for (capacity, expected) in [(1, StatusCode::CONFLICT), (3, StatusCode::NO_CONTENT)] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::patch(format!("{role_path}/{occupied_role}"))
+                    .header("authorization", format!("Bearer {president_jwt}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({"maxMembers": capacity}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+    }
+    let (_, updated_options) = request(&app, &management_options, &president_jwt, None).await;
+    assert!(
+        updated_options["roles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|role| { role["id"] == json!(occupied_role) && role["maxMembers"] == 3 })
+    );
     for (id, expected) in [
         (Uuid::from(president_role).to_string(), StatusCode::CONFLICT),
         (

@@ -144,6 +144,45 @@ class _MandateManagementPageState extends State<MandateManagementPage> {
     }
   }
 
+  Future<void> _editCapacity(MandateRole role) async {
+    int? draft = role.maxMembers;
+    final capacity = await showDialog<int>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: Text('Editar limite de ${role.name}'),
+          content: TextFormField(
+            initialValue: role.maxMembers.toString(),
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Limite de integrantes',
+            ),
+            onChanged: (value) =>
+                update(() => draft = int.tryParse(value.trim())),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: draft == null || draft! < 1 || draft! > 2147483647
+                  ? null
+                  : () => Navigator.pop(dialog, draft),
+              child: const Text('Salvar limite'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted && capacity != null && capacity != role.maxMembers) {
+      await _save(
+        () =>
+            widget.gateway.updateRoleCapacity(widget.center, role.id, capacity),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: _management,
@@ -233,6 +272,9 @@ class _MandateManagementPageState extends State<MandateManagementPage> {
                   ListTile(
                     title: Text(role.name),
                     subtitle: Text('Limite de integrantes: ${role.maxMembers}'),
+                    onTap: role.custom && !_busy
+                        ? () => _editCapacity(role)
+                        : null,
                     trailing: role.custom
                         ? IconButton(
                             tooltip: 'Arquivar ${role.name}',

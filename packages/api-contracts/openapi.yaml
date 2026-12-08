@@ -2154,6 +2154,43 @@ paths:
         "409":
           description: Cargo padrão ou em uso pela gestão vigente.
 
+    patch:
+      operationId: changeAcademicCenterRoleCapacity
+      tags: [Centros Acadêmicos]
+      summary: Ajusta o limite de integrantes de um cargo personalizado
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+        - in: path
+          name: roleId
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [maxMembers]
+              properties:
+                maxMembers: {type: integer, minimum: 1}
+      responses:
+        "204":
+          description: Limite atualizado.
+        "403":
+          description: Conta sem permissão de gestão.
+        "404":
+          description: Cargo personalizado ou CA indisponível.
+        "409":
+          description: O novo limite é inferior à ocupação atual do cargo.
+        "422":
+          description: Limite inválido.
+
   /academic-centers/{id}/mandates/current:
     get:
       operationId: getCurrentMandate

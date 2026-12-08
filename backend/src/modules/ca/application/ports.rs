@@ -416,6 +416,9 @@ pub enum RoleRepositoryError {
     /// Outro cargo ativo já usa esse nome neste CA.
     #[error("Já existe um cargo com esse nome.")]
     DuplicateName,
+    /// O novo limite é menor que o total de integrantes em exercício.
+    #[error("O cargo já tem mais integrantes do que o novo limite.")]
+    CapacityBelowAssignments,
     /// Cargo não localizado.
     #[error("Cargo '{0}' não encontrado.")]
     NotFound(Uuid),

@@ -41,6 +41,13 @@ final class AcademicCenterMandatesApi {
     options: _authenticated(),
   );
 
+  Future<void> updateRoleCapacity(UuidValue id, UuidValue role, int capacity) =>
+      _dio.patch<void>(
+        '/academic-centers/${id.uuid}/roles/${role.uuid}',
+        data: {'maxMembers': capacity},
+        options: _authenticated(),
+      );
+
   Future<void> link(
     UuidValue id,
     UuidValue mandate,

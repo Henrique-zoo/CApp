@@ -35,6 +35,11 @@ abstract interface class MandateManagementGateway {
   Future<ManagedMandate?> current(UuidValue center);
   Future<void> createRole(UuidValue center, CustomRole role);
   Future<void> archiveRole(UuidValue center, UuidValue role);
+  Future<void> updateRoleCapacity(
+    UuidValue center,
+    UuidValue role,
+    int capacity,
+  );
   Future<void> link(
     UuidValue center,
     UuidValue mandate,

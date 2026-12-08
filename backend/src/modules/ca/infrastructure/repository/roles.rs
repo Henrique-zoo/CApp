@@ -240,12 +240,37 @@ impl TryFrom<RoleRow> for Role {
 
 impl From<sqlx::Error> for RoleRepositoryError {
     fn from(error: sqlx::Error) -> Self {
+        if is_role_capacity_error(&error) {
+            return Self::CapacityBelowAssignments;
+        }
         if error.as_database_error().and_then(|db| db.constraint())
             == Some("academic_center_role_active_name_key")
         {
             return Self::DuplicateName;
         }
         Self::DatabaseFailure(error.to_string())
+    }
+}
+
+impl PgDatabase {
+    /// Atualiza o limite de um cargo personalizado e mantém as vinculações.
+    pub async fn update_custom_role_capacity(
+        &self,
+        center: Uuid,
+        role: RoleId,
+        capacity: i32,
+    ) -> Result<bool, RoleRepositoryError> {
+        let updated = sqlx::query(
+            "UPDATE academic_center_role SET max_members = $3, updated_at = now()
+             WHERE academic_center_id = $1 AND id = $2
+               AND NOT is_standard AND archived_at IS NULL",
+        )
+        .bind(center)
+        .bind(role)
+        .bind(capacity)
+        .execute(&self.pool)
+        .await?;
+        Ok(updated.rows_affected() == 1)
     }
 }
 

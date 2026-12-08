@@ -57,7 +57,7 @@ pub fn router() -> Router<AppState> {
         .route("/academic-centers/{id}/roles", post(handlers::create_role))
         .route(
             "/academic-centers/{id}/roles/{role_id}",
-            delete(handlers::archive_role),
+            delete(handlers::archive_role).patch(handlers::update_role_capacity),
         )
         .route(
             "/academic-centers/{id}/mandates/history",

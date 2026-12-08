@@ -79,6 +79,13 @@ final class BackendMandateManagement implements MandateManagementGateway {
       _request(() => _api.archiveRole(center, role));
 
   @override
+  Future<void> updateRoleCapacity(
+    UuidValue center,
+    UuidValue role,
+    int capacity,
+  ) => _request(() => _api.updateRoleCapacity(center, role, capacity));
+
+  @override
   Future<void> link(
     UuidValue center,
     UuidValue mandate,

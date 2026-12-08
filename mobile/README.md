@@ -572,8 +572,9 @@ O perfil permite definir e substituir o favorito. A remoção de um favorito
 salvo ainda depende de suporte da API. A gestão pode arquivar cargos
 personalizados sem integrantes ativos e criar cargos com as permissões que
 já possui. O compartilhamento vale para a revisão aprovada. Uma nova revisão
-precisa de outra decisão do CA destinatário. A edição de cargos em uso ainda
-precisa de um fluxo próprio. Consultas com chat,
+precisa de outra decisão do CA destinatário. Para alterar o limite de um
+cargo personalizado, toque nele em **CA → Gestão e integrantes → Cargos da
+gestão**. O limite deve comportar a ocupação atual. Consultas com chat,
 modalidades alternativas de voto e públicos separados, prestação de contas
 e pareamento automático também ficam fora desses percursos.
 

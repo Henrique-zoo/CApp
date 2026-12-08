@@ -288,6 +288,52 @@ pub(crate) async fn archive_role(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RoleCapacityRequest {
+    max_members: i32,
+}
+
+pub(crate) async fn update_role_capacity(
+    State(state): State<AppState>,
+    identity: AuthenticatedInstitutionalIdentity,
+    Path((id, role_id)): Path<(Uuid, Uuid)>,
+    Json(request): Json<RoleCapacityRequest>,
+) -> ApiResult<StatusCode> {
+    let identity = identity.into_inner();
+    require_role_manager(&state, id, identity.institution_id, identity.user_id).await?;
+    if request.max_members < 1 {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_role",
+            "Informe um limite positivo de integrantes.",
+            None,
+        ));
+    }
+    let updated = state
+        .pg_database
+        .update_custom_role_capacity(id, role_id.into(), request.max_members)
+        .await
+        .map_err(|error| match error {
+            RoleRepositoryError::CapacityBelowAssignments => ApiError::new(
+                StatusCode::CONFLICT,
+                "role_capacity_exceeded",
+                "Há mais integrantes no cargo do que o novo limite permite.",
+                None,
+            ),
+            _ => ApiError::internal_server_error(),
+        })?;
+    if !updated {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "role_not_found",
+            "Cargo personalizado indisponível.",
+            None,
+        ));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Converte um erro de aplicação de mandato para a resposta [`ApiError`] apropriada.
 fn map_mandate_application_error(error: MandateApplicationError) -> ApiError {
     match error {
