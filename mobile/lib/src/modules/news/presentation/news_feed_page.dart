@@ -217,6 +217,7 @@ class _NewsFeedPageState extends State<NewsFeedPage> {
       }
 
       final articles = snapshot.requireData;
+      final colors = Theme.of(context).colorScheme;
       final dates = MaterialLocalizations.of(context);
       String? publicationDate(PublishedNews article) {
         final date = article.publishedAt;
@@ -229,55 +230,152 @@ class _NewsFeedPageState extends State<NewsFeedPage> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
           children: [
-            if (widget.canReview)
-              TextButton(
-                onPressed: () {
-                  setState(() {
-                    _pending = !_pending;
-                    _articles = _load();
-                  });
-                },
-                child: Text(
-                  _pending ? 'Ver publicadas' : 'Ver pendentes de homologação',
-                ),
-              ),
-            if (widget.sharing case final sharing?)
-              TextButton(
-                onPressed: () => _openShares(sharing),
-                child: const Text('Compartilhamentos recebidos'),
-              ),
-            if (widget.onCreate case final create?)
-              ListTile(
-                leading: const Icon(Icons.add),
-                title: const Text('Criar notícia'),
-                onTap: () async {
-                  await create();
-                  if (mounted) await _refresh();
-                },
-              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                if (widget.onCreate case final create?)
+                  FilledButton.tonalIcon(
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Criar notícia'),
+                    onPressed: () async {
+                      await create();
+                      if (mounted) await _refresh();
+                    },
+                  ),
+                if (widget.canReview)
+                  OutlinedButton(
+                    onPressed: () {
+                      setState(() {
+                        _pending = !_pending;
+                        _articles = _load();
+                      });
+                    },
+                    child: Text(
+                      _pending
+                          ? 'Ver publicadas'
+                          : 'Ver pendentes de homologação',
+                    ),
+                  ),
+                if (widget.sharing case final sharing?)
+                  OutlinedButton(
+                    onPressed: () => _openShares(sharing),
+                    child: const Text('Compartilhamentos recebidos'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
             if (articles.isEmpty)
-              ListTile(
-                title: Text(
-                  _pending
-                      ? 'Nenhuma notícia pendente.'
-                      : 'Nenhuma notícia publicada neste CA.',
+              Card(
+                margin: EdgeInsets.zero,
+                child: ListTile(
+                  leading: Icon(Icons.article_outlined, color: colors.primary),
+                  title: Text(
+                    _pending
+                        ? 'Nenhuma notícia pendente.'
+                        : 'Nenhuma notícia publicada neste CA.',
+                  ),
                 ),
               ),
             for (final article in articles)
-              ListTile(
-                title: Text(article.title),
-                subtitle: switch (publicationDate(article)) {
-                  final date? => Text(date),
-                  null => null,
-                },
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openArticle(article, publicationDate(article)),
+              _NewsCard(
+                article: article,
+                date: publicationDate(article),
+                onOpen: () => _openArticle(article, publicationDate(article)),
               ),
           ],
         ),
       );
     },
   );
+}
+
+class _NewsCard extends StatelessWidget {
+  const _NewsCard({
+    required this.article,
+    required this.date,
+    required this.onOpen,
+  });
+
+  final PublishedNews article;
+  final String? date;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final muted = theme.textTheme.bodyMedium?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpen,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ColoredBox(
+              color: article.shared
+                  ? colors.secondaryContainer
+                  : colors.primaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      article.shared
+                          ? Icons.share_outlined
+                          : Icons.article_outlined,
+                      size: 19,
+                      color: article.shared
+                          ? colors.onSecondaryContainer
+                          : colors.onPrimaryContainer,
+                    ),
+                    if (date case final published?) ...[
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(published, style: muted)),
+                    ] else
+                      const Spacer(),
+                    Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 18,
+                      color: colors.primary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    article.title,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    article.body,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _NewsSharesPage extends StatefulWidget {

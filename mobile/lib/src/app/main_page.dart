@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 
 import '../modules/identity/identity.dart';
 import '../modules/identity/identity_widgets.dart';
+import 'capp_mark.dart';
+import 'theme.dart';
 
 /// Compõe o rodapé global e as áreas disponíveis para a conta autenticada.
 class MainPage extends StatefulWidget {
@@ -68,9 +70,9 @@ class MainPage extends StatefulWidget {
 
 enum _Destination {
   home('CApp', 'Início', Icons.home_outlined, Icons.home),
-  news('Notícias', 'Notícias', Icons.article_outlined, Icons.article),
-  academicCenter('CA', 'CA', Icons.apartment_outlined, Icons.apartment),
-  events('Eventos', 'Eventos', Icons.event_outlined, Icons.event),
+  news('Notícias', 'Notícias', Icons.article_outlined, Icons.article_rounded),
+  academicCenter('CA', 'CA', Icons.apartment_outlined, Icons.apartment_rounded),
+  events('Eventos', 'Eventos', Icons.event_outlined, Icons.event_rounded),
   account('Conta', 'Conta', Icons.person_outline, Icons.person);
 
   const _Destination(this.title, this.label, this.icon, this.selectedIcon);
@@ -97,12 +99,31 @@ class _MainPageState extends State<MainPage> {
 
   @override
   Widget build(BuildContext context) {
-    const destinations = _Destination.values;
     const empty = SizedBox.expand();
     final current = _selected;
+    final colors = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: Text(current.title),
+        title: current == _Destination.home
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CappMark(),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      current.title,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 25,
+                        fontWeight: FontWeight.w800,
+                        color: colors.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            : Text(current.title),
         actions: [?widget.academicCenterAction],
       ),
       body: Column(
@@ -139,11 +160,36 @@ class _MainPageState extends State<MainPage> {
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       floatingActionButton: widget.hasActiveAcademicCenter
           ? null
-          : _createButton(context),
+          : _createButton(),
       bottomNavigationBar: !widget.hasActiveAcademicCenter
           ? _unscopedNavigation(context, current)
-          : NavigationBar(
-              labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
+          : _navigation(context, current),
+    );
+  }
+
+  Widget _navigation(BuildContext context, _Destination current) {
+    const destinations = _Destination.values;
+    final colors = Theme.of(context).colorScheme;
+    final compact =
+        MediaQuery.sizeOf(context).width < 360 ||
+        MediaQuery.textScalerOf(context).scale(11) > 15;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLowest,
+        border: Border(top: BorderSide(color: colors.outlineVariant)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 1),
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: NavigationBar(
+              height: 68,
+              animationDuration: const Duration(milliseconds: 240),
+              labelBehavior: compact
+                  ? NavigationDestinationLabelBehavior.onlyShowSelected
+                  : NavigationDestinationLabelBehavior.alwaysShow,
               selectedIndex: destinations.indexOf(current),
               onDestinationSelected: widget.state.isBusy
                   ? null
@@ -151,36 +197,77 @@ class _MainPageState extends State<MainPage> {
               destinations: [
                 for (final destination in destinations)
                   NavigationDestination(
-                    icon: Icon(destination.icon),
-                    selectedIcon: Icon(destination.selectedIcon),
+                    icon: _destinationIcon(context, destination),
+                    selectedIcon: _destinationIcon(
+                      context,
+                      destination,
+                      selected: true,
+                    ),
                     label: destination.label,
+                    enabled: !widget.state.isBusy,
                   ),
               ],
             ),
+          ),
+        ),
+      ),
     );
   }
 
-  Widget _createButton(BuildContext context) {
+  Widget _destinationIcon(
+    BuildContext context,
+    _Destination destination, {
+    bool selected = false,
+  }) {
+    final icon = selected ? destination.selectedIcon : destination.icon;
+    if (destination != _Destination.account) return Icon(icon);
     final colors = Theme.of(context).colorScheme;
-    return FloatingActionButton(
-      tooltip: 'Criar',
-      shape: const CircleBorder(),
-      backgroundColor: colors.primary,
-      foregroundColor: colors.onPrimary,
-      onPressed: widget.state.isBusy ? null : _chooseCreation,
-      child: const Icon(Icons.add_rounded, size: 30),
+    return Container(
+      width: 26,
+      height: 26,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: selected ? colors.primary : colors.outline),
+      ),
+      child: Icon(icon, size: 18),
     );
   }
+
+  Widget _createButton() => FloatingActionButton(
+    tooltip: 'Criar',
+    shape: const CircleBorder(),
+    backgroundColor: cappOrange,
+    foregroundColor: const Color(0xFF211008),
+    onPressed: widget.state.isBusy ? null : _chooseCreation,
+    child: const Icon(Icons.add_rounded, size: 30),
+  );
 
   Widget _unscopedNavigation(BuildContext context, _Destination current) {
     final colors = Theme.of(context).colorScheme;
+
+    Widget tabIcon(_Destination destination, {bool selected = false}) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _destinationIcon(context, destination, selected: selected),
+        const SizedBox(height: 3),
+        ExcludeSemantics(
+          child: Text(
+            destination.label,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? colors.primary : colors.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    );
 
     Widget tab(_Destination destination) => Expanded(
       child: IconButton(
         tooltip: destination.label,
         isSelected: current == destination,
-        icon: Icon(destination.icon),
-        selectedIcon: Icon(destination.selectedIcon),
+        icon: tabIcon(destination),
+        selectedIcon: tabIcon(destination, selected: true),
         onPressed: widget.state.isBusy
             ? null
             : () => setState(() => _selected = destination),
@@ -188,11 +275,11 @@ class _MainPageState extends State<MainPage> {
     );
 
     return BottomAppBar(
-      color: colors.surfaceContainerLow,
+      color: colors.surfaceContainerLowest,
       surfaceTintColor: Colors.transparent,
       shape: const CircularNotchedRectangle(),
       notchMargin: 8,
-      height: 64,
+      height: 68,
       padding: EdgeInsets.zero,
       child: Row(
         children: [

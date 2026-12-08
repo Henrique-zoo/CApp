@@ -350,9 +350,7 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
         : null;
     final unavailable = widget.restoring
         ? const Center(child: CircularProgressIndicator())
-        : const Center(
-            child: Text('Selecione um Centro Acadêmico no cabeçalho.'),
-          );
+        : const NoAcademicCenterHome();
 
     final participation = center == null || student == null
         ? null
@@ -374,6 +372,7 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
           ? unavailable
           : AcademicCenterHome(
               key: ValueKey((center.id, dependencies, student != null)),
+              centerName: center.name,
               loadElections: () => dependencies.electionsFor(center.id),
               loadPrograms: student == null
                   ? null

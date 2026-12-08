@@ -187,28 +187,42 @@ class _AcademicCenterWorkspaceState extends State<AcademicCenterWorkspace> {
   @override
   Widget build(BuildContext context) {
     final initials = _initials;
+    final colors = Theme.of(context).colorScheme;
     return widget.builder(
       _center,
       Padding(
-        padding: const EdgeInsetsDirectional.only(end: 8),
-        child: IconButton(
-          tooltip: _center == null
+        padding: const EdgeInsetsDirectional.only(end: 12),
+        child: Tooltip(
+          message: _center == null
               ? 'Selecionar Centro Acadêmico'
               : 'Trocar Centro Acadêmico. Atual: ${_center!.name}',
-          onPressed: widget.state.isBusy ? null : _select,
-          icon: CircleAvatar(
-            radius: 18,
-            backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-            foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
-            child: initials == null
-                ? const Icon(Icons.apartment, size: 18)
-                : Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(initials),
-                    ),
+          child: TextButton(
+            onPressed: widget.state.isBusy ? null : _select,
+            style: TextButton.styleFrom(
+              backgroundColor: colors.primaryContainer,
+              foregroundColor: colors.onPrimaryContainer,
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 8, 0),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (initials == null) ...[
+                  const Icon(Icons.apartment_rounded, size: 17),
+                  const SizedBox(width: 6),
+                ],
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 90),
+                  child: Text(
+                    initials ?? 'Escolher CA',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+              ],
+            ),
           ),
         ),
       ),

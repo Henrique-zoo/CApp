@@ -98,29 +98,30 @@ flutter:
   assets:
     - assets/branding/microsoft.svg
     - assets/auth/msal_config.json
+    - assets/fonts/rethink_sans/OFL.txt
 
   fonts:
-    - family: Inter
+    - family: Rethink Sans
       fonts:
         # Texto corrente e citações em notícias, eventos e respostas do FAQ.
-        - asset: assets/fonts/inter/Inter-Regular.otf
+        - asset: assets/fonts/rethink_sans/RethinkSans-Regular.ttf
           weight: 400
-        - asset: assets/fonts/inter/Inter-Italic.otf
+        - asset: assets/fonts/rethink_sans/RethinkSans-Italic.ttf
           weight: 400
           style: italic
         # Controles, rótulos e títulos de seções.
-        - asset: assets/fonts/inter/Inter-Medium.otf
+        - asset: assets/fonts/rethink_sans/RethinkSans-Medium.ttf
           weight: 500
-        - asset: assets/fonts/inter/Inter-SemiBold.otf
+        - asset: assets/fonts/rethink_sans/RethinkSans-SemiBold.ttf
           weight: 600
         # Títulos e ênfase editorial, inclusive negrito combinado com itálico.
-        - asset: assets/fonts/inter/Inter-Bold.otf
+        - asset: assets/fonts/rethink_sans/RethinkSans-Bold.ttf
           weight: 700
-        - asset: assets/fonts/inter/Inter-BoldItalic.otf
+        - asset: assets/fonts/rethink_sans/RethinkSans-BoldItalic.ttf
           weight: 700
           style: italic
         # Destaques pontuais, como títulos de banners e números de indicadores.
-        - asset: assets/fonts/inter/Inter-ExtraBold.otf
+        - asset: assets/fonts/rethink_sans/RethinkSans-ExtraBold.ttf
           weight: 800
 
   # To add assets to your application, add an assets section, like this:

@@ -8,6 +8,11 @@ library;
 
 import 'package:flutter/material.dart';
 
+/// Cores extraídas da opção Anel da identidade visual do CApp.
+const cappPurple = Color(0xFF4D1E76);
+const cappOrange = Color(0xFFE6580E);
+const _cappFontFamily = 'Rethink Sans';
+
 /// Usa superfícies claras neutras com a cor do CApp nas ações e no foco.
 ThemeData createLightTheme() => _createTheme(Brightness.light);
 
@@ -18,48 +23,103 @@ ThemeData _createTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final scheme =
       ColorScheme.fromSeed(
-        seedColor: const Color(0xFF7550DA),
+        seedColor: cappPurple,
         brightness: brightness,
       ).copyWith(
-        surface: dark ? const Color(0xFF121316) : const Color(0xFFFAFAFB),
-        surfaceContainerLowest: dark ? const Color(0xFF0E0F11) : Colors.white,
+        primary: dark ? const Color(0xFFDFB9FF) : cappPurple,
+        onPrimary: dark ? const Color(0xFF301148) : Colors.white,
+        primaryContainer: dark
+            ? const Color(0xFF3E2157)
+            : const Color(0xFFF0E1FC),
+        onPrimaryContainer: dark ? const Color(0xFFF3DFFF) : cappPurple,
+        secondary: dark ? const Color(0xFFFFB693) : const Color(0xFFA63807),
+        onSecondary: dark ? const Color(0xFF4C1800) : Colors.white,
+        secondaryContainer: dark
+            ? const Color(0xFF57260F)
+            : const Color(0xFFFFE5D7),
+        onSecondaryContainer: dark
+            ? const Color(0xFFFFDDCC)
+            : const Color(0xFF702400),
+        surface: dark ? const Color(0xFF17121C) : const Color(0xFFFBF8FC),
+        surfaceContainerLowest: dark ? const Color(0xFF130E19) : Colors.white,
         surfaceContainerLow: dark
-            ? const Color(0xFF18191D)
-            : const Color(0xFFF4F4F5),
+            ? const Color(0xFF211827)
+            : const Color(0xFFF7F0FA),
         surfaceContainer: dark
-            ? const Color(0xFF1D1E22)
-            : const Color(0xFFEFEFF1),
+            ? const Color(0xFF281D30)
+            : const Color(0xFFF1E8F5),
         surfaceContainerHigh: dark
-            ? const Color(0xFF24252A)
-            : const Color(0xFFE8E8EB),
+            ? const Color(0xFF32243B)
+            : const Color(0xFFECE0F2),
         surfaceContainerHighest: dark
-            ? const Color(0xFF2A2B31)
-            : const Color(0xFFE1E1E5),
-        onSurface: dark ? const Color(0xFFF3F3F5) : const Color(0xFF1B1B1F),
+            ? const Color(0xFF3C2E45)
+            : const Color(0xFFE5D7EE),
+        onSurface: dark ? const Color(0xFFF6EFF8) : const Color(0xFF22172A),
         onSurfaceVariant: dark
-            ? const Color(0xFFC2C2CB)
-            : const Color(0xFF56565E),
-        outline: dark ? const Color(0xFF85858E) : const Color(0xFF74747D),
+            ? const Color(0xFFD2C3DB)
+            : const Color(0xFF62536E),
+        outline: dark ? const Color(0xFF9A89A4) : const Color(0xFF796687),
         outlineVariant: dark
-            ? const Color(0xFF3B3C43)
-            : const Color(0xFFD8D8DE),
+            ? const Color(0xFF4B3A56)
+            : const Color(0xFFE5DAEB),
       );
-  final shape = BorderRadius.circular(12);
+  final shape = BorderRadius.circular(16);
 
   return ThemeData(
     useMaterial3: true,
-    fontFamily: 'Inter',
+    fontFamily: _cappFontFamily,
     colorScheme: scheme,
     scaffoldBackgroundColor: scheme.surface,
     appBarTheme: AppBarTheme(
       backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
+      titleTextStyle: TextStyle(
+        fontFamily: _cappFontFamily,
+        fontSize: 21,
+        fontWeight: FontWeight.w700,
+        color: scheme.onSurface,
+      ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: scheme.surface,
-      indicatorColor: scheme.surfaceContainerHigh,
+      backgroundColor: scheme.surfaceContainerLowest,
+      indicatorColor: scheme.primaryContainer,
       surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => TextStyle(
+          fontSize: 11,
+          fontWeight: states.contains(WidgetState.selected)
+              ? FontWeight.w700
+              : FontWeight.w500,
+          color: states.contains(WidgetState.selected)
+              ? scheme.primary
+              : scheme.onSurfaceVariant,
+        ),
+      ),
+      iconTheme: WidgetStateProperty.resolveWith(
+        (states) => IconThemeData(
+          size: 22,
+          color: states.contains(WidgetState.selected)
+              ? scheme.onPrimaryContainer
+              : scheme.onSurfaceVariant,
+        ),
+      ),
+    ),
+    cardTheme: CardThemeData(
+      color: scheme.surfaceContainerLowest,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: scheme.surfaceContainerLowest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,

@@ -9,7 +9,7 @@
 /// A composição mantém o aviso de acesso limitado visível em todas as abas.
 /// O formulário de edição abre em uma rota própria.
 ///
-/// O botão vermelho abre uma confirmação e somente então encaminha o modo de
+/// O botão de saída abre uma confirmação e então encaminha o modo de
 /// saída à composição. A confirmação e a operação em curso bloqueiam novos
 /// cliques. Falhas continuam no estado da sessão e são apresentadas pelo dono
 /// do callback; uma troca de identidade descarta a página e sua confirmação.
@@ -136,51 +136,110 @@ class _AccountPageState extends State<AccountPage> {
     final institution = verification.institution;
     final busy = state.isBusy || _confirming;
     final controller = widget.controller;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final nickname = user?.nickname?.trim();
+    final displayName = nickname == null || nickname.isEmpty
+        ? 'Minha conta'
+        : nickname;
 
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'Dados da conta',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.primaryContainer,
+                    borderRadius: BorderRadius.circular(26),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        CircleAvatar(
+                          radius: 32,
+                          backgroundColor: colors.primary,
+                          foregroundColor: colors.onPrimary,
+                          child: nickname == null || nickname.isEmpty
+                              ? const Icon(Icons.person_rounded, size: 30)
+                              : Text(
+                                  nickname.characters.first.toUpperCase(),
+                                  style: theme.textTheme.headlineSmall
+                                      ?.copyWith(
+                                        color: colors.onPrimary,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          displayName,
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            color: colors.onPrimaryContainer,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 24),
-                _detail('Apelido', user?.nickname),
-                _detail('E-mail de entrada', widget.internalEmail),
-                _detail(
-                  'Nome',
-                  profile.name ?? user?.name,
-                  declared: profile.name == null && user?.name != null,
-                ),
-                _detail(
-                  'Instituição',
-                  '${institution.name}${institution.acronym == null ? '' : ' (${institution.acronym})'}',
-                ),
-                if (affiliation is StudentAffiliation)
-                  _detail('Curso', affiliation.courseName),
-                _detail(
-                  'Período atual do curso',
-                  user?.currentSemester?.toString(),
-                ),
-                _detail(
-                  'Semestre de ingresso na instituição',
-                  user?.institutionEntrySemester,
-                ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 16),
                 if (controller != null) ...[
                   OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                    ),
                     onPressed: busy ? null : () => _editProfile(controller),
                     icon: const Icon(Icons.edit_outlined),
                     label: const Text('Editar perfil'),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
                 ],
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Dados da conta',
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        _detail(
+                          'Nome',
+                          profile.name ?? user?.name,
+                          declared: profile.name == null && user?.name != null,
+                        ),
+                        _detail('E-mail de entrada', widget.internalEmail),
+                        _detail(
+                          'Instituição',
+                          '${institution.name}${institution.acronym == null ? '' : ' (${institution.acronym})'}',
+                        ),
+                        if (affiliation is StudentAffiliation)
+                          _detail('Curso', affiliation.courseName),
+                        _detail(
+                          'Período atual do curso',
+                          user?.currentSemester?.toString(),
+                        ),
+                        _detail(
+                          'Semestre de ingresso na instituição',
+                          user?.institutionEntrySemester,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFFDC2626),
