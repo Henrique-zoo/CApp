@@ -109,6 +109,7 @@ final class BackendEventsGateway implements EventsGateway {
           startsAt: input.startsAt,
           endsAt: input.endsAt,
           publishDirectly: input.publishDirectly,
+          submitForReview: input.submitForReview,
           requiresRegistration: input.requiresRegistration,
           maxCapacity: input.maxCapacity,
         ),

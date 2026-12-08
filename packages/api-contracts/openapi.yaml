@@ -1410,7 +1410,8 @@ paths:
         A conta autenticada é registrada como autora. O CA deve estar ativo e
         pertencer à instituição da conta. A criação grava um rascunho por padrão.
         Use submit_for_review para enviar a notícia para homologação ou
-        publish_directly para publicar com a permissão correspondente.
+        publish_directly para publicação direta pela gestão ou submit_for_review
+        para enviar uma proposta estudantil para homologação. Use um modo por vez.
       security:
         - FirebaseIdToken: []
           FirebaseAppCheck: []
@@ -1427,6 +1428,7 @@ paths:
                 body: {type: string}
                 submit_for_review: {type: boolean, default: false}
                 publish_directly: {type: boolean, default: false}
+                submit_for_review: {type: boolean, default: false}
             example:
               ca_id: "11111111-1111-4111-8111-111111111111"
               title: Assembleia geral

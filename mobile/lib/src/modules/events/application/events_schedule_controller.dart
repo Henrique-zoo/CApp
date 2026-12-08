@@ -18,6 +18,7 @@ final class EventsScheduleController extends ChangeNotifier {
     Set<UuidValue> initialRegisteredEventIds = const {},
     this.currentUserId,
     bool canManageEvents = false,
+    this.canProposeEvents = false,
     this.canApproveEvents = false,
     Set<UuidValue> manageableAcademicCenterIds = const {},
   }) : _academicCenters = List.unmodifiable(academicCenters),
@@ -39,6 +40,12 @@ final class EventsScheduleController extends ChangeNotifier {
 
   /// Permite decidir revisões pendentes no contexto fornecido pela sessão.
   final bool canApproveEvents;
+  final bool canProposeEvents;
+
+  bool get canProposeInActiveAcademicCenter =>
+      canProposeEvents &&
+      currentUserId != null &&
+      _activeAcademicCenter != null;
 
   final bool _canManageAllCenters;
   final Set<UuidValue> _manageableAcademicCenterIds;
@@ -246,7 +253,15 @@ final class EventsScheduleController extends ChangeNotifier {
 
   /// Cria um novo evento (rascunho ou publicado diretamente) no CA ativo (#89, #90 e #98).
   Future<PublishedEvent> createEvent(CreateEventInput input) async {
-    final activeCa = _requireManagementContext();
+    if (input.submitForReview && !canProposeInActiveAcademicCenter) {
+      throw const EventQueryException(
+        kind: EventQueryFailureKind.permissionDenied,
+        message: 'O envio de propostas exige vínculo estudantil confirmado.',
+      );
+    }
+    final activeCa = input.submitForReview
+        ? _activeAcademicCenter!
+        : _requireManagementContext();
     final authorId = currentUserId!;
 
     _isSavingEvent = true;

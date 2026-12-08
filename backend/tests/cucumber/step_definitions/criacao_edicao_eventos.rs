@@ -420,6 +420,7 @@ async fn attempt_event_creation(
             starts_at,
             ends_at,
             publish_directly,
+            submit_for_review: false,
             capacity: None,
             registration: EventRegistrationPolicy::default(),
         })

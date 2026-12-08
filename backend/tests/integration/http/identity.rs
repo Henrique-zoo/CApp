@@ -868,6 +868,7 @@ async fn academic_center_creation_persists_the_initial_management() {
     let authorization = state.authorization.clone();
     let app = backend::test_support::academic_center_router()
         .merge(backend::modules::news::api::news_routes())
+        .merge(backend::modules::events::api::router())
         .with_state(state);
 
     let (tenant, group, institution, object) = (
@@ -1278,6 +1279,38 @@ async fn academic_center_creation_persists_the_initial_management() {
     assert_eq!(status, StatusCode::CREATED, "{published}");
     assert_eq!(published["status"], "published");
     assert!(published["published_at"].is_string());
+
+    let event = json!({
+        "academic_center_id": center,
+        "author_id": president,
+        "title": "Proposta de assembleia",
+        "description": "Encontro proposto por estudante.",
+        "location": "Auditório",
+        "starts_at": "2098-06-01T10:00:00Z",
+        "ends_at": "2098-06-01T12:00:00Z",
+        "submit_for_review": true
+    });
+    let (status, proposal) = request(&app, "/api/v1/events", &jwt, Some(event.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{proposal}");
+    assert_eq!(proposal["status"], "pending_review");
+    assert_eq!(proposal["author_id"], json!(creator));
+    let detail = format!(
+        "/api/v1/events/{}?ca_id={center}",
+        proposal["id"].as_str().unwrap()
+    );
+    let (status, _) = request(&app, &detail, &jwt, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let review = format!("/api/v1/events/{}/review", proposal["id"].as_str().unwrap());
+    let decision = json!({"revision": proposal["revision"], "approved": true});
+    let (status, _) = request(&app, &review, &jwt, Some(decision.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, reviewed) = request(&app, &review, &president_jwt, Some(decision)).await;
+    assert_eq!(status, StatusCode::OK, "{reviewed}");
+    assert_eq!(reviewed["status"], "published");
+    let mut invalid_event = event;
+    invalid_event["publish_directly"] = json!(true);
+    let (status, _) = request(&app, "/api/v1/events", &jwt, Some(invalid_event)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 
     let president_role = roles.iter().find(|role| role.is_mandatory).unwrap().id;
     let management_options = format!("/academic-centers/{center}/mandates/management-options");

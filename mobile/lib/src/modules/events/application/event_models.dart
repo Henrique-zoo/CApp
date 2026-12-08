@@ -100,6 +100,7 @@ final class CreateEventInput {
     required this.startsAt,
     required this.endsAt,
     this.publishDirectly = false,
+    this.submitForReview = false,
     this.requiresRegistration = true,
     this.maxCapacity,
   });
@@ -110,6 +111,7 @@ final class CreateEventInput {
   final DateTime startsAt;
   final DateTime endsAt;
   final bool publishDirectly;
+  final bool submitForReview;
   final bool requiresRegistration;
   final int? maxCapacity;
 }

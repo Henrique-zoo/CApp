@@ -22,6 +22,7 @@ final class CreateEventRequestDto {
     required this.startsAt,
     required this.endsAt,
     this.publishDirectly = false,
+    this.submitForReview = false,
     this.requiresRegistration = true,
     this.maxCapacity,
     this.registrationOpensAt,
@@ -36,6 +37,7 @@ final class CreateEventRequestDto {
   final DateTime startsAt;
   final DateTime endsAt;
   final bool publishDirectly;
+  final bool submitForReview;
   final bool requiresRegistration;
   final int? maxCapacity;
   final DateTime? registrationOpensAt;
@@ -50,6 +52,7 @@ final class CreateEventRequestDto {
     'starts_at': startsAt.toUtc().toIso8601String(),
     'ends_at': endsAt.toUtc().toIso8601String(),
     'publish_directly': publishDirectly,
+    if (submitForReview) 'submit_for_review': true,
     'requires_registration': requiresRegistration,
     if (maxCapacity != null) 'max_capacity': maxCapacity,
     if (registrationOpensAt != null)

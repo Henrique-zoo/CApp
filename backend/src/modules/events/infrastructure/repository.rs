@@ -583,6 +583,33 @@ impl PostgresEventAuthorizationService {
 
 #[async_trait]
 impl EventAuthorizationPort for PostgresEventAuthorizationService {
+    async fn can_propose(
+        &self,
+        user_id: Uuid,
+        academic_center_id: Uuid,
+    ) -> Result<bool, EventApplicationError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1 FROM academic_center c
+                JOIN institution i ON i.id = c.institution_id
+                JOIN institutional_verification v ON v.institution_id = i.id
+                JOIN app_user u ON u.id = v.user_id
+                WHERE c.id = $1 AND c.status = 'active'
+                  AND u.id = $2 AND u.status = 'active'
+                  AND v.student_membership_confirmed
+                  AND v.microsoft_tenant_id = i.microsoft_tenant_id
+                  AND v.microsoft_student_group_id = i.microsoft_student_group_id
+                  AND v.checked_at <= clock_timestamp()
+                  AND v.expires_at > clock_timestamp()
+            )",
+        )
+        .bind(academic_center_id)
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| EventApplicationError::Repository(error.to_string()))
+    }
+
     /// Confere a concessão de gestão de eventos do usuário no CA indicado pelo caso de uso.
     async fn can_manage_and_publish_directly(
         &self,

@@ -26,6 +26,8 @@ pub struct CreateEventCommand {
     pub ends_at: DateTime<Utc>,
     /// Quando `true`, publica o evento diretamente sem exigir homologação; quando `false`, salva como rascunho.
     pub publish_directly: bool,
+    /// Submete a proposta para homologação no momento da criação.
+    pub submit_for_review: bool,
     /// Capacidade máxima opcional de participantes.
     pub capacity: Option<i32>,
     /// Política mínima de inscrição (`enabled` / `opens_at` / `closes_at`).

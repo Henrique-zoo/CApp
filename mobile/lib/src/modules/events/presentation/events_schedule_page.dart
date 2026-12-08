@@ -81,15 +81,18 @@ class _EventsSchedulePageState extends State<EventsSchedulePage> {
     );
   }
 
-  Future<void> _openCreateEventForm() async {
+  Future<void> _openCreateEventForm({bool proposing = false}) async {
     final created = await Navigator.of(context).push<PublishedEvent>(
       MaterialPageRoute(
-        builder: (_) => EventFormPage(controller: widget.controller),
+        builder: (_) =>
+            EventFormPage(controller: widget.controller, proposing: proposing),
       ),
     );
     if (!mounted || created == null) return;
     _showSnackBar(
-      created.isPublished
+      proposing
+          ? 'Proposta de evento enviada para homologação.'
+          : created.isPublished
           ? 'Evento "${created.title}" publicado na agenda.'
           : 'Evento "${created.title}" salvo como rascunho.',
     );
@@ -217,6 +220,18 @@ class _EventsSchedulePageState extends State<EventsSchedulePage> {
                     : _openCreateEventForm,
                 icon: const Icon(Icons.add),
                 label: const Text('Novo evento'),
+              ),
+            ),
+          ],
+          if (widget.controller.canProposeInActiveAcademicCenter) ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton(
+                onPressed: widget.controller.isSavingEvent
+                    ? null
+                    : () => _openCreateEventForm(proposing: true),
+                child: const Text('Propor evento'),
               ),
             ),
           ],

@@ -29,6 +29,9 @@ pub struct CreateEventRequest {
     /// Quando `true`, cria o evento já publicado na agenda; por padrão (`false`), salva como rascunho.
     #[serde(default)]
     pub publish_directly: bool,
+    /// Envia uma proposta estudantil para homologação da gestão.
+    #[serde(default)]
+    pub submit_for_review: bool,
     /// Indica se o evento aceita inscrições (padrão `true`).
     pub requires_registration: Option<bool>,
     /// Limite máximo opcional de participantes.

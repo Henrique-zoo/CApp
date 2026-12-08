@@ -414,6 +414,15 @@ impl EventRepository for InMemoryEventRepository {
 /// Contrato de controle de acesso para verificar permissões administrativas sobre eventos no CA.
 #[async_trait]
 pub trait EventAuthorizationPort: Send + Sync {
+    /// Confere o vínculo estudantil vigente na instituição do CA de destino.
+    async fn can_propose(
+        &self,
+        _user_id: Uuid,
+        _academic_center_id: Uuid,
+    ) -> Result<bool, EventApplicationError> {
+        Ok(false)
+    }
+
     /// Verifica se `user_id` detém a permissão administrativa
     /// [`DIRECT_EVENT_MANAGEMENT_PERMISSION`](crate::modules::events::domain::DIRECT_EVENT_MANAGEMENT_PERMISSION)
     /// na gestão do Centro Acadêmico `academic_center_id`.
@@ -541,10 +550,15 @@ where
         &self,
         command: CreateEventCommand,
     ) -> Result<Event, EventApplicationError> {
-        let authorized = self
-            .authorizer
-            .can_manage_and_publish_directly(command.author_id, command.academic_center_id)
-            .await?;
+        let authorized = if command.submit_for_review && !command.publish_directly {
+            self.authorizer
+                .can_propose(command.author_id, command.academic_center_id)
+                .await?
+        } else {
+            self.authorizer
+                .can_manage_and_publish_directly(command.author_id, command.academic_center_id)
+                .await?
+        };
         if !authorized {
             return Err(EventApplicationError::PermissionDenied);
         }
@@ -562,6 +576,8 @@ where
         )?;
         if command.publish_directly {
             event.publish_directly()?;
+        } else if command.submit_for_review {
+            event.submit_for_review()?;
         }
 
         self.repository.create(&event).await
@@ -877,6 +893,7 @@ mod tests {
                 starts_at,
                 ends_at,
                 publish_directly: false,
+                submit_for_review: false,
                 registration: EventRegistrationInfo::unrestricted(),
             })
             .await
@@ -1312,6 +1329,7 @@ mod tests {
                 starts_at,
                 ends_at,
                 publish_directly: true,
+                submit_for_review: false,
                 registration: EventRegistrationInfo::unrestricted(),
             })
             .await
@@ -1330,6 +1348,7 @@ mod tests {
                 starts_at,
                 ends_at,
                 publish_directly: false,
+                submit_for_review: false,
                 registration: EventRegistrationInfo::unrestricted(),
             })
             .await;

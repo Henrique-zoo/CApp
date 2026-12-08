@@ -206,6 +206,8 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
       currentUserId: account,
       canManageEvents: widget.canManageEvents,
       canApproveEvents: widget.canApproveEvents,
+      canProposeEvents:
+          widget.state.verification?.profile.affiliation is StudentAffiliation,
     );
     _demands = _demandsFor(center);
     _faq = dependencies.createFaqController(

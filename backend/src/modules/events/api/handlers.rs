@@ -119,6 +119,16 @@ pub async fn create_event_handler(
     authenticated_user: AuthenticatedUser,
     Json(payload): Json<CreateEventRequest>,
 ) -> Response {
+    if payload.publish_directly && payload.submit_for_review {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(EventErrorResponse {
+                code: "invalid_publication_mode".into(),
+                message: "Escolha um único modo de publicação.".into(),
+            }),
+        )
+            .into_response();
+    }
     let capacity = match payload.capacity() {
         Ok(capacity) => capacity,
         Err(error) => return map_application_error(EventApplicationError::Domain(error)),
@@ -139,6 +149,7 @@ pub async fn create_event_handler(
         starts_at: payload.starts_at,
         ends_at: payload.ends_at,
         publish_directly: payload.publish_directly,
+        submit_for_review: payload.submit_for_review,
         capacity,
         registration,
     };

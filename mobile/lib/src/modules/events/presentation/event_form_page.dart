@@ -24,6 +24,7 @@ class EventFormPage extends StatefulWidget {
     this.initialEvent,
     this.initialStartsAt,
     this.initialEndsAt,
+    this.proposing = false,
   });
 
   /// Controlador da agenda e gestão de eventos do CA ativo.
@@ -31,6 +32,7 @@ class EventFormPage extends StatefulWidget {
 
   /// Evento existente quando a página é aberta em modo de edição.
   final PublishedEvent? initialEvent;
+  final bool proposing;
 
   /// Data/hora inicial padrão opcional (útil em testes e pré-preenchimento).
   final DateTime? initialStartsAt;
@@ -179,6 +181,7 @@ class _EventFormPageState extends State<EventFormPage> {
             startsAt: _startsAt,
             endsAt: _endsAt,
             publishDirectly: _publishDirectly,
+            submitForReview: widget.proposing,
             requiresRegistration: _requiresRegistration,
             maxCapacity: parsedCapacity,
           ),
@@ -261,7 +264,13 @@ class _EventFormPageState extends State<EventFormPage> {
 
         return Scaffold(
           appBar: AppBar(
-            title: Text(widget.isEditing ? 'Editar evento' : 'Novo evento'),
+            title: Text(
+              widget.isEditing
+                  ? 'Editar evento'
+                  : widget.proposing
+                  ? 'Propor evento'
+                  : 'Novo evento',
+            ),
           ),
           body: SafeArea(
             child: SingleChildScrollView(
@@ -474,7 +483,7 @@ class _EventFormPageState extends State<EventFormPage> {
                             ),
                           ),
                         ),
-                        if (!widget.isEditing) ...[
+                        if (!widget.isEditing && !widget.proposing) ...[
                           const SizedBox(height: 16),
                           Card(
                             color: colors.surfaceContainer,
@@ -526,7 +535,9 @@ class _EventFormPageState extends State<EventFormPage> {
                           label: Text(
                             widget.isEditing
                                 ? 'Salvar alterações'
-                                : (_publishDirectly
+                                : (widget.proposing
+                                      ? 'Enviar para homologação'
+                                      : _publishDirectly
                                       ? 'Criar e publicar evento'
                                       : 'Salvar como rascunho'),
                           ),

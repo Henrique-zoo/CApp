@@ -501,6 +501,7 @@ void main() {
           academicCenters: [caComputacao],
           currentUserId: managerId,
           canManageEvents: false,
+          canProposeEvents: true,
         );
 
         await tester.pumpWidget(
@@ -511,6 +512,14 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(const ValueKey('create-event-button')), findsNothing);
+        await tester.tap(find.text('Propor evento'));
+        await tester.pumpAndSettle();
+        expect(find.text('Publicar diretamente'), findsNothing);
+        final submit = find.text('Enviar para homologação');
+        await tester.ensureVisible(submit);
+        expect(submit, findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
         expect(
           find.byKey(ValueKey('edit-event-card-button-${event.id.uuid}')),
           findsNothing,
