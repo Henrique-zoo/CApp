@@ -108,6 +108,67 @@ async fn upgrades_main_with_existing_accounts_and_preserves_the_migration_histor
 }
 
 #[tokio::test]
+async fn upgrades_integration_with_existing_favorite_and_mandate() {
+    // 729adc8 e 49af16f têm as mesmas 31 migrations, anteriores à versão abaixo.
+    const FAVORITE_COMPATIBILITY: i64 = 20261207000000;
+    let db = TestDatabase::unmigrated().await;
+    let mut conn = db.pool.acquire().await.unwrap();
+    conn.ensure_migrations_table().await.unwrap();
+    for migration in MIGRATOR
+        .iter()
+        .filter(|migration| migration.version < FAVORITE_COMPATIBILITY)
+    {
+        conn.apply(migration).await.unwrap();
+    }
+    sqlx::raw_sql(include_str!("../../cucumber/fixtures/api_bdd.sql"))
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    sqlx::query(
+        "WITH management AS (
+             INSERT INTO academic_center_management (name) VALUES ('Gestão anterior') RETURNING id
+         )
+         INSERT INTO academic_center_mandate
+             (academic_center_id, management_id, created_by_id, start_date, end_date, status)
+         SELECT favorite_academic_center_id, management.id, app_user.id,
+                DATE '2023-01-01', DATE '2024-01-01', 'concluded'
+         FROM management, app_user WHERE firebase_uid = 'capp-bdd-veterano'",
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    let snapshot = |pool: sqlx::PgPool| async move {
+        let favorites: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT id, favorite_academic_center_id FROM app_user
+             WHERE favorite_academic_center_id IS NOT NULL ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let mandates: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM academic_center_mandate ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        (favorites, mandates)
+    };
+    drop(conn);
+    let before = snapshot(db.pool.clone()).await;
+    assert!(!before.0.is_empty() && !before.1.is_empty());
+    run_migrations(&db.pool).await.unwrap();
+    run_migrations(&db.pool).await.unwrap();
+    assert_eq!(snapshot(db.pool.clone()).await, before);
+    let applied: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations WHERE version = $1 AND success")
+            .bind(FAVORITE_COMPATIBILITY)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(applied, 1);
+    db.close().await;
+}
+
+#[tokio::test]
 async fn event_registration_consumes_and_releases_the_only_place() {
     let db = TestDatabase::unmigrated().await;
     run_migrations(&db.pool).await.unwrap();

@@ -52,11 +52,11 @@ container. Consulte `docker compose logs backend` se a inicialização falhar.
 Para inspecionar o PostgreSQL, use `docker compose exec postgres psql -U capp -d capp`
 com o usuário e o banco do seu ambiente.
 
-O backend aceita um banco novo e a atualização a partir do esquema da
-`main` em `6f301da`. O upgrade adiciona a preferência de CA e mantém o
-histórico validado pelo SQLx. Versões intermediárias da branch de integração
-podem ter um conjunto diferente de migrations. Teste a atualização em uma
-cópia quando precisar preservar dados desses ambientes.
+O backend aceita um banco novo e a atualização a partir dos esquemas da
+`main` em `6f301da` e da integração em `729adc8` ou `49af16f`. Os testes
+verificam a preservação de contas, do CA favorito e dos mandatos no PostgreSQL.
+Para outros snapshots, faça o primeiro boot em uma cópia do banco. O SQLx
+recusa versões aplicadas ausentes e checksums desconhecidos.
 
 ## Cadastrar a instituição
 
