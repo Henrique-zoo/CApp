@@ -50,7 +50,7 @@ class MainPage extends StatefulWidget {
   /// Determina se as abas com conteúdo de CA podem ocupar o rodapé.
   final bool hasActiveAcademicCenter;
 
-  /// Abre o cadastro de CA pelo menu Criar ou pela aba CA.
+  /// Abre o cadastro de CA sem depender de uma seleção prévia.
   final Future<void> Function()? onCreateAcademicCenter;
 
   /// Abre a criação de notícia com seleção do CA de destino.
@@ -100,18 +100,7 @@ class _MainPageState extends State<MainPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(current.title),
-        actions: [
-          if (current == _Destination.academicCenter &&
-              widget.onCreateAcademicCenter != null)
-            IconButton(
-              tooltip: 'Criar CA',
-              onPressed: widget.state.isBusy
-                  ? null
-                  : widget.onCreateAcademicCenter,
-              icon: const Icon(Icons.add),
-            ),
-          ?widget.academicCenterAction,
-        ],
+        actions: [?widget.academicCenterAction],
       ),
       body: Column(
         children: [
