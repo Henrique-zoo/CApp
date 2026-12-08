@@ -224,7 +224,6 @@ class _PollDetailsState extends State<_PollDetails> {
         final voted = poll.hasVoted || _voted;
         final canVote =
             widget.isStudent &&
-            poll.identified &&
             poll.eligibleToVote &&
             !voted &&
             !ended &&
@@ -240,6 +239,7 @@ class _PollDetailsState extends State<_PollDetails> {
                 child: Text(description),
               ),
             Text(_status(poll, now)),
+            Text(poll.identified ? 'Voto identificado' : 'Voto secreto'),
             if (poll.representedCoursesOnly)
               const Text(
                 'Votação para estudantes dos cursos representados pelo CA.',
@@ -252,17 +252,9 @@ class _PollDetailsState extends State<_PollDetails> {
               ),
             const SizedBox(height: 16),
             if (voted) const Text('Seu voto está registrado.'),
-            if (widget.isStudent &&
-                poll.identified &&
-                !poll.eligibleToVote &&
-                !ended &&
-                !voted)
+            if (widget.isStudent && !poll.eligibleToVote && !ended && !voted)
               const Text(
                 'Seu vínculo acadêmico está fora do público desta consulta.',
-              ),
-            if (!poll.identified && !ended)
-              const Text(
-                'Esta modalidade de votação não está disponível no app.',
               ),
             if (ended) Text('Total de votos registrados: ${poll.totalVotes}'),
             RadioGroup<UuidValue>(

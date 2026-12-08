@@ -22,7 +22,7 @@ typedef StudentPoll = ({
   List<StudentPollOption> options,
 });
 
-/// Dados necessários para criar uma enquete identificada.
+/// Dados necessários para criar uma enquete.
 typedef StudentPollDraft = ({
   String title,
   String description,
@@ -30,6 +30,7 @@ typedef StudentPollDraft = ({
   DateTime? startsAt,
   DateTime? endsAt,
   bool representedCoursesOnly,
+  bool secret,
 });
 
 /// Operações disponíveis nas consultas do CA.

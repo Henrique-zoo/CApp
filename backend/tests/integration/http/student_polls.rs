@@ -621,9 +621,30 @@ async fn test_academic_center_student_polls_complete_lifecycle() {
         assert_eq!(status, expected, "{body}");
     }
     restricted["voteModality"] = json!("secret");
-    let (status, body) = request(&app, "POST", &polls_path, &jwt_a, Some(restricted)).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(body["error"]["code"], "unsupported_poll_modality");
+    let (status, secret) = request(&app, "POST", &polls_path, &jwt_a, Some(restricted)).await;
+    assert_eq!(status, StatusCode::CREATED, "{secret}");
+    let secret_id = Uuid::parse_str(secret["id"].as_str().unwrap()).unwrap();
+    let detail = format!("{polls_path}/{secret_id}");
+    let votes_path = format!("{detail}/votes");
+    let ballot = json!({"optionId": secret["options"][0]["id"]});
+    let (status, receipt) = request(&app, "POST", &votes_path, &jwt_a, Some(ballot.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{receipt}");
+    assert!(receipt.get("optionId").is_none() && receipt.get("userId").is_none());
+    let (status, _) = request(&app, "POST", &votes_path, &jwt_a, Some(ballot)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (_, open) = request(&app, "GET", &detail, &jwt_a, None).await;
+    assert_eq!(open["hasVoted"], true);
+    assert_eq!(open["totalVotes"], 0);
+    let (status, closed) = request(&app, "POST", &format!("{detail}/close"), &jwt_a, None).await;
+    assert_eq!(status, StatusCode::OK, "{closed}");
+    assert_eq!(closed["totalVotes"], 1);
+    let identified: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM student_poll_vote WHERE poll_id = $1")
+            .bind(secret_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(identified, 0);
 
     database.close().await;
 }

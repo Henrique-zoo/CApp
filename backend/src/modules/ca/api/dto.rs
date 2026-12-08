@@ -22,8 +22,8 @@ use crate::modules::ca::{
     },
     domain::{
         entities::{
-            Mandate, MandateMember, Permission, PollOptionResult, PollResults, PollVote,
-            StudentPoll,
+            Mandate, MandateMember, Permission, PollOptionResult, PollResults, PollStatus,
+            PollVote, StudentPoll,
         },
         ids::{AcademicCenterId, AccountId, CourseId, RoleId, RoleTemplateId},
     },
@@ -559,6 +559,16 @@ pub struct PollResponse {
 impl PollResponse {
     /// Constrói o DTO a partir da entidade e dos resultados apurados.
     pub fn from_entity_and_results(poll: &StudentPoll, results: &PollResults) -> Self {
+        let hidden = poll.vote_modality() == "secret"
+            && poll.status() == PollStatus::Open
+            && poll.ends_at().is_none_or(|end| end > Utc::now());
+        let empty;
+        let results = if hidden {
+            empty = poll.tally_results(&std::collections::HashMap::new());
+            &empty
+        } else {
+            results
+        };
         let options = results
             .options
             .iter()
@@ -596,9 +606,11 @@ pub struct VoteResponse {
     /// Identificador da consulta votada.
     pub poll_id: Uuid,
     /// Identificador da opção escolhida.
-    pub option_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub option_id: Option<Uuid>,
     /// Identificador do estudante votante.
-    pub user_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<Uuid>,
     /// Instante do voto.
     pub voted_at: DateTime<Utc>,
 }
@@ -607,8 +619,8 @@ impl From<&PollVote> for VoteResponse {
         Self {
             id: v.id(),
             poll_id: v.poll_id(),
-            option_id: v.option_id(),
-            user_id: v.user_id(),
+            option_id: Some(v.option_id()),
+            user_id: Some(v.user_id()),
             voted_at: v.voted_at(),
         }
     }

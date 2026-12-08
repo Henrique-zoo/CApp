@@ -184,12 +184,15 @@ pub(crate) async fn create_poll(
         ));
     }
     if payload.vote_modality.as_deref().is_some_and(|value| {
-        !value.trim().is_empty() && !value.trim().eq_ignore_ascii_case("identified")
+        !matches!(
+            value.trim().to_lowercase().as_str(),
+            "" | "identified" | "secret"
+        )
     }) {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "unsupported_poll_modality",
-            "Esta consulta usa votação identificada.",
+            "Escolha voto identificado ou secreto.",
             None,
         ));
     }
@@ -315,6 +318,11 @@ pub(crate) async fn vote_poll(
         user_id: identity.user_id,
         voted_at: Utc::now(),
     };
+    let secret = PollRepository::find_by_id(&state.pg_database, poll_id)
+        .await
+        .map_err(PollApplicationError::from)
+        .map_err(map_poll_app_error)?
+        .is_some_and(|poll| poll.vote_modality() == "secret");
 
     let vote = commands::execute_vote_poll(
         &state.pg_database,
@@ -325,7 +333,12 @@ pub(crate) async fn vote_poll(
     .await
     .map_err(map_poll_app_error)?;
 
-    Ok((StatusCode::CREATED, Json(VoteResponse::from(&vote))))
+    let mut response = VoteResponse::from(&vote);
+    if secret {
+        response.option_id = None;
+        response.user_id = None;
+    }
+    Ok((StatusCode::CREATED, Json(response)))
 }
 
 /// Encerra antecipadamente uma consulta estudantil.

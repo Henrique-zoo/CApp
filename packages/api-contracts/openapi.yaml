@@ -7895,7 +7895,7 @@ components:
         voteModality:
           type: [string, "null"]
           enum: [identified, secret, null]
-          description: Modalidade de votação. A criação aceita identified. O valor secret é reservado.
+          description: Voto identificado registra a escolha da conta. Voto secreto registra a participação e incrementa somente o total da opção.
     VotePollRequest:
       type: object
       required: [optionId]
@@ -8011,7 +8011,7 @@ components:
           description: Identificador do gestor que encerrou a consulta ou null.
     VoteResponse:
       type: object
-      required: [id, pollId, optionId, userId, votedAt]
+      required: [id, pollId, votedAt]
       properties:
         id:
           type: string
@@ -8024,11 +8024,11 @@ components:
         optionId:
           type: string
           format: uuid
-          description: Identificador da opção escolhida.
+          description: Identificador da opção escolhida no voto identificado.
         userId:
           type: string
           format: uuid
-          description: Identificador do estudante votante.
+          description: Identificador do estudante no voto identificado.
         votedAt:
           type: string
           format: date-time

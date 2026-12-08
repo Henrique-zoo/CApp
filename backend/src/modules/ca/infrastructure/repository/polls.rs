@@ -291,22 +291,39 @@ impl PollRepository for PgDatabase {
     }
 
     async fn save_vote(&self, vote: &PollVote) -> Result<(), PollRepositoryError> {
-        let result = sqlx::query(
-            "INSERT INTO student_poll_vote (id, poll_id, option_id, user_id, voted_at) \
-             SELECT $1, p.id, $3, $4, $5 FROM student_poll AS p \
-             WHERE p.id = $2 AND p.status = 'open' FOR UPDATE OF p",
+        let result = sqlx::query_scalar::<_, bool>(
+            "WITH target AS MATERIALIZED (
+                 SELECT p.id, p.vote_modality FROM student_poll p
+                 JOIN student_poll_option o ON o.poll_id = p.id AND o.id = $3
+                 WHERE p.id = $2 AND p.status = 'open'
+                   AND p.starts_at <= $5 AND (p.ends_at IS NULL OR p.ends_at > $5)
+                 FOR UPDATE OF p
+             ), identified AS (
+                 INSERT INTO student_poll_vote (id, poll_id, option_id, user_id, voted_at)
+                 SELECT $1, id, $3, $4, $5 FROM target WHERE vote_modality = 'identified'
+                 RETURNING id
+             ), participation AS (
+                 INSERT INTO student_poll_secret_participation (poll_id, user_id)
+                 SELECT id, $4 FROM target WHERE vote_modality = 'secret' RETURNING poll_id
+             ), tally AS (
+                 INSERT INTO student_poll_secret_count (option_id, votes)
+                 SELECT $3, 1 FROM participation
+                 ON CONFLICT (option_id) DO UPDATE SET votes = student_poll_secret_count.votes + 1
+                 RETURNING option_id
+             )
+             SELECT EXISTS(SELECT 1 FROM identified) OR EXISTS(SELECT 1 FROM tally)",
         )
         .bind(vote.id())
         .bind(vote.poll_id())
         .bind(vote.option_id())
         .bind(vote.user_id())
         .bind(vote.voted_at())
-        .execute(&self.pool)
+        .fetch_one(&self.pool)
         .await;
 
         match result {
-            Ok(result) if result.rows_affected() == 0 => Err(PollRepositoryError::Closed),
-            Ok(_) => Ok(()),
+            Ok(false) => Err(PollRepositoryError::Closed),
+            Ok(true) => Ok(()),
             Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
                 Err(PollRepositoryError::DuplicateVote {
                     poll_id: vote.poll_id(),
@@ -323,7 +340,8 @@ impl PollRepository for PgDatabase {
         user_id: Uuid,
     ) -> Result<bool, PollRepositoryError> {
         let exists: Option<bool> = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM student_poll_vote WHERE poll_id = $1 AND user_id = $2)",
+            "SELECT EXISTS(SELECT 1 FROM student_poll_vote WHERE poll_id = $1 AND user_id = $2)
+                 OR EXISTS(SELECT 1 FROM student_poll_secret_participation WHERE poll_id = $1 AND user_id = $2)",
         )
         .bind(poll_id)
         .bind(user_id)
@@ -339,8 +357,13 @@ impl PollRepository for PgDatabase {
         poll_id: Uuid,
     ) -> Result<HashMap<Uuid, i64>, PollRepositoryError> {
         let rows: Vec<(Uuid, i64)> = sqlx::query_as(
-            "SELECT option_id, COUNT(*)::bigint AS count \
-             FROM student_poll_vote WHERE poll_id = $1 GROUP BY option_id",
+            "SELECT option_id, SUM(votes)::bigint FROM (
+                 SELECT option_id, COUNT(*)::bigint AS votes
+                 FROM student_poll_vote WHERE poll_id = $1 GROUP BY option_id
+                 UNION ALL
+                 SELECT count.option_id, count.votes FROM student_poll_secret_count count
+                 JOIN student_poll_option option ON option.id = count.option_id WHERE option.poll_id = $1
+             ) counts GROUP BY option_id",
         )
         .bind(poll_id)
         .fetch_all(&self.pool)
@@ -361,7 +384,9 @@ impl PollRepository for PgDatabase {
     ) -> Result<Vec<PollVote>, PollRepositoryError> {
         let rows: Vec<PollVoteRow> = sqlx::query_as(
             "SELECT id, poll_id, option_id, user_id, voted_at \
-             FROM student_poll_vote WHERE poll_id = $1 ORDER BY voted_at ASC",
+             FROM student_poll_vote WHERE poll_id = $1 AND EXISTS (
+                 SELECT 1 FROM student_poll p WHERE p.id = $1 AND p.vote_modality = 'identified'
+             ) ORDER BY voted_at ASC",
         )
         .bind(poll_id)
         .fetch_all(&self.pool)

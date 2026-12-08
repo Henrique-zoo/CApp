@@ -192,9 +192,6 @@ impl PollAuthorizationPort for PgDatabase {
         user_id: Uuid,
         poll: &StudentPoll,
     ) -> Result<bool, PollApplicationError> {
-        if poll.vote_modality() != "identified" {
-            return Ok(false);
-        }
         match poll.target_audience() {
             "all_students" => Ok(true),
             "represented_courses" => sqlx::query_scalar(

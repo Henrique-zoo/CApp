@@ -31,7 +31,7 @@ final class BackendStudentPolls implements StudentPollsGateway {
       'options': draft.options,
       'startsAt': draft.startsAt?.toUtc().toIso8601String(),
       'endsAt': draft.endsAt?.toUtc().toIso8601String(),
-      'voteModality': 'identified',
+      'voteModality': draft.secret ? 'secret' : 'identified',
       if (draft.representedCoursesOnly) 'targetAudience': 'represented_courses',
     }),
   );

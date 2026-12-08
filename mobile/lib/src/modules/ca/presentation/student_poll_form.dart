@@ -1,4 +1,4 @@
-/// Formulário para cadastrar uma enquete identificada.
+/// Formulário para cadastrar uma enquete.
 library;
 
 import 'package:flutter/material.dart';
@@ -24,6 +24,7 @@ class _StudentPollFormState extends State<StudentPollForm> {
   DateTime? _end;
   bool _saving = false;
   bool _representedCoursesOnly = false;
+  bool _secret = false;
   String? _error;
 
   List<String> get _options => _choices.text
@@ -74,6 +75,7 @@ class _StudentPollFormState extends State<StudentPollForm> {
         startsAt: _start,
         endsAt: end == null ? null : DateTime(end.year, end.month, end.day + 1),
         representedCoursesOnly: _representedCoursesOnly,
+        secret: _secret,
       ));
       if (mounted) Navigator.pop(context, true);
     } on StudentPollFailure catch (failure) {
@@ -165,6 +167,16 @@ class _StudentPollFormState extends State<StudentPollForm> {
               onChanged: _saving
                   ? null
                   : (value) => setState(() => _representedCoursesOnly = value),
+            ),
+            SwitchListTile(
+              title: const Text('Voto secreto'),
+              subtitle: const Text(
+                'A escolha entra apenas na contagem da opção.',
+              ),
+              value: _secret,
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() => _secret = value),
             ),
             ListTile(
               title: const Text('Último dia para votar'),
