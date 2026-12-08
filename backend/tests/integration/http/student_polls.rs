@@ -646,5 +646,54 @@ async fn test_academic_center_student_polls_complete_lifecycle() {
             .unwrap();
     assert_eq!(identified, 0);
 
+    let (status, proposal) = request(
+        &app,
+        "POST",
+        &polls_path,
+        &jwt_a,
+        Some(json!({"title": "Discussão sem enquete", "options": [],
+            "discussionAudience": "represented_courses", "targetAudience": "all_students"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{proposal}");
+    let discussion_id = proposal["id"].as_str().unwrap();
+    assert_eq!(proposal["options"], json!([]));
+    let discussion = format!("{polls_path}/{discussion_id}/discussion");
+    let (status, _) = request(
+        &app,
+        "POST",
+        &discussion,
+        &jwt_b,
+        Some(json!({"body": "Mensagem fora do público"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = request(
+        &app,
+        "POST",
+        &format!("{polls_path}/{discussion_id}/close"),
+        &jwt_a,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = request(
+        &app,
+        "POST",
+        &discussion,
+        &jwt_a,
+        Some(json!({"body": "A discussão continua depois do encerramento."})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, messages) = request(&app, "GET", &discussion, &jwt_a, None).await;
+    assert_eq!(status, StatusCode::OK, "{messages}");
+    assert_eq!(
+        messages[0]["body"],
+        "A discussão continua depois do encerramento."
+    );
+    let (status, _) = request(&app, "GET", &discussion, &jwt_b, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
     database.close().await;
 }

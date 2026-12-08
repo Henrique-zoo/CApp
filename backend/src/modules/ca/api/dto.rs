@@ -479,6 +479,8 @@ pub struct CreatePollRequest {
     /// Modalidade de votação ('identified' ou 'secret', padrão: 'identified').
     #[serde(default)]
     pub vote_modality: Option<String>,
+    /// Ativa a discussão para o público informado.
+    pub discussion_audience: Option<String>,
 }
 /// Corpo da requisição para registrar um voto na enquete.
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -531,6 +533,9 @@ pub struct PollResponse {
     pub target_audience: String,
     /// Modalidade de voto ('identified' ou 'secret').
     pub vote_modality: String,
+    /// Público da discussão quando ela está habilitada.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discussion_audience: Option<String>,
     /// Início do período de votação.
     pub starts_at: DateTime<Utc>,
     /// Término do período de votação (se definido).
@@ -583,6 +588,7 @@ impl PollResponse {
             description: poll.description().map(str::to_string),
             target_audience: poll.target_audience().to_string(),
             vote_modality: poll.vote_modality().to_string(),
+            discussion_audience: poll.discussion_audience().map(str::to_owned),
             starts_at: poll.starts_at(),
             ends_at: poll.ends_at(),
             status: poll.status().to_string(),

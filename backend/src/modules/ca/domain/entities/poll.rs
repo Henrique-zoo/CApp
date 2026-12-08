@@ -358,6 +358,7 @@ pub struct StudentPoll {
     description: Option<String>,
     target_audience: String,
     vote_modality: String,
+    discussion_audience: Option<String>,
     starts_at: DateTime<Utc>,
     ends_at: Option<DateTime<Utc>>,
     status: PollStatus,
@@ -382,9 +383,39 @@ impl StudentPoll {
         target_audience: Option<String>,
         vote_modality: Option<String>,
     ) -> Result<Self, PollError> {
+        Self::new_configured(
+            academic_center_id,
+            created_by_id,
+            title,
+            description,
+            raw_options,
+            starts_at,
+            ends_at,
+            target_audience,
+            vote_modality,
+            None,
+        )
+    }
+
+    /// Cria uma consulta com discussão opcional e enquete quando há opções.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_configured(
+        academic_center_id: Uuid,
+        created_by_id: Uuid,
+        title: String,
+        description: Option<String>,
+        raw_options: Vec<String>,
+        starts_at: DateTime<Utc>,
+        ends_at: Option<DateTime<Utc>>,
+        target_audience: Option<String>,
+        vote_modality: Option<String>,
+        discussion_audience: Option<String>,
+    ) -> Result<Self, PollError> {
         rules::validate_poll_title(&title)?;
         rules::validate_poll_description(description.as_deref())?;
-        rules::validate_poll_options(&raw_options)?;
+        if discussion_audience.is_none() || !raw_options.is_empty() {
+            rules::validate_poll_options(&raw_options)?;
+        }
         rules::validate_poll_period(starts_at, ends_at)?;
 
         let poll_id = Uuid::new_v4();
@@ -416,6 +447,7 @@ impl StudentPoll {
                 .filter(|d| !d.is_empty()),
             target_audience: audience,
             vote_modality: modality,
+            discussion_audience,
             starts_at,
             ends_at,
             status: PollStatus::Open,
@@ -464,6 +496,7 @@ impl StudentPoll {
                 .filter(|d| !d.is_empty()),
             target_audience: target_audience.trim().to_string(),
             vote_modality: vote_modality.trim().to_string(),
+            discussion_audience: None,
             starts_at,
             ends_at,
             status,
@@ -587,6 +620,17 @@ impl StudentPoll {
     /// Modalidade da votação ('identified' ou 'secret').
     pub fn vote_modality(&self) -> &str {
         &self.vote_modality
+    }
+
+    /// Público autorizado a discutir a proposta.
+    pub fn discussion_audience(&self) -> Option<&str> {
+        self.discussion_audience.as_deref()
+    }
+
+    /// Restaura o público de discussão armazenado.
+    pub fn with_discussion_audience(mut self, audience: Option<String>) -> Self {
+        self.discussion_audience = audience;
+        self
     }
 
     /// Início do período de votação da consulta.

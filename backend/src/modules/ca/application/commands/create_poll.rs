@@ -32,6 +32,8 @@ pub struct CreatePollCommand {
     pub target_audience: Option<String>,
     /// Modalidade de voto ('identified' ou 'secret').
     pub vote_modality: Option<String>,
+    /// Público da discussão, independente do voto.
+    pub discussion_audience: Option<String>,
 }
 
 /// Executa o caso de uso de criação de consulta estudantil.
@@ -67,7 +69,7 @@ where
         });
     }
 
-    let poll = StudentPoll::new(
+    let poll = StudentPoll::new_configured(
         cmd.academic_center_id,
         cmd.created_by_id,
         cmd.title,
@@ -77,6 +79,7 @@ where
         cmd.ends_at,
         cmd.target_audience,
         cmd.vote_modality,
+        cmd.discussion_audience,
     )?;
 
     poll_repo.save(&poll).await?;

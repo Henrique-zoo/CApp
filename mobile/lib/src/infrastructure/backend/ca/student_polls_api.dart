@@ -46,4 +46,17 @@ final class StudentPollsApi {
         '${_path(center, poll)}/close',
         options: _authenticated(),
       )).data!;
+
+  Future<List<dynamic>> discussion(UuidValue center, UuidValue poll) async =>
+      (await _dio.get<List<dynamic>>(
+        '${_path(center, poll)}/discussion',
+        options: _authenticated(),
+      )).data!;
+
+  Future<void> discuss(UuidValue center, UuidValue poll, String body) =>
+      _dio.post<void>(
+        '${_path(center, poll)}/discussion',
+        data: {'body': body},
+        options: _authenticated(),
+      );
 }

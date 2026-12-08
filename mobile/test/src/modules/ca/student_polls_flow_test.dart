@@ -19,6 +19,7 @@ void main() {
     var created = false;
     var voted = false;
     var closed = false;
+    final messages = <Map<String, String>>[];
 
     Map<String, Object?> response() => {
       'id': poll,
@@ -27,6 +28,7 @@ void main() {
       'voteModality': 'identified',
       'targetAudience': 'represented_courses',
       'eligibleToVote': true,
+      'discussionAudience': 'all_students',
       'startsAt': '2020-01-01T00:00:00Z',
       'endsAt': null,
       'status': closed ? 'closed' : 'open',
@@ -61,6 +63,18 @@ void main() {
         if (options.method == 'POST' && options.path == '$root/$poll/close') {
           closed = true;
           return jsonTestResponse(response());
+        }
+        if (options.method == 'GET' &&
+            options.path == '$root/$poll/discussion') {
+          return jsonTestResponse(messages);
+        }
+        if (options.method == 'POST' &&
+            options.path == '$root/$poll/discussion') {
+          messages.add({
+            'author': 'Estudante',
+            'body': options.data['body'] as String,
+          });
+          return jsonTestResponse({}, status: 201);
         }
         throw StateError('Rota inesperada: ${options.path}');
       }),
@@ -120,5 +134,14 @@ void main() {
     await tester.tap(find.text('Encerrar'));
     await tester.pumpAndSettle();
     expect(find.text('Total de votos registrados: 1'), findsOneWidget);
+    await tester.tap(find.text('Abrir discussão'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField),
+      'Vamos discutir os próximos passos.',
+    );
+    await tester.tap(find.byTooltip('Enviar mensagem'));
+    await tester.pumpAndSettle();
+    expect(find.text('Vamos discutir os próximos passos.'), findsOneWidget);
   });
 }

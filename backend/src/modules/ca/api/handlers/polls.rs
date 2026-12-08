@@ -33,7 +33,11 @@ use crate::{
     },
 };
 
-async fn ensure_poll_center(state: &AppState, ca_id: Uuid, institution_id: Uuid) -> ApiResult<()> {
+pub(super) async fn ensure_poll_center(
+    state: &AppState,
+    ca_id: Uuid,
+    institution_id: Uuid,
+) -> ApiResult<()> {
     AcademicCenterRepository::find_by_id(&state.pg_database, ca_id)
         .await
         .map_err(|_| ApiError::internal_server_error())?
@@ -183,6 +187,18 @@ pub(crate) async fn create_poll(
             None,
         ));
     }
+    let discussion = payload.discussion_audience.as_deref().map(str::trim);
+    if !matches!(
+        discussion,
+        None | Some("all_students" | "represented_courses")
+    ) {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "unsupported_discussion_audience",
+            "Escolha o público da discussão.",
+            None,
+        ));
+    }
     if payload.vote_modality.as_deref().is_some_and(|value| {
         !matches!(
             value.trim().to_lowercase().as_str(),
@@ -209,6 +225,7 @@ pub(crate) async fn create_poll(
         ends_at: payload.ends_at,
         target_audience: payload.target_audience,
         vote_modality: payload.vote_modality,
+        discussion_audience: discussion.map(str::to_owned),
     };
 
     let poll = commands::execute_create_poll(

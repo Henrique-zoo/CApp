@@ -2183,6 +2183,69 @@ paths:
         "404":
           description: Documento ou CA indisponível na instituição da conta.
 
+  /academic-centers/{id}/polls/{pollId}/discussion:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: pollId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: listStudentPollDiscussion
+      tags: [Consultas e Enquetes]
+      summary: Lê as cem mensagens mais recentes desta discussão
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      responses:
+        "200":
+          description: Mensagens, da mais recente para a mais antiga.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, author, body, createdAt]
+                  properties:
+                    id: {type: string, format: uuid}
+                    author: {type: string}
+                    body: {type: string}
+                    createdAt: {type: string, format: date-time}
+        "403":
+          description: Conta fora do público da discussão.
+        "404":
+          description: Discussão ou Centro Acadêmico indisponível.
+    post:
+      operationId: postStudentPollDiscussionMessage
+      tags: [Consultas e Enquetes]
+      summary: Publica uma mensagem na discussão de uma proposta
+      description: O encerramento da consulta mantém a discussão acessível a seu público.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: {type: string, minLength: 1, maxLength: 1000}
+      responses:
+        "201":
+          description: Mensagem publicada.
+        "403":
+          description: Conta fora do público da discussão.
+        "404":
+          description: Discussão ou Centro Acadêmico indisponível.
+        "422":
+          description: Mensagem inválida.
+
   /academic-centers/{id}/roles:
     post:
       operationId: createAcademicCenterRole
@@ -7875,12 +7938,11 @@ components:
           description: Descrição ou texto da proposta.
         options:
           type: array
-          minItems: 2
           items:
             type: string
             minLength: 1
             maxLength: 255
-          description: Opções de voto disponíveis na consulta.
+          description: Duas ou mais opções de voto, ou uma lista vazia para uma proposta com discussão habilitada.
         startsAt:
           type: [string, "null"]
           format: date-time
@@ -7896,6 +7958,10 @@ components:
           type: [string, "null"]
           enum: [identified, secret, null]
           description: Voto identificado registra a escolha da conta. Voto secreto registra a participação e incrementa somente o total da opção.
+        discussionAudience:
+          type: [string, "null"]
+          enum: [all_students, represented_courses, null]
+          description: Público da discussão, definido independentemente do público de votação.
     VotePollRequest:
       type: object
       required: [optionId]
@@ -7988,6 +8054,10 @@ components:
         eligibleToVote:
           type: boolean
           description: Indica se a conta integra o público acadêmico da consulta. Incluído nos detalhes.
+        discussionAudience:
+          type: string
+          enum: [all_students, represented_courses]
+          description: Público da discussão quando está habilitada.
         options:
           type: array
           items:

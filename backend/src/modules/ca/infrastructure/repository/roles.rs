@@ -194,8 +194,24 @@ impl PollAuthorizationPort for PgDatabase {
     ) -> Result<bool, PollApplicationError> {
         match poll.target_audience() {
             "all_students" => Ok(true),
-            "represented_courses" => sqlx::query_scalar(
-                "SELECT EXISTS (
+            "represented_courses" => self
+                .student_in_represented_courses(poll.academic_center_id(), user_id)
+                .await
+                .map_err(|error| PollApplicationError::Repository(error.to_string())),
+            _ => Ok(false),
+        }
+    }
+}
+
+impl PgDatabase {
+    /// Verifica se o curso institucional da conta é representado no CA.
+    pub async fn student_in_represented_courses(
+        &self,
+        center: Uuid,
+        user: Uuid,
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (
                     SELECT 1 FROM academic_center_course course
                     JOIN academic_center c ON c.id = course.academic_center_id
                     JOIN institution i ON i.id = c.institution_id
@@ -207,14 +223,11 @@ impl PollAuthorizationPort for PgDatabase {
                       AND v.microsoft_student_group_id = i.microsoft_student_group_id
                       AND v.checked_at <= now() AND v.expires_at > now()
                 )",
-            )
-            .bind(poll.academic_center_id())
-            .bind(user_id)
-            .fetch_one(&self.pool)
-            .await
-            .map_err(|error| PollApplicationError::Repository(error.to_string())),
-            _ => Ok(false),
-        }
+        )
+        .bind(center)
+        .bind(user)
+        .fetch_one(&self.pool)
+        .await
     }
 }
 

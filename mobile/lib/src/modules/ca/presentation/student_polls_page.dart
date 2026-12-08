@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../application/student_polls.dart';
+import 'poll_discussion_page.dart';
 import 'student_poll_form.dart';
 
 /// Ponto de entrada para as consultas do Centro Acadêmico selecionado.
@@ -109,6 +110,11 @@ bool _ended(StudentPoll poll, DateTime now) =>
     poll.closed || (poll.endsAt != null && !now.isBefore(poll.endsAt!));
 
 String _status(StudentPoll poll, DateTime now) {
+  if (poll.options.isEmpty) {
+    if (_ended(poll, now)) return 'Consulta encerrada';
+    if (now.isBefore(poll.startsAt)) return 'Consulta agendada';
+    return 'Discussão disponível';
+  }
   if (_ended(poll, now)) return 'Votação encerrada';
   if (now.isBefore(poll.startsAt)) return 'Votação agendada';
   return 'Votação aberta';
@@ -156,13 +162,15 @@ class _PollDetailsState extends State<_PollDetails> {
     });
   }
 
-  Future<void> _close() async {
+  Future<void> _close({required bool hasVoting}) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Encerrar votação?'),
-        content: const Text(
-          'O resultado será exibido e a consulta deixará de receber votos.',
+        title: Text(hasVoting ? 'Encerrar votação?' : 'Encerrar consulta?'),
+        content: Text(
+          hasVoting
+              ? 'O resultado será exibido e a consulta deixará de receber votos.'
+              : 'A discussão continuará disponível para seu público.',
         ),
         actions: [
           TextButton(
@@ -221,9 +229,11 @@ class _PollDetailsState extends State<_PollDetails> {
         final poll = snapshot.requireData;
         final now = DateTime.now();
         final ended = _ended(poll, now);
+        final hasVoting = poll.options.isNotEmpty;
         final voted = poll.hasVoted || _voted;
         final canVote =
             widget.isStudent &&
+            hasVoting &&
             poll.eligibleToVote &&
             !voted &&
             !ended &&
@@ -239,8 +249,9 @@ class _PollDetailsState extends State<_PollDetails> {
                 child: Text(description),
               ),
             Text(_status(poll, now)),
-            Text(poll.identified ? 'Voto identificado' : 'Voto secreto'),
-            if (poll.representedCoursesOnly)
+            if (hasVoting)
+              Text(poll.identified ? 'Voto identificado' : 'Voto secreto'),
+            if (hasVoting && poll.representedCoursesOnly)
               const Text(
                 'Votação para estudantes dos cursos representados pelo CA.',
               ),
@@ -252,11 +263,35 @@ class _PollDetailsState extends State<_PollDetails> {
               ),
             const SizedBox(height: 16),
             if (voted) const Text('Seu voto está registrado.'),
-            if (widget.isStudent && !poll.eligibleToVote && !ended && !voted)
+            if (hasVoting &&
+                widget.isStudent &&
+                !poll.eligibleToVote &&
+                !ended &&
+                !voted)
               const Text(
                 'Seu vínculo acadêmico está fora do público desta consulta.',
               ),
-            if (ended) Text('Total de votos registrados: ${poll.totalVotes}'),
+            if (hasVoting && ended)
+              Text('Total de votos registrados: ${poll.totalVotes}'),
+            if (poll.discussionAudience != null)
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => PollDiscussionPage(
+                      load: () => widget.gateway.discussion(
+                        widget.center,
+                        widget.pollId,
+                      ),
+                      send: (message) => widget.gateway.discuss(
+                        widget.center,
+                        widget.pollId,
+                        message,
+                      ),
+                    ),
+                  ),
+                ),
+                child: const Text('Abrir discussão'),
+              ),
             RadioGroup<UuidValue>(
               groupValue: _option,
               onChanged: (value) => setState(() => _option = value),
@@ -288,8 +323,12 @@ class _PollDetailsState extends State<_PollDetails> {
               ),
             if (widget.canManage && !poll.closed)
               OutlinedButton(
-                onPressed: _saving ? null : () => _run(_close),
-                child: const Text('Encerrar votação'),
+                onPressed: _saving
+                    ? null
+                    : () => _run(() => _close(hasVoting: hasVoting)),
+                child: Text(
+                  hasVoting ? 'Encerrar votação' : 'Encerrar consulta',
+                ),
               ),
             if (_error case final error?)
               Text(

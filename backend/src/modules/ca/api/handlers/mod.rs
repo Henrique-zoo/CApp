@@ -5,6 +5,7 @@
 
 mod catalog;
 mod mandates;
+mod poll_discussion;
 mod polls;
 
 pub(super) use catalog::{
@@ -17,4 +18,5 @@ pub use mandates::{
     list_mandates, transition_mandate,
 };
 pub(crate) use mandates::{archive_role, create_role, management_options, update_role_capacity};
+pub(crate) use poll_discussion::{list_discussion, post_discussion_message};
 pub(crate) use polls::{close_poll, create_poll, get_poll, list_polls, vote_poll};

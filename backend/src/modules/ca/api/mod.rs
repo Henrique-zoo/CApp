@@ -140,6 +140,10 @@ pub fn router() -> Router<AppState> {
             post(handlers::close_poll),
         )
         .route(
+            "/api/v1/academic-centers/{academic_center_id}/polls/{poll_id}/discussion",
+            get(handlers::list_discussion).post(handlers::post_discussion_message),
+        )
+        .route(
             "/academic-centers/{academic_center_id}/polls",
             post(handlers::create_poll).get(handlers::list_polls),
         )
@@ -154,5 +158,9 @@ pub fn router() -> Router<AppState> {
         .route(
             "/academic-centers/{academic_center_id}/polls/{poll_id}/close",
             post(handlers::close_poll),
+        )
+        .route(
+            "/academic-centers/{academic_center_id}/polls/{poll_id}/discussion",
+            get(handlers::list_discussion).post(handlers::post_discussion_message),
         )
 }

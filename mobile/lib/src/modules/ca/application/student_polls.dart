@@ -18,6 +18,7 @@ typedef StudentPoll = ({
   bool hasVoted,
   bool eligibleToVote,
   bool representedCoursesOnly,
+  String? discussionAudience,
   int totalVotes,
   List<StudentPollOption> options,
 });
@@ -31,7 +32,10 @@ typedef StudentPollDraft = ({
   DateTime? endsAt,
   bool representedCoursesOnly,
   bool secret,
+  String? discussionAudience,
 });
+
+typedef StudentPollMessage = ({String author, String body});
 
 /// Operações disponíveis nas consultas do CA.
 abstract interface class StudentPollsGateway {
@@ -40,6 +44,8 @@ abstract interface class StudentPollsGateway {
   Future<void> create(UuidValue center, StudentPollDraft draft);
   Future<void> vote(UuidValue center, UuidValue poll, UuidValue option);
   Future<StudentPoll> close(UuidValue center, UuidValue poll);
+  Future<List<StudentPollMessage>> discussion(UuidValue center, UuidValue poll);
+  Future<void> discuss(UuidValue center, UuidValue poll, String body);
 }
 
 /// Diagnóstico apresentado sem expor a resposta técnica do servidor.

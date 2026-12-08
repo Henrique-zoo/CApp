@@ -33,6 +33,7 @@ final class BackendStudentPolls implements StudentPollsGateway {
       'endsAt': draft.endsAt?.toUtc().toIso8601String(),
       'voteModality': draft.secret ? 'secret' : 'identified',
       if (draft.representedCoursesOnly) 'targetAudience': 'represented_courses',
+      'discussionAudience': ?draft.discussionAudience,
     }),
   );
 
@@ -43,6 +44,24 @@ final class BackendStudentPolls implements StudentPollsGateway {
   @override
   Future<StudentPoll> close(UuidValue center, UuidValue poll) =>
       _request(() async => _poll(await _api.close(center, poll)));
+
+  @override
+  Future<List<StudentPollMessage>> discussion(
+    UuidValue center,
+    UuidValue poll,
+  ) => _request(
+    () async => [
+      for (final row in (await _api.discussion(
+        center,
+        poll,
+      )).cast<Map<String, dynamic>>())
+        (author: row['author'] as String, body: row['body'] as String),
+    ],
+  );
+
+  @override
+  Future<void> discuss(UuidValue center, UuidValue poll, String body) =>
+      _request(() => _api.discuss(center, poll, body));
 
   StudentPoll _poll(Map<String, dynamic> data) => (
     id: UuidValue.withFormatValidation(data['id'] as String),
@@ -58,6 +77,7 @@ final class BackendStudentPolls implements StudentPollsGateway {
     hasVoted: data['hasVoted'] == true,
     eligibleToVote: data['eligibleToVote'] != false,
     representedCoursesOnly: data['targetAudience'] == 'represented_courses',
+    discussionAudience: data['discussionAudience'] as String?,
     totalVotes: data['totalVotes'] as int,
     options: [
       for (final option
@@ -83,6 +103,9 @@ final class BackendStudentPolls implements StudentPollsGateway {
         ),
         'student_not_eligible' => const StudentPollFailure(
           'Seu vínculo acadêmico não permite votar nesta consulta.',
+        ),
+        'discussion_forbidden' => const StudentPollFailure(
+          'Seu vínculo acadêmico está fora do público da discussão.',
         ),
         'user_not_permitted_in_ca' => const StudentPollFailure(
           'Sua conta não tem permissão para gerenciar esta consulta.',
