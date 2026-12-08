@@ -54,8 +54,9 @@ class _DemandNotificationsPageState extends State<DemandNotificationsPage> {
         try {
           await current.markNotificationRead(notification.id);
         } on Exception {
-          if (mounted)
+          if (mounted) {
             _showFailure('Não foi possível marcar a notificação como lida.');
+          }
         }
       }
       if (!mounted) return;
@@ -69,10 +70,11 @@ class _DemandNotificationsPageState extends State<DemandNotificationsPage> {
       );
       if (mounted) _refresh();
     } on Exception {
-      if (mounted)
+      if (mounted) {
         _showFailure(
           'Não foi possível abrir o CA da demanda. Tente novamente.',
         );
+      }
     } finally {
       temporary?.dispose();
       if (mounted) setState(() => _opening = false);
