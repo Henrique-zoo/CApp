@@ -124,6 +124,7 @@ class _StudentPollFormState extends State<StudentPollForm> {
                   ? 'Informe um título.'
                   : null,
             ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: _description,
               enabled: !_saving,
@@ -159,6 +160,7 @@ class _StudentPollFormState extends State<StudentPollForm> {
                       : null;
                 },
               ),
+            const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               initialValue: _discussion,
               decoration: const InputDecoration(
@@ -182,11 +184,13 @@ class _StudentPollFormState extends State<StudentPollForm> {
                   ? null
                   : (value) => setState(() => _discussion = value!),
             ),
+            const SizedBox(height: 12),
             _viewAudience(
               'Público de acesso',
               _restrictedAccess,
               (value) => setState(() => _restrictedAccess = value),
             ),
+            const SizedBox(height: 12),
             if (_voting)
               _viewAudience(
                 'Público dos resultados',
@@ -198,7 +202,7 @@ class _StudentPollFormState extends State<StudentPollForm> {
               subtitle: Text(
                 _start == null
                     ? 'Ao cadastrar'
-                    : dates.formatShortDate(_start!),
+                    : dates.formatCompactDate(_start!),
               ),
               trailing: _start == null
                   ? null
@@ -239,7 +243,7 @@ class _StudentPollFormState extends State<StudentPollForm> {
                 _voting ? 'Último dia para votar' : 'Prazo da consulta',
               ),
               subtitle: Text(
-                _end == null ? 'Sem prazo' : dates.formatShortDate(_end!),
+                _end == null ? 'Sem prazo' : dates.formatCompactDate(_end!),
               ),
               trailing: _end == null
                   ? null

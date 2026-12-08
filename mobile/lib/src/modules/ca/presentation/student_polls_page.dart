@@ -255,10 +255,10 @@ class _PollDetailsState extends State<_PollDetails> {
               const Text(
                 'Votação para estudantes dos cursos representados pelo CA.',
               ),
-            Text('Início em ${dates.formatShortDate(poll.startsAt)}'),
+            Text('Início em ${dates.formatCompactDate(poll.startsAt)}'),
             if (poll.endsAt case final end?)
               Text(
-                'Fim em ${dates.formatShortDate(end)} às '
+                'Fim em ${dates.formatCompactDate(end)} às '
                 '${dates.formatTimeOfDay(TimeOfDay.fromDateTime(end))}',
               ),
             const SizedBox(height: 16),
