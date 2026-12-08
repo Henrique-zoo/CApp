@@ -426,6 +426,10 @@ impl From<PollRepositoryError> for PollApplicationError {
             PollRepositoryError::Conflict(msg) => Self::InvalidPollDates(msg),
             PollRepositoryError::NotFound(msg) => Self::Repository(msg),
             PollRepositoryError::Internal(msg) => Self::Repository(msg),
+            PollRepositoryError::Closed => Self::PollClosed,
+            PollRepositoryError::DuplicateVote { poll_id, user_id } => {
+                Self::DuplicateVote { poll_id, user_id }
+            }
         }
     }
 }

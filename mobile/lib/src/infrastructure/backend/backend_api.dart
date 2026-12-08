@@ -34,6 +34,7 @@ import 'auth/firebase_bearer_interceptor.dart';
 import 'auth/firebase_app_check_interceptor.dart';
 import 'ca/academic_center_creation_api.dart';
 import 'ca/academic_center_mandates_api.dart';
+import 'ca/student_polls_api.dart';
 import 'demands/demands.dart';
 import 'elections/ballot_api.dart';
 import 'elections/registration_api.dart';
@@ -138,6 +139,8 @@ final class BackendApi {
   /// Consulta o mandato vigente e a composição da gestão de um CA.
   late final AcademicCenterMandatesApi academicCenterMandates =
       AcademicCenterMandatesApi(_dio);
+
+  late final StudentPollsApi studentPolls = StudentPollsApi(_dio);
 
   /// Consulta e criação de notícias de um CA.
   late final NewsApi news = NewsApi(_dio);

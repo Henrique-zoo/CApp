@@ -426,6 +426,14 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
               mandateHistory: (_) => MandateHistoryPage(
                 load: () => dependencies.mandateHistoryFor(center.id),
               ),
+              studentPolls: (_) => StudentPollsPage(
+                gateway: dependencies.studentPolls,
+                center: center.id,
+                isStudent: student != null,
+                canManage: center.permissions.contains(
+                  'governance:create_polls',
+                ),
+              ),
               materials: materials == null
                   ? null
                   : (_) => MaterialsPage(

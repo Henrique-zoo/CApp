@@ -356,6 +356,7 @@ async fn test_academic_center_student_polls_complete_lifecycle() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body_detail["id"], poll_id.to_string());
     assert_eq!(body_detail["totalVotes"], 0);
+    assert_eq!(body_detail["hasVoted"], false);
 
     // -----------------------------------------------------------------------
     // 9. Cenário: Estudante A registra voto na Opção 1 (201 Created)
@@ -374,6 +375,16 @@ async fn test_academic_center_student_polls_complete_lifecycle() {
     assert_eq!(body_vote_a["pollId"], poll_id.to_string());
     assert_eq!(body_vote_a["optionId"], opt_1_id.to_string());
     assert_eq!(body_vote_a["userId"], user_a_id.to_string());
+    let (status, recorded) = request(
+        &app,
+        "GET",
+        &format!("/api/v1/academic-centers/{caer_id}/polls/{poll_id}"),
+        &jwt_a,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{recorded}");
+    assert_eq!(recorded["hasVoted"], true);
 
     // -----------------------------------------------------------------------
     // 10. Cenário: Estudante B registra voto na Opção 2 (201 Created)

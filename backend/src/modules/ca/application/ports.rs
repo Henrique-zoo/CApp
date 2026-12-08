@@ -273,6 +273,15 @@ pub enum PollRepositoryError {
     Conflict(String),
     /// Recurso não encontrado no repositório.
     NotFound(String),
+    /// A consulta foi encerrada antes da gravação.
+    Closed,
+    /// Um voto concorrente da mesma conta já foi confirmado.
+    DuplicateVote {
+        /// Consulta em que a conta já votou.
+        poll_id: Uuid,
+        /// Conta que já registrou voto.
+        user_id: Uuid,
+    },
 }
 impl fmt::Display for PollRepositoryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -280,6 +289,8 @@ impl fmt::Display for PollRepositoryError {
             Self::Internal(msg) => write!(f, "falha no repositório de enquetes: {msg}"),
             Self::Conflict(msg) => write!(f, "conflito no repositório de enquetes: {msg}"),
             Self::NotFound(msg) => write!(f, "não encontrado no repositório de enquetes: {msg}"),
+            Self::Closed => f.write_str("consulta encerrada"),
+            Self::DuplicateVote { .. } => f.write_str("voto duplicado"),
         }
     }
 }

@@ -539,6 +539,9 @@ pub struct PollResponse {
     pub status: String,
     /// Total de votos depositados na consulta.
     pub total_votes: i64,
+    /// Indica se a própria conta já votou. Incluído ao consultar os detalhes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_voted: Option<bool>,
     /// Opções de voto e apuração de resultados.
     pub options: Vec<PollOptionResponse>,
     /// Instante de criação da consulta.
@@ -571,6 +574,7 @@ impl PollResponse {
             ends_at: poll.ends_at(),
             status: poll.status().to_string(),
             total_votes: results.total_votes,
+            has_voted: None,
             options,
             created_at: poll.created_at(),
             updated_at: poll.updated_at(),

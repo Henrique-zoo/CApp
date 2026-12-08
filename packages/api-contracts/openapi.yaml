@@ -7553,6 +7553,9 @@ components:
           type: integer
           format: int64
           description: Total de votos apurados.
+        hasVoted:
+          type: boolean
+          description: Indica se a própria conta já votou. Incluído ao consultar os detalhes.
         options:
           type: array
           items:

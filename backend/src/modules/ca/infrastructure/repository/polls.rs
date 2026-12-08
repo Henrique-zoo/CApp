@@ -293,7 +293,8 @@ impl PollRepository for PgDatabase {
     async fn save_vote(&self, vote: &PollVote) -> Result<(), PollRepositoryError> {
         let result = sqlx::query(
             "INSERT INTO student_poll_vote (id, poll_id, option_id, user_id, voted_at) \
-             VALUES ($1, $2, $3, $4, $5)",
+             SELECT $1, p.id, $3, $4, $5 FROM student_poll AS p \
+             WHERE p.id = $2 AND p.status = 'open' FOR UPDATE OF p",
         )
         .bind(vote.id())
         .bind(vote.poll_id())
@@ -304,9 +305,13 @@ impl PollRepository for PgDatabase {
         .await;
 
         match result {
+            Ok(result) if result.rows_affected() == 0 => Err(PollRepositoryError::Closed),
             Ok(_) => Ok(()),
             Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
-                Err(PollRepositoryError::Conflict("duplicate vote".to_string()))
+                Err(PollRepositoryError::DuplicateVote {
+                    poll_id: vote.poll_id(),
+                    user_id: vote.user_id(),
+                })
             }
             Err(e) => Err(PollRepositoryError::Internal(e.to_string())),
         }
@@ -372,9 +377,9 @@ impl PollRepository for PgDatabase {
         closed_by_id: Uuid,
         closed_at: DateTime<Utc>,
     ) -> Result<StudentPoll, PollRepositoryError> {
-        sqlx::query(
+        let update = sqlx::query(
             "UPDATE student_poll SET status = 'closed', closed_at = GREATEST(created_at, $2), closed_by_id = $3, updated_at = GREATEST(created_at, $2) \
-             WHERE id = $1",
+             WHERE id = $1 AND status = 'open'",
         )
         .bind(poll_id)
         .bind(closed_at)
@@ -382,6 +387,10 @@ impl PollRepository for PgDatabase {
         .execute(&self.pool)
         .await
         .map_err(|e| PollRepositoryError::Internal(e.to_string()))?;
+
+        if update.rows_affected() == 0 {
+            return Err(PollRepositoryError::Closed);
+        }
 
         PollRepository::find_by_id(self, poll_id)
             .await?
@@ -433,7 +442,10 @@ impl PollRepository for InMemoryPollRepository {
             .iter()
             .any(|v| v.poll_id() == vote.poll_id() && v.user_id() == vote.user_id())
         {
-            return Err(PollRepositoryError::Conflict("duplicate vote".to_string()));
+            return Err(PollRepositoryError::DuplicateVote {
+                poll_id: vote.poll_id(),
+                user_id: vote.user_id(),
+            });
         }
         votes.push(vote.clone());
         Ok(())

@@ -24,16 +24,23 @@ use crate::{
             application::{
                 commands::{self, ClosePollCommand, CreatePollCommand, VotePollCommand},
                 error::PollApplicationError,
-                ports::PollRepository,
+                ports::{AcademicCenterRepository, PollRepository},
                 queries::{self, GetPollQuery, ListPollsQuery},
             },
             domain::entities::PollError,
         },
-        identity::{
-            api::extractors::AuthenticatedInstitutionalIdentity, application::ports::UserRepository,
-        },
+        identity::api::extractors::AuthenticatedInstitutionalIdentity,
     },
 };
+
+async fn ensure_poll_center(state: &AppState, ca_id: Uuid, institution_id: Uuid) -> ApiResult<()> {
+    AcademicCenterRepository::find_by_id(&state.pg_database, ca_id)
+        .await
+        .map_err(|_| ApiError::internal_server_error())?
+        .filter(|center| center.institution_id() == institution_id)
+        .map(|_| ())
+        .ok_or_else(|| map_poll_app_error(PollApplicationError::AcademicCenterNotFound(ca_id)))
+}
 
 /// Converte erros da aplicação de consultas em [`ApiError`] com status e código adequados.
 fn map_poll_app_error(err: PollApplicationError) -> ApiError {
@@ -162,18 +169,14 @@ pub(crate) async fn create_poll(
     Path(academic_center_id): Path<Uuid>,
     Json(payload): Json<CreatePollRequest>,
 ) -> ApiResult<(StatusCode, Json<PollResponse>)> {
-    let user = state
-        .pg_database
-        .get_by_firebase_uid(&identity.0.firebase_uid)
-        .await
-        .map_err(|_| ApiError::internal_server_error())?
-        .ok_or_else(ApiError::unauthorized)?;
+    let identity = identity.into_inner();
+    ensure_poll_center(&state, academic_center_id, identity.institution_id).await?;
 
     let starts_at = payload.starts_at.unwrap_or_else(Utc::now);
 
     let cmd = CreatePollCommand {
         academic_center_id,
-        created_by_id: user.id(),
+        created_by_id: identity.user_id,
         title: payload.title,
         description: payload.description,
         options: payload.options,
@@ -204,9 +207,10 @@ pub(crate) async fn create_poll(
 /// `GET /api/v1/academic-centers/{academic_center_id}/polls`
 pub(crate) async fn list_polls(
     State(state): State<AppState>,
-    _identity: AuthenticatedInstitutionalIdentity,
+    identity: AuthenticatedInstitutionalIdentity,
     Path(academic_center_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<PollResponse>>> {
+    ensure_poll_center(&state, academic_center_id, identity.0.institution_id).await?;
     let query = ListPollsQuery { academic_center_id };
 
     let pairs = queries::execute_list_polls(&state.pg_database, &state.pg_database, query)
@@ -226,9 +230,11 @@ pub(crate) async fn list_polls(
 /// `GET /api/v1/academic-centers/{academic_center_id}/polls/{poll_id}`
 pub(crate) async fn get_poll(
     State(state): State<AppState>,
-    _identity: AuthenticatedInstitutionalIdentity,
+    identity: AuthenticatedInstitutionalIdentity,
     Path((academic_center_id, poll_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<Json<PollResponse>> {
+) -> ApiResult<impl axum::response::IntoResponse> {
+    let identity = identity.into_inner();
+    ensure_poll_center(&state, academic_center_id, identity.institution_id).await?;
     let query = GetPollQuery {
         academic_center_id,
         poll_id,
@@ -238,8 +244,18 @@ pub(crate) async fn get_poll(
         .await
         .map_err(map_poll_app_error)?;
 
-    let response = PollResponse::from_entity_and_results(&poll, &results);
-    Ok(Json(response))
+    let mut response = PollResponse::from_entity_and_results(&poll, &results);
+    response.has_voted = Some(
+        state
+            .pg_database
+            .has_user_voted(poll_id, identity.user_id)
+            .await
+            .map_err(|_| ApiError::internal_server_error())?,
+    );
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "private, no-store")],
+        Json(response),
+    ))
 }
 
 /// Registra o voto de um estudante em uma consulta estudantil.
@@ -251,18 +267,22 @@ pub(crate) async fn vote_poll(
     Path((academic_center_id, poll_id)): Path<(Uuid, Uuid)>,
     Json(payload): Json<VotePollRequest>,
 ) -> ApiResult<(StatusCode, Json<VoteResponse>)> {
-    let user = state
-        .pg_database
-        .get_by_firebase_uid(&identity.0.firebase_uid)
-        .await
-        .map_err(|_| ApiError::internal_server_error())?
-        .ok_or_else(ApiError::unauthorized)?;
+    let identity = identity.into_inner();
+    ensure_poll_center(&state, academic_center_id, identity.institution_id).await?;
 
+    if !identity.is_student() {
+        return Err(map_poll_app_error(
+            PollApplicationError::StudentNotEligible {
+                user_id: identity.user_id,
+                poll_id,
+            },
+        ));
+    }
     let cmd = VotePollCommand {
         academic_center_id,
         poll_id,
         option_id: payload.option_id,
-        user_id: user.id(),
+        user_id: identity.user_id,
         voted_at: Utc::now(),
     };
 
@@ -286,17 +306,13 @@ pub(crate) async fn close_poll(
     identity: AuthenticatedInstitutionalIdentity,
     Path((academic_center_id, poll_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<PollResponse>> {
-    let user = state
-        .pg_database
-        .get_by_firebase_uid(&identity.0.firebase_uid)
-        .await
-        .map_err(|_| ApiError::internal_server_error())?
-        .ok_or_else(ApiError::unauthorized)?;
+    let identity = identity.into_inner();
+    ensure_poll_center(&state, academic_center_id, identity.institution_id).await?;
 
     let cmd = ClosePollCommand {
         academic_center_id,
         poll_id,
-        closed_by_id: user.id(),
+        closed_by_id: identity.user_id,
         closed_at: Utc::now(),
     };
 
