@@ -4,9 +4,8 @@ library;
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
-import '../modules/ca/application/academic_center_creation.dart';
-import '../modules/ca/presentation/create_academic_center_page.dart'
-    show MemberSearchPage;
+import '../modules/ca/ca.dart' show InitialMember;
+import '../modules/ca/ca_widgets.dart' show MemberSearchPage;
 import '../modules/elections/elections.dart';
 
 class ElectionSetupPage extends StatefulWidget {
