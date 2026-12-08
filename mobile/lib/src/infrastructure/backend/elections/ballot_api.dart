@@ -23,6 +23,17 @@ final class BallotApi {
   BallotApi(this._dio);
   final Dio _dio;
 
+  Future<void> createSetup(UuidValue center, Map<String, Object?> body) async {
+    _requireHttps();
+    await _dio.post<void>(
+      '/academic-centers/${center.uuid}/elections',
+      data: body,
+      options: Options(
+        extra: const {'firebaseAuth': true, 'firebaseAppCheck': true},
+      ),
+    );
+  }
+
   void _requireHttps() {
     if (!Uri.parse(_dio.options.baseUrl).isScheme('https')) {
       throw StateError('A votação exige HTTPS');

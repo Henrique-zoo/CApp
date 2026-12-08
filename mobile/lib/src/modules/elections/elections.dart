@@ -1,7 +1,8 @@
 /// Operações e modelos eleitorais consumidos por outros módulos do CApp.
 library;
 
-export 'application/election_summary.dart' show ElectionSummary;
+export 'application/election_summary.dart'
+    show ElectionSummary, ElectionSetupDraft;
 export 'application/voter_registration.dart'
     show VoterRegistration, VoterRegistrationFailure;
 export 'application/voter_registration_service.dart'

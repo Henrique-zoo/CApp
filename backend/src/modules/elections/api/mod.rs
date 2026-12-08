@@ -18,6 +18,7 @@ pub mod dto;
 mod error;
 pub mod handlers;
 mod serde;
+mod setup;
 
 /// Expõe as consultas públicas. A exportação do quadro é transmitida em partes.
 pub fn public_board_routes() -> Router<AppState> {
@@ -38,7 +39,7 @@ pub fn protected_json_routes() -> Router<AppState> {
     let json = Router::new()
         .route(
             "/academic-centers/{id}/elections",
-            get(handlers::list_for_academic_center),
+            get(handlers::list_for_academic_center).post(setup::create),
         )
         .route(
             "/elections/{id}/receipts/me",

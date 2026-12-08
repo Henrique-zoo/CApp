@@ -57,6 +57,7 @@ impl ElectionCatalogRepository for PgDatabase {
         center: AcademicCenterId,
         institution: Uuid,
         firebase_uid: &str,
+        manages_commission: bool,
     ) -> Result<Vec<ElectionSummary>, BoardError> {
         let rows: Vec<(Uuid, DateTime<Utc>, DateTime<Utc>, String)> = sqlx::query_as(
             "SELECT e.election_id, e.starts_at, e.ends_at, e.status
@@ -65,6 +66,7 @@ impl ElectionCatalogRepository for PgDatabase {
              WHERE c.id = $1 AND c.institution_id = $2 AND c.status = 'active'
                AND (
                    EXISTS (SELECT 1 FROM election_board b WHERE b.election_id = e.election_id)
+                   OR ($4 AND e.status = 'preparing')
                    OR EXISTS (
                        SELECT 1 FROM election_authority a
                        JOIN app_user u ON u.id = a.account_id
@@ -77,6 +79,7 @@ impl ElectionCatalogRepository for PgDatabase {
         .bind(center.into_uuid())
         .bind(institution)
         .bind(firebase_uid)
+        .bind(manages_commission)
         .fetch_all(&self.pool)
         .await?;
 

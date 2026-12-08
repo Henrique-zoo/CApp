@@ -209,6 +209,18 @@ final class AppDependencies {
   Future<List<ElectionSummary>> electionsFor(UuidValue academicCenter) =>
       _backendApi.ballots.listForAcademicCenter(academicCenter);
 
+  Future<void> createElection(UuidValue center, ElectionSetupDraft draft) =>
+      _backendApi.ballots.createSetup(center, {
+        'id': draft.id.uuid,
+        'startsAt': draft.startsAt.toUtc().toIso8601String(),
+        'endsAt': draft.endsAt.toUtc().toIso8601String(),
+        'commissionAccountId': draft.commission.uuid,
+        'slates': [
+          for (final slate in draft.slates)
+            {'name': slate.name, 'accountId': slate.account.uuid},
+        ],
+      });
+
   /// Porta de consulta de eventos publicados e seus detalhes no backend.
   late final EventsGateway eventsGateway = BackendEventsGateway(
     _backendApi.events,

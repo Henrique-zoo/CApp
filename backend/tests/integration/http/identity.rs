@@ -869,6 +869,7 @@ async fn academic_center_creation_persists_the_initial_management() {
     let app = backend::test_support::academic_center_router()
         .merge(backend::modules::news::api::news_routes())
         .merge(backend::modules::events::api::router())
+        .merge(backend::modules::elections::api::protected_json_routes())
         .with_state(state);
 
     let (tenant, group, institution, object) = (
@@ -1345,6 +1346,40 @@ async fn academic_center_creation_persists_the_initial_management() {
     invalid_event["publish_directly"] = json!(true);
     let (status, _) = request(&app, "/api/v1/events", &jwt, Some(invalid_event)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let election_id = Uuid::new_v4();
+    let election_path = format!("/academic-centers/{center}/elections");
+    let setup = json!({
+        "id": election_id,
+        "startsAt": "2098-06-01T10:00:00Z",
+        "endsAt": "2098-06-01T17:00:00Z",
+        "commissionAccountId": director,
+        "slates": [{"name": "Aurora", "accountId": creator}]
+    });
+    let (status, denied) = request(&app, &election_path, &jwt, Some(setup.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
+    let mut invalid_setup = setup.clone();
+    invalid_setup["commissionAccountId"] = json!(creator);
+    let (status, _) = request(&app, &election_path, &president_jwt, Some(invalid_setup)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, saved) = request(&app, &election_path, &president_jwt, Some(setup.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{saved}");
+    let (status, _) = request(&app, &election_path, &president_jwt, Some(setup)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (_, catalog) = request(&app, &election_path, &president_jwt, None).await;
+    assert_eq!(catalog[0]["id"], json!(election_id));
+    assert_eq!(catalog[0]["status"], "preparing");
+    let authorities: Vec<(String, Uuid)> = sqlx::query_as(
+        "SELECT role, account_id FROM election_authority WHERE election_id = $1 ORDER BY role",
+    )
+    .bind(election_id)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        authorities,
+        [("commission".into(), director), ("slate".into(), creator)]
+    );
 
     let president_role = roles.iter().find(|role| role.is_mandatory).unwrap().id;
     let management_options = format!("/academic-centers/{center}/mandates/management-options");

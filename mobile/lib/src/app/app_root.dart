@@ -473,6 +473,9 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
               elections: (_) => ElectionWorkspace(
                 dependencies: dependencies,
                 academicCenterId: center.id,
+                canPrepare:
+                    student != null &&
+                    center.permissions.contains('elections:manage_commission'),
                 configuredElectionId: widget.electionId,
                 configuredManifestHash: widget.manifestHash,
               ),

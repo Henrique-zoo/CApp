@@ -26,6 +26,7 @@ use crate::{
         state::AppState,
     },
     modules::{
+        ca::domain::entities::Permission,
         elections::{
             api::{
                 dto::{
@@ -66,11 +67,21 @@ pub(super) async fn list_for_academic_center(
 ) -> ApiResult<Json<Vec<ElectionSummaryResponse>>> {
     let center = AcademicCenterId::try_from_uuid(center).map_err(|_| ApiError::bad_request())?;
     let identity = identity.into_inner();
+    let manages_commission = state
+        .authorization
+        .has_permission(
+            identity.user_id,
+            center.into_uuid(),
+            &Permission::ManageElectoralCommission,
+        )
+        .await
+        .map_err(|_| ApiError::internal_server_error())?;
     let elections = catalog::list_elections(
         &state.pg_database,
         center,
         identity.institution_id,
         &identity.firebase_uid,
+        manages_commission,
     )
     .await
     .map_err(error::public_read_error)?;

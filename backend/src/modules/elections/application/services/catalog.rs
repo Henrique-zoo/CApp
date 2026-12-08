@@ -28,7 +28,7 @@ pub struct ElectionSummary {
 ///
 /// `center` identifica o CA selecionado e `institution` vem da evidência
 /// institucional. `firebase_uid` permite ao repositório verificar a designação
-/// da sessão. Inclui eleições em preparação apenas para autoridades designadas.
+/// da sessão. A gestão eleitoral também pode consultar os pleitos em preparação.
 /// Devolve lista vazia para CA indisponível ou de outra instituição.
 ///
 /// # Erros
@@ -39,8 +39,9 @@ pub async fn list_elections(
     center: AcademicCenterId,
     institution: Uuid,
     firebase_uid: &str,
+    manages_commission: bool,
 ) -> Result<Vec<ElectionSummary>, BoardError> {
     repository
-        .list_visible(center, institution, firebase_uid)
+        .list_visible(center, institution, firebase_uid, manages_commission)
         .await
 }

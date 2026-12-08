@@ -2,8 +2,8 @@
 
 O roteiro usa duas chapas, três eleitores e quatro autoridades criptográficas.
 O backend representa uma autoridade. A comissão e cada chapa têm um
-representante designado para esta eleição. As designações de demonstração são
-cadastradas no banco com contas CApp reais de teste antes da cerimônia.
+representante designado para esta eleição. As designações usam contas CApp
+reais de teste antes da cerimônia.
 
 As assinaturas e referências do manifesto usam os domínios do
 [perfil eleitoral](../../packages/api-contracts/elections/profile.json).
@@ -39,10 +39,13 @@ e o SQLx rejeita bancos que já tenham aplicado as versões eleitorais anteriore
    docker compose -f compose.yaml -f compose.elections.yaml --profile backend up -d --build --wait
    ```
 
-4. Reserve um período no futuro, com segundos inteiros e fuso explícito.
-   Use UUIDs das contas do CApp e do CA provisionado. Defina os horários
-   contando o tempo para cadastrar as três chaves e publicar o manifesto antes
-   da abertura.
+4. Com a conta de gestão, abra **CA → Eleições → Preparar eleição**. Informe
+   o período futuro, selecione a conta da comissão e adicione **Aurora** e
+   **Horizonte**, cada uma com a conta de seu representante. Reserve tempo
+   para os três registros de chave e a publicação do manifesto.
+
+   Para repetir o ensaio via SQL, use os UUIDs das contas e do CA provisionado.
+   Informe horários com segundos inteiros e fuso explícito.
 
    ```bash
    docker compose -f compose.yaml -f compose.elections.yaml exec -T postgres sh -c \

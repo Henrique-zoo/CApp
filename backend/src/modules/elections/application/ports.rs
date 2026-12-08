@@ -51,6 +51,7 @@ pub trait ElectionCatalogRepository: Send + Sync {
         center: AcademicCenterId,
         institution: Uuid,
         firebase_uid: &str,
+        manages_commission: bool,
     ) -> Result<Vec<ElectionSummary>, BoardError>;
 }
 

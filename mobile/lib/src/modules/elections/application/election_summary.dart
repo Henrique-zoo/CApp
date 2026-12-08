@@ -13,3 +13,11 @@ typedef ElectionSummary = ({
   DateTime endsAt,
   String status,
 });
+
+typedef ElectionSetupDraft = ({
+  UuidValue id,
+  DateTime startsAt,
+  DateTime endsAt,
+  UuidValue commission,
+  List<({String name, UuidValue account})> slates,
+});

@@ -1776,7 +1776,7 @@ paths:
       description: |
         Lista até 30 eleições do CA ativo da instituição confirmada, por início
         planejado decrescente. Uma eleição ainda sem quadro publicado só aparece
-        para uma autoridade designada. CA indisponível ou de outra instituição
+        para autoridades designadas e gestores eleitorais. CA indisponível ou de outra instituição
         retorna lista vazia.
       security:
         - FirebaseIdToken: []
@@ -1807,6 +1807,52 @@ paths:
           $ref: "#/components/responses/AccountInternalError"
         "503":
           $ref: "#/components/responses/AccountServiceUnavailable"
+
+    post:
+      operationId: prepareAcademicCenterElection
+      tags: [Eleições]
+      summary: Cadastra o período, a comissão e as chapas para a preparação eleitoral
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, startsAt, endsAt, commissionAccountId, slates]
+              properties:
+                id: {type: string, format: uuid}
+                startsAt: {type: string, format: date-time}
+                endsAt: {type: string, format: date-time}
+                commissionAccountId: {type: string, format: uuid}
+                slates:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [name, accountId]
+                    properties:
+                      name: {type: string, minLength: 1, maxLength: 200}
+                      accountId: {type: string, format: uuid}
+      responses:
+        "201":
+          description: Eleição em preparação. As contas designadas já podem registrar suas chaves.
+        "403":
+          description: Conta sem permissão para gerir a comissão eleitoral.
+        "404":
+          description: Centro Acadêmico indisponível.
+        "409":
+          description: Identificador eleitoral já recebido.
+        "422":
+          description: Datas, contas ou composição inválidas.
 
   /academic-centers/{id}/mandates:
     post:

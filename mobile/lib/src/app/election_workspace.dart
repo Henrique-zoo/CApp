@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import '../modules/elections/elections.dart';
 import '../modules/elections/elections_widgets.dart';
 import 'app_dependencies.dart';
+import 'election_setup_page.dart';
 
 /// Abre a mesma eleição a partir do catálogo ou de um destaque do Início.
 ///
@@ -43,12 +44,14 @@ class ElectionWorkspace extends StatefulWidget {
     required this.academicCenterId,
     required this.configuredElectionId,
     required this.configuredManifestHash,
+    this.canPrepare = false,
   });
 
   final AppDependencies dependencies;
   final UuidValue academicCenterId;
   final String configuredElectionId;
   final String configuredManifestHash;
+  final bool canPrepare;
 
   @override
   State<ElectionWorkspace> createState() => _ElectionWorkspaceState();
@@ -61,6 +64,21 @@ class _ElectionWorkspaceState extends State<ElectionWorkspace> {
   void _reload() => setState(() {
     _elections = widget.dependencies.electionsFor(widget.academicCenterId);
   });
+
+  Future<void> _prepare() async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ElectionSetupPage(
+          findMembers: widget.dependencies.academicCenterCreation.findMembers,
+          save: (draft) => widget.dependencies.createElection(
+            widget.academicCenterId,
+            draft,
+          ),
+        ),
+      ),
+    );
+    if (mounted) _reload();
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<ElectionSummary>>(
@@ -78,7 +96,7 @@ class _ElectionWorkspaceState extends State<ElectionWorkspace> {
         );
       }
       final elections = snapshot.requireData;
-      if (elections.isEmpty) {
+      if (elections.isEmpty && !widget.canPrepare) {
         return const Center(
           child: Text('Nenhuma eleição disponível neste CA.'),
         );
@@ -88,6 +106,13 @@ class _ElectionWorkspaceState extends State<ElectionWorkspace> {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (widget.canPrepare)
+            OutlinedButton(
+              onPressed: _prepare,
+              child: const Text('Preparar eleição'),
+            ),
+          if (elections.isEmpty)
+            const ListTile(title: Text('Nenhuma eleição disponível neste CA.')),
           for (final election in elections)
             ListTile(
               title: Text(switch (election.status) {
