@@ -769,10 +769,13 @@ async fn should_record_votes_and_enforce_unique_poll_user_in_database() {
         .save_vote(&vote_dup)
         .await
         .expect_err("should reject duplicate");
-    assert!(matches!(
+    assert_eq!(
         err_dup,
-        backend::modules::ca::application::ports::PollRepositoryError::Conflict(_)
-    ));
+        backend::modules::ca::application::ports::PollRepositoryError::DuplicateVote {
+            poll_id: poll.id(),
+            user_id: student_1,
+        }
+    );
 
     // Checagem de has_user_voted
     assert!(repo.has_user_voted(poll.id(), student_1).await.unwrap());
@@ -796,6 +799,10 @@ async fn should_record_votes_and_enforce_unique_poll_user_in_database() {
         .await
         .expect("should close poll");
     assert_eq!(closed.status(), PollStatus::Closed);
+    assert_eq!(
+        repo.save_vote(&vote_dup).await.unwrap_err(),
+        backend::modules::ca::application::ports::PollRepositoryError::Closed
+    );
 
     db.close().await;
 }
