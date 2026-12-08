@@ -40,8 +40,11 @@
 /// I/O local já iniciado pode concluir sem publicar estado depois do descarte.
 library;
 
+import 'dart:typed_data';
+
 import '../modules/faq/faq.dart';
 import '../modules/faq/infrastructure/backend_faq_gateway.dart';
+import 'finance_page.dart' show FinancialRecord;
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -227,6 +230,18 @@ final class AppDependencies {
   );
 
   final MaterialDevice materialDevice = const PlatformMaterialDevice();
+
+  Future<List<FinancialRecord>> financialEntries(UuidValue center) =>
+      _backendApi.finance.list(center.uuid);
+
+  Future<Uint8List> financialDocument(UuidValue center, String id) =>
+      _backendApi.finance.download(center.uuid, id);
+
+  Future<void> publishFinancialEntry(
+    UuidValue center,
+    FinancialRecord entry,
+    PdfSelection pdf,
+  ) => _backendApi.finance.publish(center.uuid, entry, pdf.name, pdf.bytes);
 
   MaterialsGateway materialsFor(UuidValue account, UuidValue academicCenter) =>
       BackendMaterialsGateway(_backendApi.materials, () {

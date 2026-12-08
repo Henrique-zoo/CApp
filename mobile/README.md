@@ -556,6 +556,7 @@ composição fica disponível na página **CA** após o cadastro.
 | Consultas | Criar e programar uma enquete identificada para a instituição ou para os cursos representados, votar uma vez e consultar o resultado após o encerramento. |
 | Materiais e FAQ | Consultar materiais por disciplina e publicar links ou PDFs com permissão. Buscar o FAQ e editar seu conteúdo pela gestão. |
 | Apadrinhamento | Configurar um programa, abrir inscrições, participar, gerenciar participantes e realizar pareamento manual. |
+| Prestação de contas | Publicar receitas e despesas em reais com comprovante PDF pela gestão. Consultar os lançamentos e salvar os comprovantes em **CA → Prestação de contas**. |
 | Eleições | Cadastrar o período, a comissão e as chapas. Registrar chaves, publicar e conferir o manifesto, votar, consultar recibos e acompanhar a apuração. |
 
 Para fechar a entrega em um ambiente real:
@@ -575,8 +576,9 @@ já possui. O compartilhamento vale para a revisão aprovada. Uma nova revisão
 precisa de outra decisão do CA destinatário. Para alterar o limite de um
 cargo personalizado, toque nele em **CA → Gestão e integrantes → Cargos da
 gestão**. O limite deve comportar a ocupação atual. Consultas com chat,
-voto secreto, prestação de contas
-e pareamento automático também ficam fora desses percursos.
+voto secreto e pareamento automático ficam fora desses percursos. A
+prestação de contas atual registra e consulta lançamentos publicados. As
+etapas de retificação e consolidação fazem parte da evolução planejada.
 
 ### Assinatura do APK Android para distribuição
 

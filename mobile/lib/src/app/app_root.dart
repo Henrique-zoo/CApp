@@ -29,6 +29,7 @@ import 'academic_center_workspace.dart';
 import 'app_dependencies.dart';
 import 'capp.dart';
 import 'election_workspace.dart';
+import 'finance_page.dart';
 import 'main_page.dart';
 import 'session_lifecycle_observer.dart';
 
@@ -455,6 +456,20 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
                 canManage: center.permissions.contains(
                   'governance:create_polls',
                 ),
+              ),
+              finances: (_) => FinancePage(
+                list: () => dependencies.financialEntries(center.id),
+                download: (entry) =>
+                    dependencies.financialDocument(center.id, entry),
+                files: dependencies.materialDevice,
+                publish:
+                    center.permissions.contains('governance:publish_finances')
+                    ? (entry, pdf) => dependencies.publishFinancialEntry(
+                        center.id,
+                        entry,
+                        pdf,
+                      )
+                    : null,
               ),
               materials: materials == null
                   ? null

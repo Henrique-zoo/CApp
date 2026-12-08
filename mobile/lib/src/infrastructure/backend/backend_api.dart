@@ -39,6 +39,7 @@ import 'demands/demands.dart';
 import 'elections/ballot_api.dart';
 import 'elections/registration_api.dart';
 import 'events/events.dart';
+import 'finance/finance_api.dart';
 import 'identity/identity.dart';
 import 'materials/materials_api.dart';
 import 'mentorship/mentorship.dart';
@@ -154,6 +155,7 @@ final class BackendApi {
 
   /// Operações de listagem, consulta de detalhes e inscrição em eventos publicados.
   late final EventsApi events = EventsApi(_dio);
+  late final FinanceApi finance = FinanceApi(_dio);
 
   late final MaterialsApi materials = MaterialsApi(_dio);
 

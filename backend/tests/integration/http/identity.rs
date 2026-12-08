@@ -870,6 +870,7 @@ async fn academic_center_creation_persists_the_initial_management() {
         .merge(backend::modules::news::api::news_routes())
         .merge(backend::modules::events::api::router())
         .merge(backend::modules::elections::api::protected_json_routes())
+        .merge(backend::modules::governance::api::router())
         .with_state(state);
 
     let (tenant, group, institution, object) = (
@@ -1288,6 +1289,70 @@ async fn academic_center_creation_persists_the_initial_management() {
         request(&app, "/academic-centers", &jwt, Some(target_registration)).await;
     assert_eq!(status, StatusCode::CREATED, "{target}");
     let target = target["id"].as_str().unwrap();
+    let finance_path = format!("/academic-centers/{center}/financial-entries");
+    let entry = Uuid::new_v4();
+    let document = crate::materials_fixtures::pdf(None);
+    let boundary = "capp-financial-entry";
+    let metadata = json!({
+        "id": entry, "kind": "expense", "description": "Compra de papel",
+        "amountCents": 35050
+    });
+    let mut multipart = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"metadata\"\r\n\r\n{metadata}\r\n\
+         --{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"nota.pdf\"\r\n\
+         Content-Type: application/pdf\r\n\r\n",
+    )
+    .into_bytes();
+    multipart.extend_from_slice(&document);
+    multipart.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    for (jwt, expected) in [
+        (&jwt, StatusCode::FORBIDDEN),
+        (&president_jwt, StatusCode::CREATED),
+        (&president_jwt, StatusCode::CONFLICT),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post(&finance_path)
+                    .header("authorization", format!("Bearer {jwt}"))
+                    .header(
+                        "content-type",
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(multipart.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 65536).await.unwrap();
+        assert_eq!(status, expected, "{}", String::from_utf8_lossy(&body));
+    }
+    let (_, finance) = request(&app, &finance_path, &jwt, None).await;
+    assert_eq!(finance.as_array().unwrap().len(), 1);
+    assert_eq!(finance[0]["amountCents"], 35050);
+    let target_finance = format!("/academic-centers/{target}/financial-entries");
+    let (_, finance) = request(&app, &target_finance, &jwt, None).await;
+    assert_eq!(finance, json!([]));
+    let response = app
+        .clone()
+        .oneshot(
+            Request::get(format!("{finance_path}/{entry}/document"))
+                .header("authorization", format!("Bearer {jwt}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["content-type"], "application/pdf");
+    assert_eq!(
+        to_bytes(response.into_body(), 65536)
+            .await
+            .unwrap()
+            .as_ref(),
+        &document
+    );
     let share_path = format!("/news/{}/shares", published["id"].as_str().unwrap());
     let sharing = json!({"target_ca_id": target, "revision": published["revision"]});
     let (status, _) = request(&app, &share_path, &jwt, Some(sharing.clone())).await;

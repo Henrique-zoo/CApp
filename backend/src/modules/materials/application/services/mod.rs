@@ -315,7 +315,7 @@ fn validate_link(value: &str) -> Result<&str, MaterialError> {
     Ok(value)
 }
 
-fn validate_pdf(bytes: &[u8]) -> Result<(), MaterialError> {
+pub(crate) fn validate_pdf(bytes: &[u8]) -> Result<(), MaterialError> {
     if bytes.len() > MAX_PDF_BYTES {
         return Err(MaterialError::TooLarge);
     }

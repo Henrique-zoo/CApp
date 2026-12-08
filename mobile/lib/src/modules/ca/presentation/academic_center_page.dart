@@ -18,6 +18,7 @@ class AcademicCenterPage extends StatefulWidget {
     this.mandateHistory,
     this.mandateManagement,
     this.studentPolls,
+    this.finances,
     this.materials,
     this.faq,
     this.demands,
@@ -35,6 +36,7 @@ class AcademicCenterPage extends StatefulWidget {
   final WidgetBuilder? mandateHistory;
   final WidgetBuilder? mandateManagement;
   final WidgetBuilder? studentPolls;
+  final WidgetBuilder? finances;
 
   /// Entradas fornecidas pela composição segundo o CA e a sessão atuais.
   final WidgetBuilder? materials;
@@ -174,6 +176,8 @@ class _AcademicCenterPageState extends State<AcademicCenterPage> {
           ),
         if (widget.studentPolls case final polls?)
           _link('Consultas estudantis', Icons.poll_outlined, polls),
+        if (widget.finances case final finances?)
+          _link('Prestação de contas', Icons.receipt_long_outlined, finances),
         if (widget.materials case final materials?)
           _link('Materiais', Icons.school_outlined, materials),
         if (widget.faq case final faq?) _link('FAQ', Icons.help_outline, faq),

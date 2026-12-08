@@ -2089,6 +2089,100 @@ paths:
         "404":
           description: Centro Acadêmico indisponível na instituição da conta.
 
+  /academic-centers/{id}/financial-entries:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: listFinancialEntries
+      tags: [Centros Acadêmicos]
+      summary: Consulta os lançamentos publicados do CA
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      responses:
+        "200":
+          description: Lançamentos publicados, do mais recente para o mais antigo.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, kind, description, amountCents, publishedAt]
+                  properties:
+                    id: {type: string, format: uuid}
+                    kind: {type: string, enum: [income, expense]}
+                    description: {type: string}
+                    amountCents: {type: integer}
+                    publishedAt: {type: string, format: date-time}
+        "404":
+          description: Centro Acadêmico indisponível na instituição da conta.
+    post:
+      operationId: publishFinancialEntry
+      tags: [Centros Acadêmicos]
+      summary: Publica uma receita ou despesa com comprovante PDF
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [metadata, file]
+              properties:
+                metadata:
+                  type: string
+                  description: JSON em texto com id UUID estável por envio, kind income ou expense, description e amountCents inteiro positivo em reais.
+                file:
+                  type: string
+                  format: binary
+                  description: Comprovante PDF de até 10485760 bytes.
+            encoding:
+              file:
+                contentType: application/pdf
+      responses:
+        "201":
+          description: Lançamento publicado.
+        "403":
+          description: Conta sem permissão para publicar a prestação de contas no CA.
+        "404":
+          description: Centro Acadêmico indisponível na instituição da conta.
+        "409":
+          description: Identificador de lançamento já recebido.
+        "422":
+          description: Valor, descrição ou documento inválido.
+
+  /academic-centers/{id}/financial-entries/{entryId}/document:
+    get:
+      operationId: downloadFinancialDocument
+      tags: [Centros Acadêmicos]
+      summary: Baixa o comprovante PDF de um lançamento do CA
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: entryId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Comprovante PDF.
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        "404":
+          description: Documento ou CA indisponível na instituição da conta.
+
   /academic-centers/{id}/roles:
     post:
       operationId: createAcademicCenterRole

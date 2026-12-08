@@ -19,6 +19,7 @@ use crate::{
         elections::api as elections_api,
         events::api as events_api,
         faq::api as faq_api,
+        governance::api as governance_api,
         identity::{api as identity_api, infrastructure::firebase::AppCheckVerifier},
         materials::api as materials_api,
         mentorship::api as mentorship_api,
@@ -125,6 +126,7 @@ pub fn create_router(state: AppState, app_check: AppCheckVerifier) -> Router {
         .merge(events_api::router())
         .merge(demands_api::router())
         .merge(faq_api::router())
+        .merge(governance_api::router())
         .merge(materials_api::router())
         .merge(mentorship_api::protected_routes())
         .route("/health", get(|| async { "O servidor está saudável." }))
