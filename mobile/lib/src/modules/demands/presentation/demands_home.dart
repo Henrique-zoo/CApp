@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../presentation/presentation.dart';
 import '../application/demands_controller.dart';
@@ -22,12 +23,17 @@ class DemandsHome extends StatefulWidget {
     super.key,
     required this.controller,
     this.onChangeAcademicCenter,
+    this.notificationControllerFor,
   });
 
   final DemandsController controller;
 
   /// Callback opcional para selecionar outro Centro Acadêmico ativo.
   final VoidCallback? onChangeAcademicCenter;
+
+  /// Cria um controlador temporário para abrir uma notificação de outro CA.
+  final Future<DemandsController?> Function(UuidValue)?
+  notificationControllerFor;
 
   @override
   State<DemandsHome> createState() => _DemandsHomeState();
@@ -144,6 +150,8 @@ class _DemandsHomeState extends State<DemandsHome> {
                               MaterialPageRoute(
                                 builder: (_) => DemandNotificationsPage(
                                   controller: controller,
+                                  controllerFor:
+                                      widget.notificationControllerFor,
                                 ),
                               ),
                             ),

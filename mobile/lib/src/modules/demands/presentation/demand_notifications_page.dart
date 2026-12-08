@@ -2,17 +2,23 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
 import '../application/demands_controller.dart';
 import '../application/ports/demands_gateway.dart';
 import 'demand_detail_page.dart';
 import 'demand_formatting.dart';
 
-/// Mostra as notificações persistidas e abre demandas do contexto atual.
+/// Mostra as notificações da conta e abre a demanda no CA de origem.
 class DemandNotificationsPage extends StatefulWidget {
-  const DemandNotificationsPage({super.key, required this.controller});
+  const DemandNotificationsPage({
+    super.key,
+    required this.controller,
+    this.controllerFor,
+  });
 
   final DemandsController controller;
+  final Future<DemandsController?> Function(UuidValue)? controllerFor;
 
   @override
   State<DemandNotificationsPage> createState() =>
@@ -23,53 +29,65 @@ class _DemandNotificationsPageState extends State<DemandNotificationsPage> {
   static const _pageSize = 30;
   late Future<List<DemandNotification>> _page = _load();
   int _offset = 0;
+  bool _opening = false;
 
   Future<List<DemandNotification>> _load() =>
       widget.controller.listNotifications(limit: _pageSize, offset: _offset);
 
   Future<void> _open(DemandNotification notification) async {
+    if (_opening) return;
+    setState(() => _opening = true);
+    DemandsController? temporary;
     try {
-      if (notification.readAt == null) {
-        await widget.controller.markNotificationRead(notification.id);
+      final current = widget.controller;
+      if (notification.academicCenterId != current.academicCenterId) {
+        temporary = await widget.controllerFor?.call(
+          notification.academicCenterId,
+        );
+        if (!mounted) return;
+        if (temporary == null) {
+          _showFailure('O CA desta demanda está indisponível.');
+          return;
+        }
       }
-    } on Exception {
+      if (notification.readAt == null) {
+        try {
+          await current.markNotificationRead(notification.id);
+        } on Exception {
+          if (mounted)
+            _showFailure('Não foi possível marcar a notificação como lida.');
+        }
+      }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Não foi possível marcar a notificação como lida.'),
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => DemandDetailPage(
+            controller: temporary ?? current,
+            demandId: notification.demandId,
+          ),
         ),
       );
-      return;
+      if (mounted) _refresh();
+    } on Exception {
+      if (mounted)
+        _showFailure(
+          'Não foi possível abrir o CA da demanda. Tente novamente.',
+        );
+    } finally {
+      temporary?.dispose();
+      if (mounted) setState(() => _opening = false);
     }
-
-    if (!mounted) return;
-    setState(() => _page = _load());
-    if (notification.academicCenterId != widget.controller.academicCenterId) {
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(notification.title),
-          content: Text(notification.message),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Fechar'),
-            ),
-          ],
-        ),
-      );
-      return;
-    }
-
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => DemandDetailPage(
-          controller: widget.controller,
-          demandId: notification.demandId,
-        ),
-      ),
-    );
   }
+
+  void _refresh() {
+    setState(() {
+      _page = _load();
+    });
+  }
+
+  void _showFailure(String message) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -83,7 +101,7 @@ class _DemandNotificationsPageState extends State<DemandNotificationsPage> {
         if (snapshot.hasError) {
           return Center(
             child: TextButton(
-              onPressed: () => setState(() => _page = _load()),
+              onPressed: _refresh,
               child: const Text('Tentar novamente'),
             ),
           );
@@ -105,7 +123,7 @@ class _DemandNotificationsPageState extends State<DemandNotificationsPage> {
                 subtitle: Text(
                   '${notification.message}\n${formatDemandDate(notification.createdAt, includeTime: true)}',
                 ),
-                onTap: () => _open(notification),
+                onTap: _opening ? null : () => _open(notification),
               ),
             if (_offset > 0 || notifications.length == _pageSize)
               Row(

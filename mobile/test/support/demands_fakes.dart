@@ -44,14 +44,19 @@ Demand sampleDemand({
 }
 
 final class FakeDemandsGateway implements DemandsGateway {
+  final notifications = <DemandNotification>[];
+  final readNotifications = <UuidValue>[];
+
   @override
   Future<List<DemandNotification>> listNotifications({
     required int limit,
     required int offset,
-  }) async => [];
+  }) async => notifications.skip(offset).take(limit).toList();
 
   @override
-  Future<void> markNotificationRead(UuidValue id) async {}
+  Future<void> markNotificationRead(UuidValue id) async {
+    readNotifications.add(id);
+  }
 
   FakeDemandsGateway({
     List<Demand> initialDemands = const [],

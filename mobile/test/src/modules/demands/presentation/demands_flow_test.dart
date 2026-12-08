@@ -17,6 +17,60 @@ void main() {
   Widget wrapWithTheme(Widget child) =>
       MaterialApp(theme: createDarkTheme(), home: child);
 
+  testWidgets('abre uma demanda notificada no CA de origem', (tester) async {
+    const otherCenter = UuidValue.raw('00000000-0000-0000-0000-000000000002');
+    final demand = sampleDemand(
+      academicCenterId: otherCenter,
+      title: 'Solicitação de outro CA',
+    );
+    final notificationId = const UuidValue.raw(
+      '00000000-0000-0000-0000-000000000099',
+    );
+    final gateway = FakeDemandsGateway(initialDemands: [demand])
+      ..notifications.add((
+        id: notificationId,
+        demandId: demand.id,
+        academicCenterId: otherCenter,
+        title: 'Resposta da gestão',
+        message: 'Sua demanda foi atualizada.',
+        createdAt: demand.createdAt,
+        readAt: null,
+      ));
+    final controller = DemandsController(
+      gateway: gateway,
+      academicCenterId: testCaId,
+      academicCenterName: 'CA ativo',
+      currentUserId: testUserId,
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      wrapWithTheme(
+        DemandsHome(
+          controller: controller,
+          notificationControllerFor: (id) async => DemandsController(
+            gateway: gateway,
+            academicCenterId: id,
+            academicCenterName: 'CA de origem',
+            currentUserId: testUserId,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Notificações de demandas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Resposta da gestão'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Solicitação de outro CA'), findsWidgets);
+    expect(gateway.readNotifications, [notificationId]);
+    expect(controller.academicCenterId, testCaId);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Notificações de demandas'), findsOneWidget);
+  });
+
   testWidgets(
     'alterna entre fórum institucional e espaço físico e filtra demandas',
     (tester) async {

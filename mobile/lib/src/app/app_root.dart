@@ -87,7 +87,6 @@ class _AppRootState extends State<AppRoot> {
               center: center,
               action: action,
               restoring: restoring,
-              manager: permissions.contains('demands:manage'),
               canManageFaq: permissions.contains('faq:manage'),
               canManageEvents: permissions.contains('events:publish_direct'),
               canApproveEvents: permissions.contains('events:approve'),
@@ -131,7 +130,6 @@ class _AcademicCenterTabs extends StatefulWidget {
     required this.center,
     required this.action,
     required this.restoring,
-    required this.manager,
     required this.canManageFaq,
     required this.canManageEvents,
     required this.canApproveEvents,
@@ -146,7 +144,6 @@ class _AcademicCenterTabs extends StatefulWidget {
   final AcademicCenterOption? center;
   final Widget action;
   final bool restoring;
-  final bool manager;
   final bool canManageFaq;
   final bool canManageEvents;
   final bool canApproveEvents;
@@ -154,6 +151,8 @@ class _AcademicCenterTabs extends StatefulWidget {
   final String manifestHash;
   final Future<void> Function(AccountSignOutMode) onSignOut;
   final Future<bool> Function(UuidValue id) onAcademicCenterCreated;
+
+  bool get manager => center?.permissions.contains('demands:manage') ?? false;
 
   StudentAffiliation? get student {
     final affiliation = state.verification?.profile.affiliation;
@@ -208,15 +207,7 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
       canManageEvents: widget.canManageEvents,
       canApproveEvents: widget.canApproveEvents,
     );
-    _demands = DemandsController(
-      gateway: dependencies.demandsGateway,
-      academicCenterId: center.id,
-      academicCenterName: center.name,
-      currentUserId: account,
-      userCourseName: widget.student?.courseName,
-      hasStudentMembership: widget.student != null,
-      isCaManager: widget.manager,
-    );
+    _demands = _demandsFor(center);
     _faq = dependencies.createFaqController(
       academicCenterId: center.id,
       academicCenterName: center.name,
@@ -225,6 +216,23 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
     if (account != null && widget.student != null) {
       _materials = dependencies.materialsFor(account, center.id);
     }
+  }
+
+  DemandsController _demandsFor(AcademicCenterOption center) =>
+      DemandsController(
+        gateway: widget.dependencies.demandsGateway,
+        academicCenterId: center.id,
+        academicCenterName: center.name,
+        currentUserId: widget.state.user?.id,
+        userCourseName: widget.student?.courseName,
+        hasStudentMembership: widget.student != null,
+        isCaManager: center.permissions.contains('demands:manage'),
+      );
+
+  Future<DemandsController?> _notificationControllerFor(UuidValue id) async {
+    final center = await widget.dependencies.sessionController
+        .loadAcademicCenterContext(id);
+    return mounted && center != null ? _demandsFor(center) : null;
   }
 
   Future<void> _createAcademicCenter() async {
@@ -425,7 +433,10 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
               faq: faq == null ? null : (_) => FaqPage(controller: faq),
               demands: demands == null
                   ? null
-                  : (_) => DemandsHome(controller: demands),
+                  : (_) => DemandsHome(
+                      controller: demands,
+                      notificationControllerFor: _notificationControllerFor,
+                    ),
               elections: (_) => ElectionWorkspace(
                 dependencies: dependencies,
                 academicCenterId: center.id,
