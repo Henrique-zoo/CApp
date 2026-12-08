@@ -14,3 +14,11 @@ typedef CurrentMandate = ({
   DateTime endDate,
   List<CurrentMandateMember> members,
 });
+
+/// Período e composição histórica de uma gestão anterior.
+typedef MandateHistoryEntry = ({
+  String? title,
+  DateTime startDate,
+  DateTime endDate,
+  List<({String name, String role, DateTime? leftAt})> members,
+});

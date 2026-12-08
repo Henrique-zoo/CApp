@@ -4,6 +4,8 @@ library;
 import 'dart:async';
 
 import 'package:capp/src/app/academic_center_home.dart';
+import 'package:capp/src/infrastructure/backend/ca/academic_center_mandates_api.dart';
+import 'package:capp/src/modules/ca/infrastructure/backend_current_mandate.dart';
 import 'package:capp/src/modules/ca/ca_widgets.dart';
 import 'package:capp/src/modules/elections/elections.dart';
 import 'package:capp/src/modules/mentorship/mentorship.dart';
@@ -13,10 +15,59 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../support/http_fakes.dart';
+
 const _first = UuidValue.raw('00000000-0000-0000-0000-000000000031');
 const _second = UuidValue.raw('00000000-0000-0000-0000-000000000032');
 
 void main() {
+  testWidgets('abre o histórico pelo CA e mostra a composição anterior', (
+    tester,
+  ) async {
+    final dio = createTestDio(
+      FakeHttpAdapter((options) {
+        expect(
+          options.path,
+          '/academic-centers/${_first.uuid}/mandates/history',
+        );
+        expect(options.extra['firebaseAuth'], isTrue);
+        expect(options.extra['firebaseAppCheck'], isTrue);
+        return jsonTestResponse([
+          {
+            'title': 'Gestão anterior Ada',
+            'startDate': '2024-01-01',
+            'endDate': '2025-01-01',
+            'members': [
+              {
+                'name': 'Ada',
+                'role': 'Presidente',
+                'leftAt': '2024-08-02T12:00:00Z',
+              },
+            ],
+          },
+        ]);
+      }),
+    );
+    final gateway = BackendCurrentMandate(AcademicCenterMandatesApi(dio));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AcademicCenterPage(
+            mandateHistory: (_) =>
+                MandateHistoryPage(load: () => gateway.history(_first)),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Histórico de gestões'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gestão anterior Ada'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ada'), findsOneWidget);
+    expect(find.text('Presidente'), findsOneWidget);
+    expect(find.textContaining('Saída em'), findsOneWidget);
+  });
+
   testWidgets('Início destaca a votação aberta e abre o programa do CA', (
     tester,
   ) async {

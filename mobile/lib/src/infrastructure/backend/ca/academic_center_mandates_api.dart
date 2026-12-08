@@ -20,4 +20,12 @@ final class AcademicCenterMandatesApi {
       extra: const {'firebaseAuth': true, 'firebaseAppCheck': true},
     ),
   );
+
+  /// Lista os mandatos anteriores do CA informado.
+  Future<Response<List<dynamic>>> history(UuidValue id) => _dio.get(
+    '/academic-centers/${id.uuid}/mandates/history',
+    options: Options(
+      extra: const {'firebaseAuth': true, 'firebaseAppCheck': true},
+    ),
+  );
 }

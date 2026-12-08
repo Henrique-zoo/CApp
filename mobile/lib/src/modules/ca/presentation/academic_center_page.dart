@@ -15,6 +15,7 @@ class AcademicCenterPage extends StatefulWidget {
     this.name,
     this.acronym,
     this.loadMandate,
+    this.mandateHistory,
     this.materials,
     this.faq,
     this.demands,
@@ -29,6 +30,7 @@ class AcademicCenterPage extends StatefulWidget {
 
   /// Consulta a gestão vigente deste CA. Ausência de mandato retorna `null`.
   final Future<CurrentMandate?> Function()? loadMandate;
+  final WidgetBuilder? mandateHistory;
 
   /// Entradas fornecidas pela composição segundo o CA e a sessão atuais.
   final WidgetBuilder? materials;
@@ -148,6 +150,8 @@ class _AcademicCenterPageState extends State<AcademicCenterPage> {
           ),
           const Divider(),
         ],
+        if (widget.mandateHistory case final history?)
+          _link('Histórico de gestões', Icons.history, history),
         if (widget.materials case final materials?)
           _link('Materiais', Icons.school_outlined, materials),
         if (widget.faq case final faq?) _link('FAQ', Icons.help_outline, faq),

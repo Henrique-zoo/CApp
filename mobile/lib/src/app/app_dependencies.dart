@@ -117,6 +117,10 @@ final class AppDependencies {
   Future<CurrentMandate?> currentMandateFor(UuidValue academicCenter) =>
       _currentMandate.load(academicCenter);
 
+  Future<List<MandateHistoryEntry>> mandateHistoryFor(
+    UuidValue academicCenter,
+  ) => _currentMandate.history(academicCenter);
+
   /// Fornece a gravação de notícias pelo transporte da conta atual.
   late final NewsCreationGateway newsCreation = BackendNewsCreation(
     _backendApi.news,

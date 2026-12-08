@@ -3,4 +3,4 @@ library;
 
 export 'application/academic_center_creation.dart';
 export 'application/current_mandate.dart'
-    show CurrentMandate, CurrentMandateMember;
+    show CurrentMandate, CurrentMandateMember, MandateHistoryEntry;

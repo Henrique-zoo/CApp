@@ -17,6 +17,29 @@ final class BackendCurrentMandate {
 
   final AcademicCenterMandatesApi _api;
 
+  /// Consulta a composição de gestões encerradas, incluindo desvinculações.
+  Future<List<MandateHistoryEntry>> history(UuidValue id) async {
+    final response = await _api.history(id);
+    return [
+      for (final data in response.data!.cast<Map<String, dynamic>>())
+        (
+          title: data['title'] as String?,
+          startDate: DateTime.parse(data['startDate'] as String),
+          endDate: DateTime.parse(data['endDate'] as String),
+          members: [
+            for (final member
+                in (data['members'] as List).cast<Map<String, dynamic>>())
+              (
+                name: member['name'] as String,
+                role: member['role'] as String,
+                leftAt: DateTime.tryParse(member['leftAt'] as String? ?? '')
+                    ?.toLocal(),
+              ),
+          ],
+        ),
+    ];
+  }
+
   /// Retorna a gestão e seus membros ativos, ou `null` se não houver mandato.
   Future<CurrentMandate?> load(UuidValue id) async {
     try {

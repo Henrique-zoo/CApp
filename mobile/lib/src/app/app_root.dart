@@ -423,6 +423,9 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
               name: center.name,
               acronym: center.acronym,
               loadMandate: () => dependencies.currentMandateFor(center.id),
+              mandateHistory: (_) => MandateHistoryPage(
+                load: () => dependencies.mandateHistoryFor(center.id),
+              ),
               materials: materials == null
                   ? null
                   : (_) => MaterialsPage(

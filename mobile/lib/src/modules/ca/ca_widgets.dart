@@ -4,3 +4,4 @@ library;
 export 'presentation/academic_center_page.dart' show AcademicCenterPage;
 export 'presentation/create_academic_center_page.dart'
     show CreateAcademicCenterPage;
+export 'presentation/mandate_history_page.dart' show MandateHistoryPage;
