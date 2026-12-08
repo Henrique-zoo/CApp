@@ -7,6 +7,18 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val releaseSigning = listOf(
+    "CAPP_RELEASE_KEYSTORE",
+    "CAPP_RELEASE_STORE_PASSWORD",
+    "CAPP_RELEASE_KEY_ALIAS",
+    "CAPP_RELEASE_KEY_PASSWORD",
+).associateWith { providers.environmentVariable(it).orNull?.takeIf(String::isNotBlank) }
+val signRelease = releaseSigning.values.any { it != null }
+if (signRelease) {
+    val missing = releaseSigning.filterValues { it == null }.keys
+    require(missing.isEmpty()) { "Complete a configuração da assinatura: ${missing.joinToString()}." }
+}
+
 android {
     namespace = "br.com.capp"
     compileSdk = flutter.compileSdkVersion
@@ -32,11 +44,20 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (signRelease) {
+            create("release") {
+                storeFile = file(releaseSigning.getValue("CAPP_RELEASE_KEYSTORE")!!)
+                storePassword = releaseSigning.getValue("CAPP_RELEASE_STORE_PASSWORD")
+                keyAlias = releaseSigning.getValue("CAPP_RELEASE_KEY_ALIAS")
+                keyPassword = releaseSigning.getValue("CAPP_RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 }

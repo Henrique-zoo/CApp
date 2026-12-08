@@ -566,8 +566,7 @@ Para fechar a entrega em um ambiente real:
    outra com permissões de gestão. Confira troca de CA, notificações, inscrição
    em eventos e persistência após fechar e reabrir o app.
 3. Prepare a eleição de demonstração com o [roteiro eleitoral](../deploy/elections/README.md).
-   Configure a chave de assinatura de release se a entrega incluir distribuição
-   do APK. O build de validação usa configuração de depuração.
+   Para distribuir o APK, siga a seção de assinatura abaixo.
 
 O perfil permite definir e substituir o favorito. A remoção de um favorito
 salvo ainda depende de suporte da API. A gestão usa cargos existentes.
@@ -576,6 +575,23 @@ compartilhamento de notícias entre CAs e cadastro de eleições, comissões e
 chapas pelo app ainda precisam de fluxos próprios. Consultas com chat,
 modalidades alternativas de voto e públicos separados, prestação de contas
 e pareamento automático também ficam fora desses percursos.
+
+### Assinatura do APK Android para distribuição
+
+Use o keystore da equipe e mantenha as senhas no gerenciador de segredos do
+ambiente de build. Exporte `CAPP_RELEASE_KEYSTORE` com o caminho absoluto do
+arquivo, `CAPP_RELEASE_KEY_ALIAS`, `CAPP_RELEASE_STORE_PASSWORD` e
+`CAPP_RELEASE_KEY_PASSWORD`. Inclua as quatro variáveis ao compilar a partir
+de `mobile/`:
+
+```sh
+flutter build apk --release --dart-define-from-file=/caminho/config-release.json
+apksigner verify --print-certs build/app/outputs/flutter-apk/app-release.apk
+```
+
+Confira o certificado apresentado pelo `apksigner` antes de distribuir. Registre
+os hashes correspondentes à assinatura de distribuição no Firebase e no
+Microsoft Entra. Sem o keystore, o Gradle gera um APK de release sem assinatura.
 
 ### Acesso às eleições
 
