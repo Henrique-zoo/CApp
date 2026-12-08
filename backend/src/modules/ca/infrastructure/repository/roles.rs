@@ -240,6 +240,11 @@ impl TryFrom<RoleRow> for Role {
 
 impl From<sqlx::Error> for RoleRepositoryError {
     fn from(error: sqlx::Error) -> Self {
+        if error.as_database_error().and_then(|db| db.constraint())
+            == Some("academic_center_role_active_name_key")
+        {
+            return Self::DuplicateName;
+        }
         Self::DatabaseFailure(error.to_string())
     }
 }
@@ -579,7 +584,7 @@ impl RoleRepositoryPort for PgDatabase {
         .transpose()
     }
 
-    async fn delete_role(&self, id: RoleId) -> Result<(), RoleRepositoryError> {
+    async fn delete_role(&self, id: RoleId) -> Result<bool, RoleRepositoryError> {
         let mut transaction = self.pool.begin().await?;
         sqlx::query_scalar::<_, RoleId>(
             "SELECT id FROM academic_center_role WHERE id = $1 FOR UPDATE",
@@ -588,7 +593,7 @@ impl RoleRepositoryPort for PgDatabase {
         .fetch_optional(&mut *transaction)
         .await?;
 
-        sqlx::query(
+        let updated = sqlx::query(
             "UPDATE academic_center_role SET archived_at = now(), updated_at = now()
              WHERE id = $1 AND NOT is_mandatory AND archived_at IS NULL
                AND NOT EXISTS (
@@ -602,7 +607,7 @@ impl RoleRepositoryPort for PgDatabase {
         .await?;
 
         transaction.commit().await?;
-        Ok(())
+        Ok(updated.rows_affected() == 1)
     }
 }
 
@@ -820,10 +825,9 @@ impl RoleRepositoryPort for InMemoryRoleRepository {
             .cloned())
     }
 
-    async fn delete_role(&self, id: RoleId) -> Result<(), RoleRepositoryError> {
+    async fn delete_role(&self, id: RoleId) -> Result<bool, RoleRepositoryError> {
         let mut lock = self.roles.write().await;
-        lock.remove(&id);
-        Ok(())
+        Ok(lock.remove(&id).is_some())
     }
 }
 

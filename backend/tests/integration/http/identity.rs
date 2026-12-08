@@ -1331,6 +1331,42 @@ async fn academic_center_creation_persists_the_initial_management() {
         options,
         json!({"canManage": false, "canTransition": false, "roles": []})
     );
+    let role_path = format!("/academic-centers/{center}/roles");
+    let role = json!({"name": "Comunicação", "maxMembers": 2, "permissions": ["news:share"]});
+    let (status, _) = request(&app, &role_path, &jwt, Some(role.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body) = request(&app, &role_path, &president_jwt, Some(role.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = request(&app, &role_path, &president_jwt, Some(role)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (_, options) = request(&app, &management_options, &president_jwt, None).await;
+    let new_role = options["roles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|role| role["name"] == "Comunicação")
+        .unwrap();
+    assert_eq!(new_role["maxMembers"], 2);
+    assert_eq!(new_role["custom"], true);
+    for (id, expected) in [
+        (Uuid::from(president_role).to_string(), StatusCode::CONFLICT),
+        (
+            new_role["id"].as_str().unwrap().to_owned(),
+            StatusCode::NO_CONTENT,
+        ),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::delete(format!("{role_path}/{id}"))
+                    .header("authorization", format!("Bearer {president_jwt}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+    }
     let president_assignment = mandate["members"]
         .as_array()
         .unwrap()

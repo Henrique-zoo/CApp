@@ -1919,6 +1919,14 @@ paths:
                 properties:
                   canManage: {type: boolean}
                   canTransition: {type: boolean}
+                  rolePermissions:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, label]
+                      properties:
+                        id: {type: string}
+                        label: {type: string}
                   roles:
                     type: array
                     items:
@@ -1929,8 +1937,74 @@ paths:
                         name: {type: string}
                         required: {type: boolean}
                         maxMembers: {type: integer, minimum: 1}
+                        custom: {type: boolean}
         "404":
           description: Centro Acadêmico indisponível na instituição da conta.
+
+  /academic-centers/{id}/roles:
+    post:
+      operationId: createAcademicCenterRole
+      tags: [Centros Acadêmicos]
+      summary: Cria um cargo personalizado na gestão
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, maxMembers, permissions]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 120}
+                maxMembers: {type: integer, minimum: 1}
+                permissions:
+                  type: array
+                  items: {type: string}
+      responses:
+        "201":
+          description: Cargo criado.
+        "403":
+          description: Conta sem permissão de gestão ou de delegação.
+        "404":
+          description: CA indisponível na instituição.
+        "409":
+          description: Nome já utilizado por um cargo ativo.
+        "422":
+          description: Nome ou limite de integrantes inválido.
+
+  /academic-centers/{id}/roles/{roleId}:
+    delete:
+      operationId: archiveAcademicCenterRole
+      tags: [Centros Acadêmicos]
+      summary: Arquiva um cargo personalizado sem integrantes ativos
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+        - in: path
+          name: roleId
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "204":
+          description: Cargo arquivado. As vinculações históricas são preservadas.
+        "403":
+          description: Conta sem permissão de gestão.
+        "404":
+          description: Cargo ou CA indisponível.
+        "409":
+          description: Cargo padrão ou em uso pela gestão vigente.
 
   /academic-centers/{id}/mandates/current:
     get:

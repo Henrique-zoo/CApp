@@ -3,7 +3,7 @@
 //! Os handlers resolvem a conta interna e encaminham cada operação aos casos
 //! de uso de mandato. Os erros desses casos de uso determinam a resposta pública.
 
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 
 use axum::{
     Json,
@@ -11,7 +11,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -34,11 +34,12 @@ use crate::{
                 },
                 error::MandateApplicationError,
                 ports::{
-                    AcademicCenterAuthorizationPort, AcademicCenterRepository, RoleRepositoryPort,
+                    AcademicCenterAuthorizationPort, AcademicCenterRepository, RoleRepositoryError,
+                    RoleRepositoryPort,
                 },
                 queries,
             },
-            domain::entities::AcademicCenterStatus,
+            domain::entities::{AcademicCenter, AcademicCenterStatus, Permission, Role},
         },
         identity::{
             api::extractors::{self, AuthenticatedInstitutionalIdentity},
@@ -55,6 +56,7 @@ struct MandateRoleOption {
     name: String,
     required: bool,
     max_members: i32,
+    custom: bool,
 }
 
 #[derive(Serialize)]
@@ -63,6 +65,27 @@ struct MandateManagementOptions {
     can_manage: bool,
     can_transition: bool,
     roles: Vec<MandateRoleOption>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    role_permissions: Vec<RolePermissionOption>,
+}
+
+#[derive(Serialize)]
+struct RolePermissionOption {
+    id: &'static str,
+    label: &'static str,
+}
+
+async fn active_center(state: &AppState, id: Uuid, institution: Uuid) -> ApiResult<AcademicCenter> {
+    AcademicCenterRepository::find_by_id(&state.pg_database, id)
+        .await
+        .map_err(|_| ApiError::internal_server_error())?
+        .filter(|center| {
+            center.institution_id() == institution
+                && center.status() == AcademicCenterStatus::Active
+        })
+        .ok_or_else(|| {
+            map_mandate_application_error(MandateApplicationError::AcademicCenterNotFound(id))
+        })
 }
 
 /// Informa quais operações de gestão a conta pode abrir e os cargos disponíveis.
@@ -73,16 +96,7 @@ pub(crate) async fn management_options(
 ) -> ApiResult<impl IntoResponse> {
     let identity = identity.into_inner();
     let database = &state.pg_database;
-    let ca = AcademicCenterRepository::find_by_id(database, id)
-        .await
-        .map_err(|_| ApiError::internal_server_error())?
-        .filter(|center| {
-            center.institution_id() == identity.institution_id
-                && center.status() == AcademicCenterStatus::Active
-        })
-        .ok_or_else(|| {
-            map_mandate_application_error(MandateApplicationError::AcademicCenterNotFound(id))
-        })?;
+    let ca = active_center(&state, id, identity.institution_id).await?;
     let can_manage = database
         .is_user_permitted(identity.user_id, &ca)
         .await
@@ -105,6 +119,7 @@ pub(crate) async fn management_options(
                 name: role.name,
                 required: role.is_mandatory,
                 max_members: role.max_members,
+                custom: !role.is_standard,
             })
             .collect();
         roles.sort_by(|a, b| {
@@ -114,14 +129,163 @@ pub(crate) async fn management_options(
         });
     }
 
+    let mut role_permissions = Vec::new();
+    if can_manage {
+        role_permissions = state
+            .authorization
+            .get_effective_permissions(identity.user_id, id)
+            .await
+            .map_err(|_| ApiError::internal_server_error())?
+            .into_iter()
+            .map(|permission| RolePermissionOption {
+                id: permission.as_str(),
+                label: permission.description(),
+            })
+            .collect();
+        role_permissions.sort_by_key(|permission| permission.label);
+    }
     Ok((
         [(axum::http::header::CACHE_CONTROL, "private, no-store")],
         Json(MandateManagementOptions {
             can_manage,
             can_transition,
             roles,
+            role_permissions,
         }),
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CreateRoleRequest {
+    name: String,
+    max_members: i32,
+    permissions: Vec<String>,
+}
+
+async fn require_role_manager(
+    state: &AppState,
+    id: Uuid,
+    institution: Uuid,
+    user: Uuid,
+) -> ApiResult<()> {
+    let ca = active_center(state, id, institution).await?;
+    if state
+        .pg_database
+        .is_user_permitted(user, &ca)
+        .await
+        .map_err(map_mandate_application_error)?
+    {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "user_not_permitted_in_ca",
+        "A conta precisa administrar a gestão do CA.",
+        None,
+    ))
+}
+
+pub(crate) async fn create_role(
+    State(state): State<AppState>,
+    identity: AuthenticatedInstitutionalIdentity,
+    Path(id): Path<Uuid>,
+    Json(request): Json<CreateRoleRequest>,
+) -> ApiResult<impl IntoResponse> {
+    let identity = identity.into_inner();
+    require_role_manager(&state, id, identity.institution_id, identity.user_id).await?;
+    let granted = state
+        .authorization
+        .get_effective_permissions(identity.user_id, id)
+        .await
+        .map_err(|_| ApiError::internal_server_error())?;
+    let permissions = request
+        .permissions
+        .iter()
+        .map(|permission| permission.parse::<Permission>())
+        .collect::<Result<HashSet<_>, _>>()
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_role",
+                "Selecione permissões válidas.",
+                None,
+            )
+        })?;
+    if !permissions.is_subset(&granted) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "role_permission_not_held",
+            "Selecione as permissões que sua conta possui no CA.",
+            None,
+        ));
+    }
+    let invalid = || {
+        ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_role",
+            "Informe um nome de até 120 caracteres e um limite positivo de integrantes.",
+            None,
+        )
+    };
+    if request.max_members < 1 || request.name.trim().chars().count() > 120 {
+        return Err(invalid());
+    }
+    let mut role =
+        Role::new(Uuid::new_v4(), id, request.name, permissions).map_err(|_| invalid())?;
+    role.max_members = request.max_members;
+    state
+        .pg_database
+        .save_role(&role)
+        .await
+        .map_err(|error| match error {
+            RoleRepositoryError::DuplicateName => ApiError::new(
+                StatusCode::CONFLICT,
+                "role_name_taken",
+                "Este cargo já existe no CA.",
+                None,
+            ),
+            _ => ApiError::internal_server_error(),
+        })?;
+    Ok(StatusCode::CREATED)
+}
+
+pub(crate) async fn archive_role(
+    State(state): State<AppState>,
+    identity: AuthenticatedInstitutionalIdentity,
+    Path((id, role_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<impl IntoResponse> {
+    let identity = identity.into_inner();
+    require_role_manager(&state, id, identity.institution_id, identity.user_id).await?;
+    let role = state
+        .pg_database
+        .find_role_by_id(role_id.into())
+        .await
+        .map_err(|_| ApiError::internal_server_error())?
+        .filter(|role| role.academic_center_id == id)
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::NOT_FOUND,
+                "role_not_found",
+                "Cargo indisponível.",
+                None,
+            )
+        })?;
+    if role.is_standard
+        || !state
+            .pg_database
+            .delete_role(role.id)
+            .await
+            .map_err(|_| ApiError::internal_server_error())?
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "role_in_use",
+            "O cargo está vinculado à gestão ou pertence à composição padrão.",
+            None,
+        ));
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Converte um erro de aplicação de mandato para a resposta [`ApiError`] apropriada.

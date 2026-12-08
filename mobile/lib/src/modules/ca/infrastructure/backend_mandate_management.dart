@@ -27,7 +27,12 @@ final class BackendMandateManagement implements MandateManagementGateway {
                 name: item['name'] as String,
                 required: item['required'] as bool,
                 maxMembers: item['maxMembers'] as int,
+                custom: item['custom'] == true,
               ),
+          ],
+          rolePermissions: [
+            for (final entry in (data['rolePermissions'] as List? ?? const []))
+              (id: entry['id'] as String, label: entry['label'] as String),
           ],
         );
       });
@@ -59,6 +64,19 @@ final class BackendMandateManagement implements MandateManagementGateway {
       rethrow;
     }
   });
+
+  @override
+  Future<void> createRole(UuidValue center, CustomRole role) => _request(
+    () => _api.createRole(center, {
+      'name': role.name,
+      'maxMembers': role.maxMembers,
+      'permissions': [for (final permission in role.permissions) permission.id],
+    }),
+  );
+
+  @override
+  Future<void> archiveRole(UuidValue center, UuidValue role) =>
+      _request(() => _api.archiveRole(center, role));
 
   @override
   Future<void> link(
@@ -117,6 +135,11 @@ final class BackendMandateManagement implements MandateManagementGateway {
         'invalid_successor_management' =>
           'Confira os cargos obrigatórios e seus integrantes.',
         'invalid_mandate_dates' => 'Confira o período do mandato.',
+        'role_name_taken' => 'Já existe um cargo com esse nome.',
+        'role_in_use' => 'Desvincule os integrantes antes de arquivar o cargo.',
+        'role_permission_not_held' =>
+          'Sua conta só pode conceder suas próprias permissões.',
+        'invalid_role' => 'Confira o nome e o limite de integrantes.',
         'user_not_permitted_in_ca' =>
           'Sua conta não pode alterar a gestão deste CA.',
         _ => 'Não foi possível concluir a operação. Tente novamente.',

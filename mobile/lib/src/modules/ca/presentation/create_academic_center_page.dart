@@ -101,7 +101,7 @@ class _CreateAcademicCenterPageState extends State<CreateAcademicCenterPage> {
   Future<void> _addRole(List<RolePermission> permissions) async {
     final role = await Navigator.of(context).push<CustomRole>(
       MaterialPageRoute(
-        builder: (context) => _CustomRolePage(permissions: permissions),
+        builder: (context) => CustomRolePage(permissions: permissions),
       ),
     );
     if (!mounted || role == null) return;
@@ -581,16 +581,16 @@ class _MemberSearchPageState extends State<MemberSearchPage> {
 }
 
 /// Define um cargo local que será persistido na transação do CA.
-class _CustomRolePage extends StatefulWidget {
-  const _CustomRolePage({required this.permissions});
+class CustomRolePage extends StatefulWidget {
+  const CustomRolePage({super.key, required this.permissions});
 
   final List<RolePermission> permissions;
 
   @override
-  State<_CustomRolePage> createState() => _CustomRolePageState();
+  State<CustomRolePage> createState() => _CustomRolePageState();
 }
 
-class _CustomRolePageState extends State<_CustomRolePage> {
+class _CustomRolePageState extends State<CustomRolePage> {
   final _name = TextEditingController();
   final _capacity = TextEditingController(text: '1');
   final _permissions = <RolePermission>{};
@@ -615,6 +615,7 @@ class _CustomRolePageState extends State<_CustomRolePage> {
           children: [
             TextField(
               controller: _name,
+              maxLength: 120,
               onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(labelText: 'Nome do cargo'),
             ),

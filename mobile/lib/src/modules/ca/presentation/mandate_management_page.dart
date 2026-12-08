@@ -8,7 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../application/academic_center_creation.dart';
 import '../application/mandate_management.dart';
-import 'create_academic_center_page.dart' show MemberSearchPage;
+import 'create_academic_center_page.dart' show CustomRolePage, MemberSearchPage;
 import 'successor_mandate_page.dart';
 
 class MandateManagementPage extends StatefulWidget {
@@ -133,6 +133,17 @@ class _MandateManagementPageState extends State<MandateManagementPage> {
     );
   }
 
+  Future<void> _createRole(List<RolePermission> permissions) async {
+    final role = await Navigator.of(context).push<CustomRole>(
+      MaterialPageRoute(
+        builder: (_) => CustomRolePage(permissions: permissions),
+      ),
+    );
+    if (mounted && role != null) {
+      await _save(() => widget.gateway.createRole(widget.center, role));
+    }
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: _management,
@@ -213,6 +224,39 @@ class _MandateManagementPageState extends State<MandateManagementPage> {
             OutlinedButton(
               onPressed: _busy ? null : () => _successor(options.roles),
               child: const Text('Registrar gestão sucessora'),
+            ),
+          if (options.canManage)
+            ExpansionTile(
+              title: const Text('Cargos da gestão'),
+              children: [
+                for (final role in options.roles)
+                  ListTile(
+                    title: Text(role.name),
+                    subtitle: Text('Limite de integrantes: ${role.maxMembers}'),
+                    trailing: role.custom
+                        ? IconButton(
+                            tooltip: 'Arquivar ${role.name}',
+                            icon: const Icon(Icons.archive_outlined),
+                            onPressed: _busy
+                                ? null
+                                : () => _confirm(
+                                    'Arquivar o cargo ${role.name}?',
+                                    'Arquivar',
+                                    () => widget.gateway.archiveRole(
+                                      widget.center,
+                                      role.id,
+                                    ),
+                                  ),
+                          )
+                        : null,
+                  ),
+                OutlinedButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _createRole(options.rolePermissions),
+                  child: const Text('Criar cargo'),
+                ),
+              ],
             ),
         ],
       );

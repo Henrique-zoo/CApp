@@ -10,11 +10,13 @@ typedef MandateRole = ({
   String name,
   bool required,
   int maxMembers,
+  bool custom,
 });
 typedef MandateManagementOptions = ({
   bool canManage,
   bool canTransition,
   List<MandateRole> roles,
+  List<RolePermission> rolePermissions,
 });
 typedef ManagedMandate = ({
   UuidValue id,
@@ -31,6 +33,8 @@ typedef SuccessorMandate = ({
 abstract interface class MandateManagementGateway {
   Future<MandateManagementOptions> options(UuidValue center);
   Future<ManagedMandate?> current(UuidValue center);
+  Future<void> createRole(UuidValue center, CustomRole role);
+  Future<void> archiveRole(UuidValue center, UuidValue role);
   Future<void> link(
     UuidValue center,
     UuidValue mandate,

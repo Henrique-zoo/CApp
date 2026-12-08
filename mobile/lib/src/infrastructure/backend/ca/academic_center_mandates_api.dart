@@ -29,6 +29,18 @@ final class AcademicCenterMandatesApi {
   Future<Response<Map<String, dynamic>>> managementOptions(UuidValue id) =>
       _dio.get('${_path(id)}/management-options', options: _authenticated());
 
+  Future<void> createRole(UuidValue id, Map<String, Object?> body) =>
+      _dio.post<void>(
+        '/academic-centers/${id.uuid}/roles',
+        data: body,
+        options: _authenticated(),
+      );
+
+  Future<void> archiveRole(UuidValue id, UuidValue role) => _dio.delete<void>(
+    '/academic-centers/${id.uuid}/roles/${role.uuid}',
+    options: _authenticated(),
+  );
+
   Future<void> link(
     UuidValue id,
     UuidValue mandate,

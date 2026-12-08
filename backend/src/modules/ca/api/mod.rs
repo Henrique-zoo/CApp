@@ -6,7 +6,7 @@
 
 use axum::{
     Router,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 
 use crate::api::state::AppState;
@@ -53,6 +53,11 @@ pub fn router() -> Router<AppState> {
         .route(
             "/academic-centers/{id}/mandates/management-options",
             get(handlers::management_options),
+        )
+        .route("/academic-centers/{id}/roles", post(handlers::create_role))
+        .route(
+            "/academic-centers/{id}/roles/{role_id}",
+            delete(handlers::archive_role),
         )
         .route(
             "/academic-centers/{id}/mandates/history",

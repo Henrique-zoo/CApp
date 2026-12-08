@@ -413,6 +413,9 @@ pub enum AuthorizationServiceError {
 /// Erros decorrentes de persistência ou recuperação de cargos.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum RoleRepositoryError {
+    /// Outro cargo ativo já usa esse nome neste CA.
+    #[error("Já existe um cargo com esse nome.")]
+    DuplicateName,
     /// Cargo não localizado.
     #[error("Cargo '{0}' não encontrado.")]
     NotFound(Uuid),
@@ -489,7 +492,7 @@ pub trait RoleRepositoryPort: Send + Sync {
     ) -> Result<Option<Role>, RoleRepositoryError>;
 
     /// Remove um cargo administrativo do CA.
-    async fn delete_role(&self, id: RoleId) -> Result<(), RoleRepositoryError>;
+    async fn delete_role(&self, id: RoleId) -> Result<bool, RoleRepositoryError>;
 }
 /// Porta para repositório de vinculação de integrantes e histórico administrativo.
 #[async_trait]
