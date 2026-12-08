@@ -18,7 +18,7 @@ typedef AcademicCenterWorkspaceBuilder = Widget Function(
   AcademicCenterOption? center,
   Widget action,
   bool restoring,
-  Future<bool> Function(UuidValue id) selectCreatedCenter,
+  Future<bool> Function(UuidValue id) selectCenterById,
 );
 
 /// Mantém a escolha enquanto a conta ocupa a área autenticada.
@@ -103,27 +103,34 @@ class _AcademicCenterWorkspaceState extends State<AcademicCenterWorkspace> {
     }
 
     final revision = ++_revision;
+    AcademicCenterOption? current;
+    try {
+      current = await widget.controller.loadAcademicCenterContext(center.id);
+    } on IdentityException catch (error) {
+      if (error.kind == IdentityFailureKind.communicationFailed ||
+          error.kind == IdentityFailureKind.serviceUnavailable) {
+        current = center;
+      }
+    } on Exception {
+      // A seleção atual permanece quando não é possível confirmar o acesso.
+    }
+    if (!mounted || revision != _revision || widget.state.isBusy) return;
+    if (current == null) {
+      setState(() => _restoring = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Centro Acadêmico indisponível.')),
+      );
+      return;
+    }
     setState(() {
-      _center = center;
+      _center = current;
       _restoring = false;
       _restoreFailed = false;
     });
-
-    try {
-      final current = await widget.controller.loadAcademicCenterContext(
-        center.id,
-      );
-      if (!mounted || revision != _revision) return;
-      if (current != null) setState(() => _center = current);
-    } on Exception {
-      // Mantém o contexto selecionado com os recursos públicos do catálogo.
-    }
-    if (mounted && revision == _revision) {
-      await _remember(center, reportFailure: true);
-    }
+    await _remember(current, reportFailure: true);
   }
 
-  Future<bool> _selectCreatedCenter(UuidValue id) async {
+  Future<bool> _selectCenterById(UuidValue id) async {
     final institution = widget.state.verification?.institution.id;
     final revision = ++_revision;
     try {
@@ -206,7 +213,7 @@ class _AcademicCenterWorkspaceState extends State<AcademicCenterWorkspace> {
         ),
       ),
       _restoring,
-      _selectCreatedCenter,
+      _selectCenterById,
     );
   }
 }

@@ -90,6 +90,21 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         await tester.pumpAndSettle();
         expect(find.text('CA de teste'), findsNothing);
+        final selected = h.gateway.academicCenters.removeLast();
+        await tester.tap(find.text('Centro de Computação'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Centro Acadêmico indisponível.'), findsOneWidget);
+        expect(find.text('Eventos de ${favorite.id.uuid}'), findsOneWidget);
+        expect(h.users.academicCenters['a']?.center.id, favorite.id);
+
+        h.gateway.academicCenters.add(selected);
+        await tester.tap(find.text('CAT'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('open-academic-center-search')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Centro de Computação'));
         await tester.pumpAndSettle();
 
@@ -143,21 +158,22 @@ void main() {
           workspaceBuilder: (state, onSignOut) => AcademicCenterWorkspace(
             state: state,
             controller: h.controller,
-            builder: (center, action, restoring, selectCreatedCenter) => MainPage(
-              state: state,
-              onSignOut: onSignOut,
-              academicCenterAction: action,
-              hasActiveAcademicCenter: center != null,
-              home: Column(
-                children: [
-                  Text('Atual: ${center?.id.uuid}'),
-                  TextButton(
-                    onPressed: () => selectCreatedCenter(created),
-                    child: const Text('Abrir CA criado'),
+            builder: (center, action, restoring, selectCreatedCenter) =>
+                MainPage(
+                  state: state,
+                  onSignOut: onSignOut,
+                  academicCenterAction: action,
+                  hasActiveAcademicCenter: center != null,
+                  home: Column(
+                    children: [
+                      Text('Atual: ${center?.id.uuid}'),
+                      TextButton(
+                        onPressed: () => selectCreatedCenter(created),
+                        child: const Text('Abrir CA criado'),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
+                ),
           ),
         ),
       );

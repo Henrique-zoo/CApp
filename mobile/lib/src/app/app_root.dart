@@ -79,7 +79,7 @@ class _AppRootState extends State<AppRoot> {
           key: ValueKey(state.firebaseUid),
           state: state,
           controller: dependencies.sessionController,
-          builder: (center, action, restoring, selectCreatedCenter) {
+          builder: (center, action, restoring, selectCenterById) {
             final permissions = center?.permissions ?? const <String>{};
             return _AcademicCenterTabs(
               dependencies: dependencies,
@@ -93,7 +93,7 @@ class _AppRootState extends State<AppRoot> {
               electionId: widget.electionId,
               manifestHash: widget.manifestHash,
               onSignOut: onSignOut,
-              onSelectAcademicCenter: selectCreatedCenter,
+              onSelectAcademicCenter: selectCenterById,
             );
           },
         ),
