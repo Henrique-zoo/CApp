@@ -555,7 +555,7 @@ composição fica disponível na página **CA** após o cadastro.
 | Demandas | Criar nos fóruns aplicáveis, comentar, responder, atualizar o status e abrir notificações de demandas de outros CAs da conta. |
 | Consultas | Criar e programar uma enquete identificada para a instituição ou para os cursos representados, votar uma vez e consultar o resultado após o encerramento. |
 | Materiais e FAQ | Consultar materiais por disciplina e publicar links ou PDFs com permissão. Buscar o FAQ e editar seu conteúdo pela gestão. |
-| Apadrinhamento | Configurar um programa, abrir inscrições, participar, gerenciar participantes e realizar pareamento manual. |
+| Apadrinhamento | Configurar um programa, abrir inscrições e gerenciar participantes. Na formação manual de pares, a gestão pode pedir uma sugestão do mesmo curso e confirmar o par. |
 | Prestação de contas | Publicar receitas e despesas em reais com comprovante PDF pela gestão. Consultar os lançamentos e salvar os comprovantes em **CA → Prestação de contas**. |
 | Eleições | Cadastrar o período, a comissão e as chapas. Registrar chaves, publicar e conferir o manifesto, votar, consultar recibos e acompanhar a apuração. |
 

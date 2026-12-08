@@ -38,6 +38,7 @@ class ManualPairingPage extends StatefulWidget {
     required this.pairing,
     required this.participation,
     required this.programId,
+    this.mentorsPerMentee,
   });
 
   /// Casos de uso do pareamento manual.
@@ -48,6 +49,7 @@ class ManualPairingPage extends StatefulWidget {
 
   /// Programa cujos pares são formados.
   final String programId;
+  final int? mentorsPerMentee;
 
   @override
   State<ManualPairingPage> createState() => _ManualPairingPageState();
@@ -147,6 +149,50 @@ class _ManualPairingPageState extends State<ManualPairingPage> {
     return null;
   }
 
+  void _suggestMentor() {
+    final mentee = _find(_mentees, _menteeId);
+    if (mentee == null) return;
+    final existing = <String>{};
+    final load = <String, int>{};
+    for (final row in _pairings) {
+      final pair = row.pairing;
+      if (pair.menteeId == _menteeId) existing.add(pair.mentorId);
+      load.update(pair.mentorId, (count) => count + 1, ifAbsent: () => 1);
+    }
+    final limit = widget.mentorsPerMentee;
+    if (limit != null && existing.length >= limit) {
+      setState(() => _error = 'O afilhado já atingiu o limite de padrinhos.');
+      return;
+    }
+    final course = mentee.courseName.trim().toLowerCase();
+    final candidates = _mentors
+        .where(
+          (mentor) =>
+              mentor.participant.userId != mentee.participant.userId &&
+              !existing.contains(mentor.participant.id) &&
+              course.isNotEmpty &&
+              mentor.courseName.trim().toLowerCase() == course,
+        )
+        .toList();
+    candidates.sort((a, b) {
+      final byLoad = (load[a.participant.id] ?? 0).compareTo(
+        load[b.participant.id] ?? 0,
+      );
+      return byLoad != 0
+          ? byLoad
+          : a.participant.id.compareTo(b.participant.id);
+    });
+    setState(() {
+      _mentorId = candidates.firstOrNull?.participant.id;
+      _error = candidates.isEmpty
+          ? 'Nenhum padrinho disponível do mesmo curso.'
+          : null;
+      _success = candidates.isEmpty
+          ? null
+          : 'Sugestão: ${candidates.first.displayName}. Confira e confirme o par.';
+    });
+  }
+
   Future<void> _confirm() async {
     if (_busy) return;
     final mentor = _find(_mentors, _mentorId);
@@ -228,6 +274,11 @@ class _ManualPairingPageState extends State<ManualPairingPage> {
             onSelected: (id) => setState(() => _menteeId = id),
           ),
           const SizedBox(height: 16),
+          if (_menteeId != null)
+            OutlinedButton(
+              onPressed: _busy ? null : _suggestMentor,
+              child: const Text('Sugerir padrinho do mesmo curso'),
+            ),
           if (_error case final message?)
             _Notice(
               key: const Key('pairing-error'),

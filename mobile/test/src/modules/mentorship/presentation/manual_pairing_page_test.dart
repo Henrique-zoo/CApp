@@ -169,6 +169,27 @@ void main() {
     expect(find.byKey(const Key('pairings-empty')), findsOneWidget);
   });
 
+  testWidgets('sugere um veterano do mesmo curso e aguarda confirmação', (
+    tester,
+  ) async {
+    participation.participants.add(
+      _participant('v3', 'Joana', ParticipantRole.veterano, course: 'Direito'),
+    );
+    await pump(tester);
+    await select(tester, mentee: 'c1');
+    final suggest = find.text('Sugerir padrinho do mesmo curso');
+    await tester.scrollUntilVisible(suggest, 200);
+    await tester.tap(suggest);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Sugestão: Joana. Confira e confirme o par.'),
+      findsOneWidget,
+    );
+    expect(pairing.assigned, isEmpty);
+    await confirm(tester);
+    expect(pairing.assigned, [('v3', 'c1')]);
+  });
+
   testWidgets('confirmar o par chama o servidor e recarrega a listagem', (
     tester,
   ) async {

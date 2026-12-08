@@ -65,6 +65,7 @@ class _MentorshipManagementPageState extends State<MentorshipManagementPage> {
                   pairing: widget.pairing,
                   participation: widget.participation,
                   programId: program.id,
+                  mentorsPerMentee: program.configuration.mentorsPerMentee,
                 )
               : ParticipantsManagementPage(
                   service: widget.participation,
