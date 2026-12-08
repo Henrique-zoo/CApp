@@ -200,6 +200,7 @@ class CApp extends StatelessWidget {
                 MainPage(
                   state: state,
                   internalEmail: sessionController.internalEmail,
+                  sessionController: sessionController,
                   home: electionHome,
                   eventsHomeBuilder: eventsHomeBuilder,
                   academicCenterHome: AcademicCenterPage(

@@ -399,6 +399,59 @@ void main() {
   });
 
   testWidgets(
+    'conta ativa salva apelido e favorito sem passar pelas credenciais',
+    (tester) async {
+      final h = AccountIdentityHarness(student: true);
+
+      try {
+        h.controller.start();
+        await tester.pumpWidget(
+          CApp(
+            sessionController: h.controller,
+            backendReadinessController: readiness,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await openAccount(tester);
+
+        final edit = find.widgetWithText(OutlinedButton, 'Editar perfil');
+        await tester.ensureVisible(edit);
+        await tester.tap(edit);
+        await tester.pumpAndSettle();
+        expect(find.text('Etapa 1 de 2'), findsNothing);
+
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Apelido'),
+          'Novo apelido',
+        );
+        final choose = find.text('Selecionar CA favorito (opcional)');
+        await tester.ensureVisible(choose);
+        await tester.tap(choose);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('CA de teste'));
+        await tester.pumpAndSettle();
+
+        final save = find.text('Salvar perfil');
+        await tester.ensureVisible(save);
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ProfileCompletionPage), findsNothing);
+        expect(find.text('Novo apelido'), findsOneWidget);
+        expect(h.accounts.linkEmail, isNull);
+        expect(h.gateway.completedProfile?.name, isNull);
+        expect(
+          h.users.values['a']?.favoriteAcademicCenterId,
+          testFavoriteAcademicCenterId,
+        );
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(h.dispose);
+      }
+    },
+  );
+
+  testWidgets(
     'cancelar a saída preserva a conta e confirmar exige login por padrão',
     (tester) async {
       final h = AccountIdentityHarness();

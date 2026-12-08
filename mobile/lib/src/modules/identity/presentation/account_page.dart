@@ -7,9 +7,7 @@
 ///
 /// Os valores do Graph têm precedência sobre complementos de nome.
 /// A composição mantém o aviso de acesso limitado visível em todas as abas.
-/// A página não permite edição, consulta SDKs ou guarda credenciais.
-/// Os dados aparecem diretamente como rótulos e valores, sem caixas de entrada
-/// ou decoração de formulário.
+/// O formulário de edição abre em uma rota própria.
 ///
 /// O botão vermelho abre uma confirmação e somente então encaminha o modo de
 /// saída à composição. A confirmação e a operação em curso bloqueiam novos
@@ -22,6 +20,7 @@ import 'package:flutter/material.dart';
 import '../identity.dart';
 import '../../../presentation/presentation.dart';
 import 'account_sign_out_dialog.dart';
+import 'profile_completion_page.dart';
 
 /// Exibe os dados da conta e encaminha uma saída explicitamente confirmada.
 class AccountPage extends StatefulWidget {
@@ -30,6 +29,7 @@ class AccountPage extends StatefulWidget {
     required this.state,
     required this.onSignOut,
     this.internalEmail,
+    this.controller,
   });
 
   /// Fotografia pronta da sessão, com perfil e evidência institucional vigentes.
@@ -37,6 +37,8 @@ class AccountPage extends StatefulWidget {
 
   /// E-mail da credencial vinculada no Firebase, quando a conta oferece esse acesso.
   final String? internalEmail;
+
+  final SessionController? controller;
 
   /// O proprietário executa a intenção e acompanha as falhas da operação.
   final Future<void> Function(AccountSignOutMode mode) onSignOut;
@@ -47,6 +49,35 @@ class AccountPage extends StatefulWidget {
 
 class _AccountPageState extends State<AccountPage> {
   bool _confirming = false;
+
+  void _editProfile(SessionController controller) {
+    final uid = widget.state.firebaseUid;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => StreamBuilder(
+          stream: controller.states,
+          initialData: controller.state,
+          builder: (context, snapshot) {
+            final state = snapshot.data;
+            if (state is SessionSignedIn &&
+                state.firebaseUid == uid &&
+                state.access == SessionAccess.ready) {
+              return ProfileCompletionPage(
+                controller: controller,
+                state: state,
+                editing: true,
+              );
+            }
+
+            return Scaffold(
+              appBar: AppBar(title: const Text('Editar perfil')),
+              body: const Center(child: Text('Sessão indisponível.')),
+            );
+          },
+        ),
+      ),
+    );
+  }
 
   Future<void> _signOut() async {
     if (_confirming || widget.state.isBusy) return;
@@ -104,6 +135,7 @@ class _AccountPageState extends State<AccountPage> {
     final affiliation = profile.affiliation;
     final institution = verification.institution;
     final busy = state.isBusy || _confirming;
+    final controller = widget.controller;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -141,6 +173,14 @@ class _AccountPageState extends State<AccountPage> {
                   user?.institutionEntrySemester,
                 ),
                 const SizedBox(height: 24),
+                if (controller != null) ...[
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : () => _editProfile(controller),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Editar perfil'),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFFDC2626),

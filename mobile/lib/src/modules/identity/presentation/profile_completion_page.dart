@@ -1,4 +1,4 @@
-/// Cadastro em uma única tela, com duas etapas no mesmo formulário.
+/// Cadastro e edição de perfil com o mesmo formulário acadêmico.
 ///
 /// A etapa inicial apresenta nome e curso do Graph, além
 /// da instituição identificada. Valores externos não nulos são somente leitura;
@@ -46,6 +46,7 @@ class ProfileCompletionPage extends StatefulWidget {
     required this.controller,
     required this.state,
     this.now = DateTime.now,
+    this.editing = false,
   });
 
   /// Coordenação existente; a página não cria nem descarta esse recurso.
@@ -56,6 +57,9 @@ class ProfileCompletionPage extends StatefulWidget {
 
   /// Relógio apenas da sugestão acadêmica, sem participar da validade da sessão.
   final DateTime Function() now;
+
+  /// Salva os dados acadêmicos da conta ativa em uma única etapa.
+  final bool editing;
 
   /// Cria o rascunho local e os controladores que pertencem somente a esta página.
   @override
@@ -185,7 +189,10 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
     return state is SessionSignedIn &&
         !state.isBusy &&
         state.firebaseUid == widget.state.firebaseUid &&
-        state.access == SessionAccess.profileRequired;
+        state.access ==
+            (widget.editing
+                ? SessionAccess.ready
+                : SessionAccess.profileRequired);
   }
 
   /// Valida a etapa acadêmica e apresenta as credenciais sem concluir a conta.
@@ -246,6 +253,7 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
   /// sucesso antes do backend nem tenta usar seu contexto após ser descartada.
   Future<void> _submit({bool linkPassword = false}) async {
     if (!_canInteract ||
+        (widget.editing && !_academicForm.currentState!.validate()) ||
         (linkPassword && !_credentialsForm.currentState!.validate())) {
       return;
     }
@@ -268,12 +276,15 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
           name: profile.name == null ? _optional(_name.text) : null,
         ),
       );
+      if (widget.editing && mounted) Navigator.of(context).pop();
     } on Exception catch (error) {
       if (mounted) {
         setState(
           () => _message =
               error is IdentityException && error.publicMessage != null
               ? error.publicMessage
+              : widget.editing
+              ? 'Não foi possível salvar o perfil. Tente novamente.'
               : 'Não foi possível concluir o perfil. Tente novamente.',
         );
       }
@@ -340,13 +351,14 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Criar conta'),
+          title: Text(widget.editing ? 'Editar perfil' : 'Criar conta'),
           leading: academic ? null : BackButton(onPressed: _back),
           actions: [
-            TextButton(
-              onPressed: busy ? null : () => _leave(chooseMode: true),
-              child: const Text('Sair'),
-            ),
+            if (!widget.editing)
+              TextButton(
+                onPressed: busy ? null : () => _leave(chooseMode: true),
+                child: const Text('Sair'),
+              ),
           ],
         ),
         body: SafeArea(
@@ -359,19 +371,21 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      academic ? 'Etapa 1 de 2' : 'Etapa 2 de 2',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: colors.onSurfaceVariant,
+                    if (!widget.editing) ...[
+                      Text(
+                        academic ? 'Etapa 1 de 2' : 'Etapa 2 de 2',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    LinearProgressIndicator(
-                      value: academic ? 0.5 : 1,
-                      minHeight: 3,
-                      backgroundColor: colors.outlineVariant,
-                    ),
-                    const SizedBox(height: 24),
+                      const SizedBox(height: 8),
+                      LinearProgressIndicator(
+                        value: academic ? 0.5 : 1,
+                        minHeight: 3,
+                        backgroundColor: colors.outlineVariant,
+                      ),
+                      const SizedBox(height: 24),
+                    ],
                     if (widget.state.verification?.profile.affiliation
                         is NonStudentAffiliation) ...[
                       const LimitedStudentAccessNotice(),
@@ -391,10 +405,11 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
                       _buildAcademicForm(busy)
                     else
                       _buildCredentialsForm(busy),
-                    TextButton(
-                      onPressed: busy ? null : _leave,
-                      child: const Text('Continuar depois'),
-                    ),
+                    if (!widget.editing)
+                      TextButton(
+                        onPressed: busy ? null : _leave,
+                        child: const Text('Continuar depois'),
+                      ),
                     if (message != null)
                       Semantics(
                         liveRegion: true,
@@ -423,6 +438,7 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
     final verification = widget.state.verification!;
     final profile = verification.profile;
     final affiliation = profile.affiliation;
+    final savedFavorite = widget.state.user?.favoriteAcademicCenterId;
 
     return Form(
       key: _academicForm,
@@ -434,9 +450,10 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 8),
-          const Text(
-            'Confira os dados confirmados pela instituição e complete seu perfil.',
-          ),
+          if (!widget.editing)
+            const Text(
+              'Confira os dados confirmados pela instituição e complete seu perfil.',
+            ),
           const SizedBox(height: 24),
           _graphField(
             label: 'Nome completo',
@@ -518,7 +535,7 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
                           final center = await showAcademicCenterPicker(
                             context,
                             load: widget.controller.listAcademicCenters,
-                            selectedId: _favoriteCenter?.id,
+                            selectedId: _favoriteCenter?.id ?? savedFavorite,
                             suggestCourse: true,
                           );
                           if (!mounted || !_canInteract || center == null) {
@@ -529,7 +546,9 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
                         },
                   child: Text(
                     _favoriteCenter?.name ??
-                        'Selecionar CA favorito (opcional)',
+                        (savedFavorite == null
+                            ? 'Selecionar CA favorito (opcional)'
+                            : 'Alterar CA favorito'),
                   ),
                 ),
               ),
@@ -545,8 +564,10 @@ class _ProfileCompletionPageState extends State<ProfileCompletionPage> {
           ),
           const SizedBox(height: 12),
           FilledButton(
-            onPressed: busy ? null : _continue,
-            child: const Text('Continuar'),
+            onPressed: busy
+                ? null
+                : (widget.editing ? () => _submit() : _continue),
+            child: Text(widget.editing ? 'Salvar perfil' : 'Continuar'),
           ),
         ],
       ),

@@ -361,6 +361,7 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
     return MainPage(
       state: widget.state,
       internalEmail: dependencies.sessionController.internalEmail,
+      sessionController: dependencies.sessionController,
       academicCenterAction: widget.action,
       onSignOut: widget.onSignOut,
       hasActiveAcademicCenter: center != null,

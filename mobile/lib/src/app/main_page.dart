@@ -16,6 +16,7 @@ class MainPage extends StatefulWidget {
     required this.state,
     required this.onSignOut,
     this.internalEmail,
+    this.sessionController,
     this.home,
     this.newsHome,
     this.academicCenterHome,
@@ -31,6 +32,8 @@ class MainPage extends StatefulWidget {
 
   /// E-mail usado na entrada por senha, quando o Firebase possui o vínculo.
   final String? internalEmail;
+
+  final SessionController? sessionController;
 
   /// Atividades do CA selecionado ou orientação para selecioná-lo.
   final Widget? home;
@@ -127,6 +130,7 @@ class _MainPageState extends State<MainPage> {
                 state: widget.state,
                 onSignOut: widget.onSignOut,
                 internalEmail: widget.internalEmail,
+                controller: widget.sessionController,
               ),
             },
           ),
