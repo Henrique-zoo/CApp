@@ -6,7 +6,9 @@
 pub mod administration;
 pub mod board;
 pub mod catalog;
+pub mod cycle;
 pub mod preparation;
 pub mod setup;
+pub mod slates;
 pub mod tally;
 pub mod voter_registration;

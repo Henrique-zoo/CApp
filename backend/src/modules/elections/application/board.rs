@@ -238,6 +238,9 @@ pub enum BoardError {
     /// Faltam credenciais verificadas para publicar o manifesto.
     #[error("Faltam chaves das autoridades designadas")]
     PreparationIncomplete,
+    /// O manifesto precisa aguardar o fim das inscrições de chapas.
+    #[error("As inscrições de chapas ainda estão abertas")]
+    SlateRegistrationOpen,
     /// A conta não foi designada para enviar a contribuição desta autoridade.
     #[error("Conta sem atribuição para esta autoridade eleitoral")]
     AuthorityNotAssigned,

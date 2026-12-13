@@ -54,16 +54,16 @@ fn then_configuracao_registra_modalidade(_world: &mut AppWorld, _modalidade: Str
     super::pending_step("a configuração da eleição registra a votação {string}");
 }
 
-/// Pendente: que existe uma única chapa aprovada pela comissão.
-#[given(regex = r#"^que existe uma única chapa aprovada pela comissão$"#)]
-fn given_que_existe_uma_unica_chapa_aprovada_pela_comissao(_world: &mut AppWorld) {
-    super::pending_step("que existe uma única chapa aprovada pela comissão");
+/// Pendente: que existe uma única chapa inscrita.
+#[given(regex = r#"^que existe uma única chapa inscrita$"#)]
+fn given_que_existe_uma_unica_chapa_inscrita(_world: &mut AppWorld) {
+    super::pending_step("que existe uma única chapa inscrita");
 }
 
-/// Pendente: a configuração eleitoral é concluída.
-#[when(regex = r#"^a configuração eleitoral é concluída$"#)]
+/// Pendente: chega o horário de início e o sistema publica o manifesto.
+#[when(regex = r#"^chega o horário de início e o sistema publica o manifesto$"#)]
 fn when_a_configuracao_eleitoral_e_concluida(_world: &mut AppWorld) {
-    super::pending_step("a configuração eleitoral é concluída");
+    super::pending_step("chega o horário de início e o sistema publica o manifesto");
 }
 
 /// Pendente: o manifesto contém a chapa e a opção Nulo.
@@ -430,10 +430,10 @@ fn then_votacao_fechada_falta_autoridades(_world: &mut AppWorld) {
     super::pending_step("a votação permanece fechada por falta de autoridades");
 }
 
-/// Pendente: que a eleição está em preparação com duas chapas aprovadas.
-#[given(regex = r#"^que a eleição está em preparação com duas chapas aprovadas$"#)]
+/// Pendente: que a eleição está em preparação com duas chapas inscritas.
+#[given(regex = r#"^que a eleição está em preparação com duas chapas inscritas$"#)]
 fn given_eleicao_preparacao_duas_chapas(_world: &mut AppWorld) {
-    super::pending_step("que a eleição está em preparação com duas chapas aprovadas");
+    super::pending_step("que a eleição está em preparação com duas chapas inscritas");
 }
 
 /// Pendente: cada chapa possui uma autoridade independente.

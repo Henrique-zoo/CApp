@@ -66,7 +66,8 @@ impl ElectionCatalogRepository for PgDatabase {
              WHERE c.id = $1 AND c.institution_id = $2 AND c.status = 'active'
                AND (
                    EXISTS (SELECT 1 FROM election_board b WHERE b.election_id = e.election_id)
-                   OR ($4 AND e.status = 'preparing')
+                   OR e.takeover_date IS NOT NULL
+                   OR (e.status = 'preparing' AND ($4 OR e.slate_registration_ends_at IS NOT NULL))
                    OR EXISTS (
                        SELECT 1 FROM election_authority a
                        JOIN app_user u ON u.id = a.account_id
@@ -306,7 +307,7 @@ impl ElectionBoardRepository for PgDatabase {
     async fn due_for_closure(&self) -> Result<Vec<ElectionId>, BoardError> {
         let ids: Vec<Uuid> = sqlx::query_scalar(
             "SELECT election_id FROM election
-             WHERE status = 'published' AND ends_at <= statement_timestamp()
+             WHERE status = 'published' AND modality = 'confidential' AND ends_at <= statement_timestamp()
              ORDER BY ends_at, election_id",
         )
         .fetch_all(&self.pool)

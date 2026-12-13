@@ -109,8 +109,17 @@ pub async fn publish_manifest(
     }) {
         return Err(BoardError::AuthorityNotAssigned);
     }
+    if preparation.automated {
+        return Err(BoardError::SlateRegistrationOpen);
+    }
     if preparation.now >= *preparation.period.starts_at() {
         return Err(BoardError::VotingEnded);
+    }
+    if preparation
+        .slate_registration_ends_at
+        .is_some_and(|deadline| preparation.now < deadline)
+    {
+        return Err(BoardError::SlateRegistrationOpen);
     }
     if preparation
         .authorities
@@ -123,4 +132,36 @@ pub async fn publish_manifest(
     let publication = signer.prepare_publication(&preparation)?;
     transaction.publish(&publication).await?;
     repository.assignment(election, account).await
+}
+
+/// Publica no início da votação com as credenciais registradas na inscrição.
+pub async fn publish_automatically(
+    repository: &impl PreparationRepository,
+    signer: &impl PreparationSigner,
+    election: ElectionId,
+    commission: AccountId,
+) -> Result<(), BoardError> {
+    let (preparation, transaction) = match repository.lock_preparation(election, commission).await {
+        Err(BoardError::AlreadyExists) => return Ok(()),
+        other => other?,
+    };
+    if !preparation.automated
+        || preparation.now < *preparation.period.starts_at()
+        || preparation.now >= *preparation.period.ends_at()
+    {
+        return Ok(());
+    }
+    if !preparation
+        .authorities
+        .iter()
+        .any(|a| matches!(a.role, AuthorityRole::Slate(_)))
+        || preparation
+            .authorities
+            .iter()
+            .any(|a| a.credential.is_none())
+    {
+        return Ok(());
+    }
+    let publication = signer.prepare_publication(&preparation)?;
+    transaction.publish(&publication).await
 }

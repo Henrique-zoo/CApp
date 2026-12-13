@@ -25,5 +25,6 @@ typedef ElectionPreparation = ({
 typedef ElectionSetupDraft = ({
   DateTime startsAt,
   DateTime endsAt,
-  List<({String name, UuidValue account})> slates,
+  DateTime takeoverDate,
+  bool confidential,
 });

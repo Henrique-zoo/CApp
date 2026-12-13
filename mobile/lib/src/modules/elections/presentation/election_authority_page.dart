@@ -9,10 +9,14 @@ class ElectionAuthorityPage extends StatefulWidget {
     super.key,
     required this.session,
     this.manifestHash = '',
+    this.automatic = false,
   });
 
   final AuthoritySession session;
   final String manifestHash;
+
+  /// As eleições do novo ciclo enviam as tarefas de custódia automaticamente.
+  final bool automatic;
 
   @override
   State<ElectionAuthorityPage> createState() => _ElectionAuthorityPageState();
@@ -187,6 +191,9 @@ class _ElectionAuthorityPageState extends State<ElectionAuthorityPage> {
   Widget build(BuildContext context) {
     final assignment = _assignment;
     final hash = assignment?.manifestHash;
+    final registrationEnds = assignment?.slateRegistrationEndsAt;
+    final registrationOpen =
+        registrationEnds != null && DateTime.now().isBefore(registrationEnds);
     return Scaffold(
       appBar: AppBar(title: const Text('Autoridade eleitoral')),
       body: ListView(
@@ -222,17 +229,31 @@ class _ElectionAuthorityPageState extends State<ElectionAuthorityPage> {
                 child: const Text('Cancelar eleição'),
               ),
             ],
-            if (!assignment.cancelled && !assignment.registered)
+            if (!widget.automatic &&
+                !assignment.cancelled &&
+                !assignment.registered)
               FilledButton(
                 onPressed: _busy
                     ? null
                     : () => _run(widget.session.register, 'Chave cadastrada.'),
                 child: const Text('Cadastrar chave deste aparelho'),
               ),
-            if (!assignment.cancelled &&
+            if (!widget.automatic &&
+                !assignment.cancelled &&
                 assignment.isCommission &&
                 assignment.registered &&
-                hash == null)
+                hash == null &&
+                registrationOpen)
+              TextButton(
+                onPressed: _busy ? null : () => _run(widget.session.inspect),
+                child: const Text('Aguardando o fim das inscrições de chapas'),
+              ),
+            if (!widget.automatic &&
+                !assignment.cancelled &&
+                assignment.isCommission &&
+                assignment.registered &&
+                hash == null &&
+                !registrationOpen)
               FilledButton(
                 onPressed: _busy
                     ? null
@@ -265,15 +286,18 @@ class _ElectionAuthorityPageState extends State<ElectionAuthorityPage> {
                       }, 'Checkpoint conferido.'),
                 child: const Text('Guardar checkpoint'),
               ),
-              FilledButton(
-                onPressed: _busy
-                    ? null
-                    : () => _run(() async {
-                        await widget.session.contribute(_reference.text.trim());
-                        return widget.session.inspect();
-                      }, 'Contribuição confirmada.'),
-                child: const Text('Enviar contribuição após o encerramento'),
-              ),
+              if (!widget.automatic)
+                FilledButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _run(() async {
+                          await widget.session.contribute(
+                            _reference.text.trim(),
+                          );
+                          return widget.session.inspect();
+                        }, 'Contribuição confirmada.'),
+                  child: const Text('Enviar contribuição após o encerramento'),
+                ),
             ],
           ],
         ],

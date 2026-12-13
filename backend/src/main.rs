@@ -142,16 +142,12 @@ async fn main() -> anyhow::Result<()> {
     let server = axum_server::from_tcp_rustls(listener, tls_config)
         .context("Não foi possível configurar a escuta HTTPS")?;
 
-    let (state, election_clock) = match election_signer {
-        Some(signer) => {
-            let signer = Arc::new(signer);
-            let clock = infrastructure::start_election_clock(
-                state.pg_database.clone(),
-                Arc::clone(&signer),
-            );
-            (state.with_election_signer(signer), Some(clock))
-        }
-        None => (state, None),
+    let election_signer = election_signer.map(Arc::new);
+    let election_clock =
+        infrastructure::start_election_clock(state.pg_database.clone(), election_signer.clone());
+    let state = match election_signer {
+        Some(signer) => state.with_election_signer(signer),
+        None => state,
     };
 
     tracing::info!(address = https_address, "Backend HTTPS ouvindo");
@@ -171,9 +167,7 @@ async fn main() -> anyhow::Result<()> {
         .serve(api::router::create_router(state, app_check).into_make_service())
         .await;
 
-    if let Some(clock) = election_clock {
-        clock.abort();
-    }
+    election_clock.abort();
 
     shutdown.abort();
     pg_pool.close().await;

@@ -154,6 +154,7 @@ pub(super) fn ballot_error(error: BoardError) -> ApiError {
         | BoardError::NotYetEnded
         | BoardError::AuthorityNotAssigned
         | BoardError::ShareAlreadyAccepted
+        | BoardError::SlateRegistrationOpen
         | BoardError::PreparationIncomplete
         | BoardError::InvalidAdministration(_) => {
             tracing::error!(%error, "Estado inconsistente ao registrar cédula.");
@@ -192,6 +193,11 @@ pub(super) fn tally_error(error: BoardError) -> ApiError {
             StatusCode::CONFLICT,
             "share_already_accepted",
             "A autoridade já publicou uma contribuição.",
+        ),
+        BoardError::SlateRegistrationOpen => (
+            StatusCode::CONFLICT,
+            "slate_registration_open",
+            "Aguarde o prazo de inscrição de chapas para publicar o manifesto.",
         ),
         BoardError::PreparationIncomplete => (
             StatusCode::CONFLICT,

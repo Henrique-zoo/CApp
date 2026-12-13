@@ -5,7 +5,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -17,8 +17,16 @@ use crate::{
     },
     modules::{
         ca::domain::entities::Permission,
-        elections::application::services::setup::{
-            self, Configuration, SetupActor, SetupError, Slate,
+        elections::{
+            api::{dto::AuthorityRegistrationRequestDto, error},
+            application::{
+                board::BoardError,
+                ports::PreparationSigner,
+                services::setup::{
+                    self, AutomatedConfiguration, Configuration, SetupActor, SetupError,
+                },
+            },
+            domain::entities::authority::AuthorityRole,
         },
         identity::{
             api::extractors::AuthenticatedInstitutionalIdentity,
@@ -39,14 +47,10 @@ pub(super) struct CommissionRequest {
 pub(super) struct ConfigurationRequest {
     starts_at: DateTime<Utc>,
     ends_at: DateTime<Utc>,
-    slates: Vec<SlateRequest>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SlateRequest {
-    name: String,
-    account_id: Uuid,
+    slate_registration_ends_at: Option<DateTime<Utc>>,
+    modality: Option<String>,
+    takeover_date: Option<NaiveDate>,
+    credential: Option<AuthorityRegistrationRequestDto>,
 }
 
 #[derive(Serialize)]
@@ -72,7 +76,7 @@ fn setup_error(error: SetupError) -> ApiError {
     ApiError::new(status, code, error.to_string(), None)
 }
 
-fn setup_actor(identity: &AuthenticatedIdentity) -> SetupActor {
+pub(super) fn setup_actor(identity: &AuthenticatedIdentity) -> SetupActor {
     SetupActor {
         account: identity.user_id,
         institution: identity.institution_id,
@@ -143,34 +147,83 @@ pub(super) async fn list_pending(
     ))
 }
 
-/// Aceita as datas e chapas definidas pela conta designada à comissão.
+/// Cria a eleição com o calendário definido pela conta da comissão.
 pub(super) async fn configure(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
     identity: AuthenticatedInstitutionalIdentity,
     ApiJson(request): ApiJson<ConfigurationRequest>,
 ) -> ApiResult<StatusCode> {
+    let actor = setup_actor(&identity.into_inner());
+    let automated = match (request.modality.as_deref(), request.takeover_date) {
+        (Some(modality @ ("confidential" | "identified")), Some(takeover_date))
+            if request.slate_registration_ends_at.is_none() =>
+        {
+            let credential = request
+                .credential
+                .map(|credential| {
+                    verify_credential(&state, credential, id, id, AuthorityRole::Commission)
+                })
+                .transpose()?;
+            Some(AutomatedConfiguration {
+                confidential: modality == "confidential",
+                takeover_date,
+                credential,
+            })
+        }
+        (None, None)
+            if request.slate_registration_ends_at.is_some() && request.credential.is_none() =>
+        {
+            None
+        }
+        _ => return Err(ApiError::bad_request()),
+    };
     let settings = Configuration {
         starts_at: request.starts_at,
         ends_at: request.ends_at,
-        slates: request
-            .slates
-            .into_iter()
-            .map(|slate| Slate {
-                name: slate.name,
-                account: slate.account_id,
-            })
-            .collect(),
+        slate_registration_ends_at: request
+            .slate_registration_ends_at
+            .unwrap_or(request.starts_at),
     };
 
-    setup::configure(
-        &state.pg_database,
-        setup_actor(&identity.into_inner()),
-        id,
-        settings,
-        Utc::now(),
-    )
-    .await
-    .map_err(setup_error)?;
+    let result = if let Some(automated) = automated {
+        setup::configure_automated(
+            &state.pg_database,
+            actor,
+            id,
+            settings,
+            automated,
+            Utc::now(),
+        )
+        .await
+    } else {
+        setup::configure(&state.pg_database, actor, id, settings, Utc::now()).await
+    };
+    result.map_err(setup_error)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Vincula a prova pública aos identificadores esperados antes da gravação.
+pub(super) fn verify_credential(
+    state: &AppState,
+    request: AuthorityRegistrationRequestDto,
+    election: Uuid,
+    authority: Uuid,
+    role: AuthorityRole,
+) -> ApiResult<serde_json::Value> {
+    let proof = request
+        .into_proof()
+        .map_err(|error| error::tally_error(BoardError::InvalidEvidence(Box::new(error))))?;
+    if proof.election.into_uuid() != election
+        || proof.authority.id().into_uuid() != authority
+        || proof.authority.role() != role
+    {
+        return Err(ApiError::bad_request());
+    }
+    state
+        .election_signer
+        .as_deref()
+        .ok_or_else(ApiError::service_unavailable)?
+        .verify_credential(&proof)
+        .map_err(error::tally_error)
 }

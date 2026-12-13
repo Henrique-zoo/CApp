@@ -53,6 +53,10 @@ final class DeviceAuthoritySession implements AuthoritySession {
     return AuthorityAssignment(
       id: id,
       isCommission: role == 'commission',
+      slateRegistrationEndsAt: switch (value['slateRegistrationEndsAt']) {
+        final String deadline => DateTime.parse(deadline),
+        _ => null,
+      },
       slate: slate is String ? UuidValue.withFormatValidation(slate) : null,
       registered: value['registered'] as bool,
       startsAt: DateTime.parse(value['startsAt'] as String),
@@ -73,10 +77,28 @@ final class DeviceAuthoritySession implements AuthoritySession {
     final current = _read(await _api.authority(_election, guard));
     if (current.registered) return current;
 
-    final alias = _alias(account, current.id);
+    final envelope = await prepareCredential(
+      current.id,
+      slate: current.slate,
+      endsAt: current.endsAt,
+    );
+    return _read(
+      await _api.registerAuthority(_election, jsonEncode(envelope), guard),
+    );
+  }
+
+  /// Gera e guarda o segredo local antes de entregar a credencial assinada.
+  Future<Map<String, Object>> prepareCredential(
+    UuidValue id, {
+    required UuidValue? slate,
+    required DateTime endsAt,
+  }) async {
+    final account = _active;
+    final guard = _guard(account);
+    final alias = _alias(account, id);
     final pair = await _keyPair(alias, create: true);
     guard();
-    await _storage.setString('$alias.endsAt', current.endsAt.toIso8601String());
+    await _storage.setString('$alias.endsAt', endsAt.toIso8601String());
     final keys = DeviceVoterKeys();
     final signingKey = await keys.authorityPublicKey(alias, create: true);
     if (signingKey == null) {
@@ -84,9 +106,9 @@ final class DeviceAuthoritySession implements AuthoritySession {
     }
 
     final authority = <String, dynamic>{
-      'id': current.id.uuid,
-      'role': current.isCommission ? 'commission' : 'slate',
-      'slateId': current.slate?.uuid,
+      'id': id.uuid,
+      'role': slate == null ? 'commission' : 'slate',
+      'slateId': slate?.uuid,
       'signingKey': signingKey,
       'publicValue': pair.publicValue.toString(),
     };
@@ -96,7 +118,7 @@ final class DeviceAuthoritySession implements AuthoritySession {
         'kind': 'authority-key-proof',
         'electionId': _election.uuid,
         'groupId': 'rfc3526-modp14',
-        'authorityId': current.id.uuid,
+        'authorityId': id.uuid,
         'role': authority['role'],
         'slateId': authority['slateId'],
         'signingKey': signingKey,
@@ -119,13 +141,7 @@ final class DeviceAuthoritySession implements AuthoritySession {
       alias,
       electionSigningBytes(payload),
     );
-    return _read(
-      await _api.registerAuthority(
-        _election,
-        jsonEncode({'payload': payload, 'signature': signature}),
-        guard,
-      ),
-    );
+    return {'payload': payload, 'signature': signature};
   }
 
   @override

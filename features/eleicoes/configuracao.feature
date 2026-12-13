@@ -30,9 +30,9 @@ Funcionalidade: Gerenciamento de eleições de Centros Acadêmicos
 
     @happy
     Cenário: Preparar eleição com uma única chapa
-      Dado que existe uma única chapa aprovada pela comissão
+      Dado que existe uma única chapa inscrita
       E que a eleição está configurada para votação secreta
-      Quando a configuração eleitoral é concluída
+      Quando chega o horário de início e o sistema publica o manifesto
       Então o manifesto contém a chapa e a opção Nulo
       E as autoridades são o servidor, a comissão e a chapa
       E o servidor não recebe os segredos das outras autoridades
@@ -137,10 +137,10 @@ Funcionalidade: Gerenciamento de eleições de Centros Acadêmicos
 
     @happy
     Cenário: Publicar o manifesto antes da abertura com duas chapas e autoridades independentes
-      Dado que a eleição está em preparação com duas chapas aprovadas
+      Dado que a eleição está em preparação com duas chapas inscritas
       E cada chapa possui uma autoridade independente
       E o servidor e a comissão possuem autoridades independentes
-      Quando a configuração eleitoral é concluída
+      Quando chega o horário de início e o sistema publica o manifesto
       Então a eleição aguarda o horário de abertura
       E o manifesto publicado contém as duas chapas na ordem definida
       E o manifesto publicado contém a opção Nulo uma única vez na última posição

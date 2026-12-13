@@ -1,12 +1,11 @@
 //! Separa a indicação da comissão da configuração da eleição confidencial.
 //!
 //! A gestão usa o CA ativo para designar o representante. Só a conta
-//! designada pode definir o calendário e cadastrar as chapas nessa eleição.
+//! designada pode criar a eleição e definir o calendário de inscrições e votação.
 //! O quadro e as autoridades criptográficas são preparados nas etapas seguintes.
 
-use std::collections::HashSet;
-
-use chrono::{DateTime, Timelike, Utc};
+use chrono::{DateTime, NaiveDate, Timelike, Utc};
+use serde_json::Value;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -29,22 +28,24 @@ pub struct PendingSetup {
     pub can_configure: bool,
 }
 
-/// Dados de uma chapa para preparar sua autoridade eleitoral.
-pub struct Slate {
-    /// Nome da chapa para o manifesto.
-    pub name: String,
-    /// Conta que representa a chapa na cerimônia de chaves.
-    pub account: Uuid,
-}
-
 /// Dados definidos pela comissão antes da cerimônia de chaves.
 pub struct Configuration {
     /// Horário planejado de abertura.
     pub starts_at: DateTime<Utc>,
     /// Horário planejado de encerramento.
     pub ends_at: DateTime<Utc>,
-    /// Chapas na ordem definida pela comissão.
-    pub slates: Vec<Slate>,
+    /// Encerramento das inscrições, antes da abertura da votação.
+    pub slate_registration_ends_at: DateTime<Utc>,
+}
+
+/// Escopo adicional de uma eleição com abertura e sucessão automatizadas.
+pub struct AutomatedConfiguration {
+    /// Verdadeiro quando os votos precisam da cerimônia de chaves.
+    pub confidential: bool,
+    /// Data civil em Brasília a partir da qual a vencedora pode assumir.
+    pub takeover_date: NaiveDate,
+    /// Credencial pública já verificada da comissão, na modalidade confidencial.
+    pub credential: Option<Value>,
 }
 
 /// Falhas da designação ou da configuração da eleição.
@@ -87,12 +88,21 @@ pub trait ElectionSetupRepository: Send + Sync {
         manages_commission: bool,
     ) -> Result<Vec<PendingSetup>, SetupError>;
 
-    /// Confere a designação e grava eleição, comissão e chapas juntas.
+    /// Confere a designação e grava a eleição e sua comissão.
     async fn configure(
         &self,
         actor: SetupActor,
         id: Uuid,
         settings: Configuration,
+    ) -> Result<(), SetupError>;
+
+    /// Grava o ciclo com a duração vigente no CA e a chave pública, se aplicável.
+    async fn configure_automated(
+        &self,
+        actor: SetupActor,
+        id: Uuid,
+        settings: Configuration,
+        automated: AutomatedConfiguration,
     ) -> Result<(), SetupError>;
 }
 
@@ -125,44 +135,52 @@ pub async fn list_pending(
         .await
 }
 
-/// Valida o período e as chapas. A persistência confere a conta responsável
-/// e só efetiva a eleição inteira se as designações forem compatíveis.
+/// Valida os prazos e cria a eleição para a comissão designada. A inscrição
+/// de chapas é uma operação independente de cada estudante elegível.
 pub async fn configure(
     repository: &impl ElectionSetupRepository,
     actor: SetupActor,
     id: Uuid,
-    mut settings: Configuration,
+    settings: Configuration,
     now: DateTime<Utc>,
 ) -> Result<(), SetupError> {
-    if settings.starts_at <= now
+    if settings.slate_registration_ends_at <= now
+        || settings.starts_at <= settings.slate_registration_ends_at
+        || settings.slate_registration_ends_at.nanosecond() != 0
         || settings.ends_at <= settings.starts_at
         || settings.starts_at.nanosecond() != 0
         || settings.ends_at.nanosecond() != 0
     {
         return Err(SetupError::Invalid(
-            "Informe um início futuro e um encerramento posterior, com segundos inteiros.",
+            "O prazo de inscrição deve ser futuro e vir antes do início e do fim da votação.",
         ));
-    }
-    if !(1..=50).contains(&settings.slates.len()) {
-        return Err(SetupError::Invalid("Informe entre uma e cinquenta chapas."));
-    }
-
-    let mut names = HashSet::new();
-    let mut representatives = HashSet::from([actor.account]);
-    for slate in &mut settings.slates {
-        let name = slate.name.trim();
-        if name.is_empty()
-            || name.chars().count() > 200
-            || !names.insert(name.to_lowercase())
-            || slate.account.is_nil()
-            || !representatives.insert(slate.account)
-        {
-            return Err(SetupError::Invalid(
-                "Use nomes únicos e separe as contas da comissão e das chapas.",
-            ));
-        }
-        slate.name = name.to_owned();
     }
 
     repository.configure(actor, id, settings).await
+}
+
+/// Cria o ciclo de inscrições, votação e posse definido pela comissão.
+pub async fn configure_automated(
+    repository: &impl ElectionSetupRepository,
+    actor: SetupActor,
+    id: Uuid,
+    settings: Configuration,
+    automated: AutomatedConfiguration,
+    now: DateTime<Utc>,
+) -> Result<(), SetupError> {
+    let br = chrono::FixedOffset::west_opt(3 * 3600).expect("UTC-03 válido");
+    if settings.starts_at <= now
+        || settings.ends_at <= settings.starts_at
+        || settings.starts_at.nanosecond() != 0
+        || settings.ends_at.nanosecond() != 0
+        || automated.takeover_date < settings.ends_at.with_timezone(&br).date_naive()
+        || (automated.confidential != automated.credential.is_some())
+    {
+        return Err(SetupError::Invalid(
+            "Informe início futuro, encerramento posterior e uma data de posse a partir do encerramento.",
+        ));
+    }
+    repository
+        .configure_automated(actor, id, settings, automated)
+        .await
 }

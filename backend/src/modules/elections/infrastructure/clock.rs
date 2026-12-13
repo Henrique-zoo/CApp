@@ -23,7 +23,10 @@ use crate::{
 /// O primeiro ciclo começa imediatamente. Os seguintes usam um intervalo de
 /// dois segundos. Uma falha é registrada e a tarefa volta a tentar no próximo
 /// ciclo. O chamador recebe o handle para cancelar a tarefa ao encerrar a API.
-pub fn start_election_clock(database: PgDatabase, signer: Arc<ServerSigner>) -> JoinHandle<()> {
+pub fn start_election_clock(
+    database: PgDatabase,
+    signer: Option<Arc<ServerSigner>>,
+) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut interval = time::interval(Duration::from_secs(2));
         interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -31,14 +34,18 @@ pub fn start_election_clock(database: PgDatabase, signer: Arc<ServerSigner>) -> 
         loop {
             interval.tick().await;
 
-            if let Err(error) = board::close_due(&database, signer.as_ref()).await {
-                tracing::error!(%error, "Falha ao consultar eleições a encerrar");
+            if let Some(signer) = signer.as_deref() {
+                if let Err(error) = board::close_due(&database, signer).await {
+                    tracing::error!(%error, "Falha ao consultar eleições a encerrar");
+                }
+                if let Err(error) =
+                    tally::submit_pending_server_shares(&database, &database, signer).await
+                {
+                    tracing::error!(%error, "Falha ao consultar contribuições do servidor");
+                }
             }
-
-            if let Err(error) =
-                tally::submit_pending_server_shares(&database, &database, signer.as_ref()).await
-            {
-                tracing::error!(%error, "Falha ao consultar contribuições do servidor");
+            if let Err(error) = database.process_elections(signer.as_deref()).await {
+                tracing::error!(%error, "Falha ao processar abertura ou posse eleitoral");
             }
         }
     })

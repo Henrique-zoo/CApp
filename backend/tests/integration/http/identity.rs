@@ -1456,7 +1456,7 @@ async fn academic_center_creation_persists_the_initial_management() {
     let setup = json!({
         "startsAt": "2098-06-01T10:00:00Z",
         "endsAt": "2098-06-01T17:00:00Z",
-        "slates": [{"name": "Aurora", "accountId": creator}]
+        "slateRegistrationEndsAt": "2098-05-31T10:00:00Z"
     });
     let (status, denied) = request_with_method(
         &app,
@@ -1468,7 +1468,7 @@ async fn academic_center_creation_persists_the_initial_management() {
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
     let mut invalid_setup = setup.clone();
-    invalid_setup["slates"][0]["accountId"] = json!(director);
+    invalid_setup["slateRegistrationEndsAt"] = setup["startsAt"].clone();
     let (status, _) =
         request_with_method(&app, "PUT", &setup_path, &director_jwt, Some(invalid_setup)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -1478,6 +1478,27 @@ async fn academic_center_creation_persists_the_initial_management() {
     let (_, catalog) = request(&app, &election_path, &president_jwt, None).await;
     assert_eq!(catalog[0]["id"], json!(election_id));
     assert_eq!(catalog[0]["status"], "preparing");
+    let president_role = roles.iter().find(|role| role.is_mandatory).unwrap().id;
+    let slates_path = format!("/elections/{election_id}/slates");
+    let (status, options) = request(&app, &slates_path, &jwt, None).await;
+    assert_eq!(status, StatusCode::OK, "{options}");
+    assert_eq!(options["canRegister"], true);
+    assert_eq!(options["slates"], json!([]));
+    let (_, catalog) = request(&app, &election_path, &jwt, None).await;
+    assert_eq!(catalog[0]["id"], json!(election_id));
+
+    let candidate = json!({
+        "name": "Aurora",
+        "members": [{"roleId": president_role, "accountId": creator}]
+    });
+    let (status, saved) = request(&app, &slates_path, &jwt, Some(candidate.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{saved}");
+    let (status, duplicate) = request(&app, &slates_path, &jwt, Some(candidate)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{duplicate}");
+    let (_, options) = request(&app, &slates_path, &jwt, None).await;
+    assert_eq!(options["canRegister"], false);
+    assert_eq!(options["slates"][0]["name"], "Aurora");
+    assert_eq!(options["slates"][0]["representative"], true);
     let authorities: Vec<(String, Uuid)> = sqlx::query_as(
         "SELECT role, account_id FROM election_authority WHERE election_id = $1 ORDER BY role",
     )
@@ -1490,7 +1511,6 @@ async fn academic_center_creation_persists_the_initial_management() {
         [("commission".into(), director), ("slate".into(), creator)]
     );
 
-    let president_role = roles.iter().find(|role| role.is_mandatory).unwrap().id;
     let management_options = format!("/academic-centers/{center}/mandates/management-options");
     let (status, options) = request(&app, &management_options, &president_jwt, None).await;
     assert_eq!(status, StatusCode::OK, "{options}");

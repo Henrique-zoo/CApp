@@ -6,6 +6,12 @@
 //! recupera o aceite existente. As consultas do quadro expõem as evidências
 //! persistidas, inclusive o recibo da conta autenticada.
 
+use crate::modules::elections::application::services::{
+    cycle::{AuthorityTask, CycleDetails},
+    setup::SetupActor,
+    slates::{SlateError, SlateOptions, SlateRegistration},
+};
+
 use std::pin::Pin;
 
 use chrono::{DateTime, Utc};
@@ -40,6 +46,44 @@ use crate::modules::elections::domain::{
     },
     identifiers::{AcademicCenterId, AccountId, AuthorityId, ElectionId},
 };
+
+/// Consultas e escritas do ciclo que precisam da persistência eleitoral.
+#[async_trait::async_trait]
+pub trait ElectionCycleRepository: Send + Sync {
+    /// Lê os detalhes e uma página do quadro para a conta autenticada.
+    async fn cycle_details(
+        &self,
+        election: Uuid,
+        actor: SetupActor,
+        after: i64,
+    ) -> Result<CycleDetails, BoardError>;
+
+    /// Aceita a escolha identificada uma única vez para um estudante elegível.
+    async fn cast_identified(
+        &self,
+        election: Uuid,
+        actor: SetupActor,
+        slate: Option<Uuid>,
+    ) -> Result<(), BoardError>;
+
+    /// Devolve as tarefas que a conta pode concluir no dispositivo custodiante.
+    async fn authority_tasks(&self, actor: SetupActor) -> Result<Vec<AuthorityTask>, BoardError>;
+
+    /// Devolve a duração definida pelo CA, se configurada.
+    async fn read_mandate_duration(
+        &self,
+        center: Uuid,
+        institution: Uuid,
+    ) -> Result<Option<i32>, BoardError>;
+
+    /// Atualiza a duração dos futuros mandatos do CA.
+    async fn write_mandate_duration(
+        &self,
+        center: Uuid,
+        institution: Uuid,
+        months: i32,
+    ) -> Result<(), BoardError>;
+}
 
 /// Leitura das eleições que a conta pode descobrir no CA selecionado.
 #[async_trait::async_trait]
@@ -374,4 +418,24 @@ pub trait ElectionAdministrationTransaction: Send {
 
     /// Registra o cancelamento conservando quadro e votos existentes.
     async fn cancel(self, cancellation: &BoardCancellation) -> Result<(), BoardError>;
+}
+
+/// Consulta candidaturas e registra chapa, membros e autoridade na mesma transação.
+#[async_trait::async_trait]
+pub trait ElectionSlateRepository: Send + Sync {
+    /// Recupera as opções de candidatura no contexto institucional da sessão.
+    async fn slate_options(
+        &self,
+        actor: SetupActor,
+        election: ElectionId,
+    ) -> Result<SlateOptions, SlateError>;
+
+    /// Persiste a candidatura somente dentro da janela e com composição elegível.
+    async fn register_slate(
+        &self,
+        actor: SetupActor,
+        election: ElectionId,
+        draft: SlateRegistration,
+        credential: Option<(Uuid, serde_json::Value)>,
+    ) -> Result<Uuid, SlateError>;
 }

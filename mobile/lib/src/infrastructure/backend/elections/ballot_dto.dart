@@ -61,3 +61,11 @@ typedef ElectionCatalogResponse = ({
   DateTime endsAt,
   String status,
 });
+
+/// Dados HTTP para exibir as candidaturas e as opções de inscrição da conta.
+typedef SlateOptionsResponse = ({
+  DateTime? registrationEndsAt,
+  bool canRegister,
+  List<({UuidValue id, String name, bool required, int maxMembers})> roles,
+  List<({UuidValue id, String name, bool representative})> slates,
+});

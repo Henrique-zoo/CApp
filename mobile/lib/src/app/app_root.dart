@@ -487,7 +487,6 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
                       notificationControllerFor: _notificationControllerFor,
                     ),
               elections: (_) => ElectionWorkspace(
-                account: widget.state.user?.id,
                 loadElections: () => dependencies.electionsFor(center.id),
                 loadPreparations: () =>
                     dependencies.electionPreparationsFor(center.id),
@@ -501,6 +500,13 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
                       )
                     : null,
                 configure: dependencies.configureElection,
+                loadMandateDuration: () =>
+                    dependencies.mandateDuration(center.id),
+                saveMandateDuration:
+                    center.permissions.contains('management:manage_members')
+                    ? (months) =>
+                          dependencies.saveMandateDuration(center.id, months)
+                    : null,
                 open: (context, election) => openElection(
                   context,
                   dependencies: dependencies,

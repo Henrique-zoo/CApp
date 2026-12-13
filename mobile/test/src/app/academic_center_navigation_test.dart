@@ -105,7 +105,6 @@ void main() {
             home: Scaffold(
               body: ElectionWorkspace(
                 key: ValueKey((manager, commission)),
-                account: commission ? _second : _first,
                 loadElections: () async => [],
                 loadPreparations: () async => [
                   if (designation case final id?)
@@ -150,7 +149,8 @@ void main() {
     await tester.tap(find.text('Configurar eleição'));
     await tester.pumpAndSettle();
     expect(find.text('Início da votação'), findsOneWidget);
-    expect(find.text('Adicionar chapa'), findsOneWidget);
+    expect(find.text('Data da posse'), findsOneWidget);
+    expect(find.text('Adicionar chapa'), findsNothing);
   });
 
   testWidgets('Início destaca a votação aberta e abre o programa do CA', (

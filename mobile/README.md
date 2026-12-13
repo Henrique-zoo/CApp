@@ -561,7 +561,7 @@ composição fica disponível na página **CA** após o cadastro.
 | Materiais e FAQ | Consultar materiais por disciplina e publicar links ou PDFs com permissão. Buscar o FAQ e editar seu conteúdo pela gestão. |
 | Apadrinhamento | Configurar um programa, abrir inscrições, participar e gerenciar participantes. Na formação manual de pares, a gestão pode pedir uma sugestão do mesmo curso e confirmar o par. |
 | Prestação de contas | Publicar receitas e despesas em reais com comprovante PDF pela gestão. Consultar os lançamentos e salvar os comprovantes em **CA → Prestação de contas**. |
-| Eleições | A gestão indica a comissão. A conta indicada configura período e chapas. As autoridades registram chaves e a comissão publica o manifesto. Eleitores votam, consultam recibos e acompanham a apuração. |
+| Eleições | A gestão define a duração do mandato e indica a comissão. A comissão escolhe a modalidade e define o início, o fim e a data da posse. Estudantes de cursos representados inscrevem chapas até o início da votação. Após o encerramento, o quadro mostra os votos e a apuração. |
 
 Na aba **CA**, as seções ficam abaixo do nome, da sigla, dos cursos e da gestão
 vigente. A seleção troca o conteúdo da própria aba. As ações de gestão
@@ -611,25 +611,27 @@ Microsoft Entra. Sem o keystore, o Gradle gera um APK de release sem assinatura.
 
 ### Acesso às eleições
 
-Toque numa votação em destaque ou acesse **CA → Eleições** para consultar o
-catálogo e abrir a votação, a auditoria ou as operações de autoridade. Na
-demonstração Android, os parâmetros abaixo são opcionais e preenchem o hash
-da eleição correspondente.
+Toque numa votação em destaque ou acesse **CA → Eleições**. A gestão indica a
+comissão e configura a duração do mandato em meses. Quando a comissão cria uma
+eleição, essa duração fica registrada com o calendário. Os estudantes podem
+inscrever chapas até o horário de início e votar em uma chapa ou em **Nulo**
+durante o período de votação.
 
-~~~text
---dart-define=ELECTION_ID=<uuid-da-eleicao>
---dart-define=ELECTION_MANIFEST_SHA256=<hash-do-manifesto-em-64-digitos-hexadecimais-minusculos>
-~~~
+Na modalidade confidencial, o dispositivo da comissão cria a chave ao
+configurar a eleição. O dispositivo de quem inscreve uma chapa faz o mesmo
+durante a inscrição. O backend publica o manifesto quando a votação abre,
+e o app consulta a referência pela eleição selecionada. Depois do encerramento,
+a comissão e os representantes precisam abrir o app com a conta e a instalação
+em que criaram suas chaves. O app tenta enviar suas contribuições automaticamente.
+A apuração aparece quando todas as contribuições são aceitas. A seção de
+auditoria permite verificar os recibos e as evidências cifradas.
 
-Use o hash do manifesto divulgado pela comissão por um canal independente do
-backend. Ele permite ao app conferir as chapas e o calendário antes de mostrá-los.
-O hash também pode ser informado ao abrir a eleição.
-
-Entre com a conta institucional. Se a eleição exigir cadastro prévio, use
-**Habilitar para votar** antes da abertura e vote no mesmo aparelho. Nas demais
-eleições, o Android cria a chave quando você confirma o primeiro voto. Durante a
-votação, escolha uma chapa ou **Voto nulo**, toque em **Votar** e confirme. O
-recibo permite conferir a inclusão da cédula no quadro público.
+O **Quadro de votos** mostra a apuração e as cédulas após o encerramento. Na
+modalidade identificada, cada cédula mostra o UUID da conta e a escolha. Na
+confidencial, as cédulas são cifradas. A chapa vencedora assume na data prevista
+ou quando a apuração for concluída, se ocorrer depois. Se houver empate entre
+as mais votadas ou nenhum voto válido para uma chapa, o app mostra o resultado
+e o catálogo recebe uma nova eleição com inscrições abertas.
 
 ## Documentação e validação
 

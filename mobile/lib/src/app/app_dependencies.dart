@@ -40,6 +40,7 @@
 /// I/O local já iniciado pode concluir sem publicar estado depois do descarte.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import '../modules/faq/faq.dart';
@@ -53,6 +54,7 @@ import 'package:firebase_app_check/firebase_app_check.dart';
 import '../infrastructure/firebase/firebase_app_check_setup.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:uuid/uuid.dart';
 
 import '../infrastructure/backend/backend_api.dart';
@@ -63,6 +65,7 @@ import '../modules/ca/infrastructure/backend_mandate_management.dart';
 import '../modules/ca/infrastructure/backend_student_polls.dart';
 import '../modules/demands/demands.dart';
 import '../modules/demands/infrastructure/backend/backend_demands_gateway.dart';
+import '../modules/elections/infrastructure/backend/election_slates_gateway.dart';
 import '../modules/elections/elections.dart';
 import '../modules/elections/infrastructure/backend/voter_registration_gateway.dart';
 import '../modules/elections/infrastructure/device_voter_keys.dart';
@@ -223,16 +226,80 @@ final class AppDependencies {
   Future<List<ElectionPreparation>> electionPreparationsFor(UuidValue center) =>
       _backendApi.ballots.listPreparations(center);
 
-  /// Envia as escolhas da comissão para a eleição indicada.
-  Future<void> configureElection(UuidValue id, ElectionSetupDraft draft) =>
-      _backendApi.ballots.configureSetup(id, {
-        'startsAt': draft.startsAt.toUtc().toIso8601String(),
-        'endsAt': draft.endsAt.toUtc().toIso8601String(),
-        'slates': [
-          for (final slate in draft.slates)
-            {'name': slate.name, 'accountId': slate.account.uuid},
-        ],
-      });
+  /// Agenda a eleição e guarda no dispositivo a chave da comissão no modo secreto.
+  ///
+  /// Se a conta mudar durante o preparo da chave, a nova sessão não envia a
+  /// credencial gerada para a comissão anterior.
+  Future<void> configureElection(UuidValue id, ElectionSetupDraft draft) async {
+    final account = _currentAccount();
+    final credential = draft.confidential
+        ? await secretVoting
+              .authority(id)
+              .prepareCredential(id, slate: null, endsAt: draft.endsAt)
+        : null;
+    if (account == null || account != _currentAccount()) {
+      throw Exception('A conta ativa mudou.');
+    }
+
+    await _backendApi.ballots.configureSetup(id, {
+      'startsAt': draft.startsAt.toUtc().toIso8601String(),
+      'endsAt': draft.endsAt.toUtc().toIso8601String(),
+      'takeoverDate': draft.takeoverDate.toIso8601String().split('T').first,
+      'modality': draft.confidential ? 'confidential' : 'identified',
+      'credential': ?credential,
+    });
+  }
+
+  Future<Map<String, dynamic>> electionDetails(
+    UuidValue election, {
+    int after = 0,
+  }) => _backendApi.ballots.cycleDetails(election, after: after);
+
+  Future<void> voteIdentified(UuidValue election, UuidValue? slate) =>
+      _backendApi.ballots.voteIdentified(election, slate);
+
+  Future<int?> mandateDuration(UuidValue center) =>
+      _backendApi.ballots.mandateDuration(center);
+
+  Future<void> saveMandateDuration(UuidValue center, int months) =>
+      _backendApi.ballots.saveMandateDuration(center, months);
+
+  /// Inscreve a chapa e guarda sua chave no aparelho de quem a representa.
+  Future<void> enrollSlate(
+    ElectionSummary election,
+    SlateDraft draft, {
+    required bool useCredential,
+  }) async {
+    final account = _currentAccount();
+    final id = useCredential ? const Uuid().v4obj() : null;
+    final credential = id == null
+        ? null
+        : await secretVoting
+              .authority(election.id)
+              .prepareCredential(id, slate: id, endsAt: election.endsAt);
+    if (account == null || account != _currentAccount()) {
+      throw Exception('A conta ativa mudou.');
+    }
+
+    await electionSlates.register(
+      election.id,
+      draft,
+      slate: id,
+      credential: credential,
+    );
+  }
+
+  /// Integra a consulta e o cadastro de candidaturas ao catálogo eleitoral.
+  late final electionSlates = BackendElectionSlatesGateway(_backendApi.ballots);
+
+  /// Conta que poderá ser escolhida diretamente no formulário da própria chapa.
+  InitialMember? get slateApplicant {
+    final state = sessionController.state;
+    if (state is! SessionSignedIn || _currentAccount() == null) return null;
+    final user = state.user;
+    if (user == null) return null;
+    return (id: user.id, nickname: user.nickname ?? 'Minha conta');
+  }
 
   /// Porta de consulta de eventos publicados e seus detalhes no backend.
   late final EventsGateway eventsGateway = BackendEventsGateway(
@@ -294,6 +361,52 @@ final class AppDependencies {
   /// tentativa. A composição possui o controlador e interrompe suas notificações
   /// antes de fechar o transporte, ignorando conclusões tardias.
   final BackendReadinessController backendReadinessController;
+
+  // Consulta pendências só enquanto o app está em primeiro plano.
+  Timer? _electionTimer;
+  AppLifecycleListener? _electionLifecycle;
+  bool _checkingElectionTasks = false;
+
+  Future<void> _checkElectionTasks() async {
+    final account = _currentAccount();
+    if (_checkingElectionTasks || account == null) return;
+    _checkingElectionTasks = true;
+    try {
+      final tasks = await _backendApi.ballots.pendingAuthorityWork();
+      for (final task in tasks) {
+        if (_currentAccount() != account || _disposeFuture != null) return;
+        final id = UuidValue.withFormatValidation(task['id'] as String);
+        final authority = secretVoting.authority(id);
+        try {
+          if (task['manifestHash'] case final String hash) {
+            await authority.contribute(hash);
+          } else {
+            await authority.register();
+          }
+        } on Exception {
+          // Uma falha transitória ou troca de aparelho não impede as demais tarefas.
+        } on StateError {
+          // O segredo dessa autoridade pode pertencer a outro aparelho.
+        }
+      }
+    } on Exception {
+      // O próximo ciclo volta a consultar tarefas pendentes.
+    } finally {
+      _checkingElectionTasks = false;
+    }
+  }
+
+  void _resumeElectionTasks() {
+    _electionTimer ??= Timer.periodic(const Duration(seconds: 15), (_) {
+      unawaited(_checkElectionTasks());
+    });
+    unawaited(_checkElectionTasks());
+  }
+
+  void _pauseElectionTasks() {
+    _electionTimer?.cancel();
+    _electionTimer = null;
+  }
 
   /// Future compartilhado da primeira solicitação de encerramento.
   Future<void>? _disposeFuture;
@@ -397,6 +510,14 @@ final class AppDependencies {
 
     sessionController.start();
     backendReadinessController.start();
+    if (_electionLifecycle == null) {
+      _electionLifecycle = AppLifecycleListener(
+        onResume: _resumeElectionTasks,
+        onPause: _pauseElectionTasks,
+        onDetach: _pauseElectionTasks,
+      );
+      _resumeElectionTasks();
+    }
   }
 
   /// Solicita encerramento e compartilha seu resultado entre chamadas.
@@ -412,6 +533,8 @@ final class AppDependencies {
   /// Falhas propagam; se o fechamento do transporte também lançar no finally,
   /// essa última exceção substitui a anterior segundo a semântica do Dart.
   Future<void> _disposeResources() async {
+    _pauseElectionTasks();
+    _electionLifecycle?.dispose();
     backendReadinessController.dispose();
 
     try {

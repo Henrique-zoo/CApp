@@ -218,6 +218,28 @@ async fn store_members(
 }
 
 impl PgDatabase {
+    /// Efetiva a gestão eleita sob a transação do resultado, preservando o histórico.
+    pub(crate) async fn install_elected_mandate(
+        connection: &mut PgConnection,
+        successor: &Mandate,
+        assignments: &[ManagementAssignment],
+    ) -> Result<(), MandateRepositoryError> {
+        let center = successor.academic_center_id();
+        sqlx::query("SELECT id FROM academic_center WHERE id = $1 FOR UPDATE")
+            .bind(center)
+            .fetch_one(&mut *connection)
+            .await?;
+        sqlx::query("UPDATE academic_center_mandate
+                     SET status = 'concluded', concluded_at = clock_timestamp(), updated_at = clock_timestamp()
+                     WHERE academic_center_id = $1 AND status = 'active'")
+            .bind(center).execute(&mut *connection).await?;
+
+        let management_id = store_mandate(connection, successor).await?;
+        roles::create_successor_assignments(connection, center, management_id, assignments).await
+    }
+}
+
+impl PgDatabase {
     /// Carrega a composição de todos os mandatos solicitados em uma consulta.
     async fn mandates_with_members(
         &self,

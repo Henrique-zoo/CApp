@@ -130,16 +130,19 @@ struct AssignmentRow {
     starts_at: DateTime<Utc>,
     ends_at: DateTime<Utc>,
     cancelled: bool,
+    slate_registration_ends_at: Option<DateTime<Utc>>,
     manifest_hash: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
 struct DraftRow {
+    automated: bool,
     academic_center_id: Uuid,
     starts_at: DateTime<Utc>,
     ends_at: DateTime<Utc>,
     status: String,
     requires_voter_registration: bool,
+    slate_registration_ends_at: Option<DateTime<Utc>>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -170,7 +173,8 @@ impl PreparationRepository for PgDatabase {
         let row: AssignmentRow = sqlx::query_as(
             "SELECT a.authority_id, a.role, a.slate_id, b.manifest_hash,
                 a.credential IS NOT NULL OR b.manifest_hash IS NOT NULL AS registered,
-                p.starts_at, p.ends_at, p.status = 'cancelled' AS cancelled
+                p.starts_at, p.ends_at, p.status = 'cancelled' AS cancelled,
+                p.slate_registration_ends_at
              FROM election_authority a
              JOIN election p ON p.election_id = a.election_id
              LEFT JOIN election_board b ON b.election_id = a.election_id
@@ -189,6 +193,7 @@ impl PreparationRepository for PgDatabase {
             starts_at: row.starts_at,
             ends_at: row.ends_at,
             cancelled: row.cancelled,
+            slate_registration_ends_at: row.slate_registration_ends_at,
             manifest_hash: row.manifest_hash,
         })
     }
@@ -201,7 +206,8 @@ impl PreparationRepository for PgDatabase {
         self.assignment(election, account).await?;
         let mut transaction = self.pool.begin().await?;
         let row: DraftRow = sqlx::query_as(
-            "SELECT academic_center_id, starts_at, ends_at, status, requires_voter_registration
+            "SELECT academic_center_id, starts_at, ends_at, status, requires_voter_registration, takeover_date IS NOT NULL AS automated,
+                    slate_registration_ends_at
              FROM election WHERE election_id = $1 FOR UPDATE",
         )
         .bind(election.into_uuid())
@@ -251,7 +257,9 @@ impl PreparationRepository for PgDatabase {
                 .map_err(|_| BoardError::PreparationIncomplete)?,
             period: ElectionPeriod::try_new(row.starts_at, row.ends_at)
                 .map_err(|_| BoardError::PreparationIncomplete)?,
+            automated: row.automated,
             requires_registration: row.requires_voter_registration,
+            slate_registration_ends_at: row.slate_registration_ends_at,
             authorities,
         };
         Ok((

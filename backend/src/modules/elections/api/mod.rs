@@ -14,11 +14,13 @@ use crate::{
     modules::elections::domain::profile::MAX_SIGNED_MESSAGE_BYTES,
 };
 
+mod cycle;
 pub mod dto;
 mod error;
 pub mod handlers;
 mod serde;
 mod setup;
+mod slates;
 
 /// Expõe as consultas públicas. A exportação do quadro é transmitida em partes.
 pub fn public_board_routes() -> Router<AppState> {
@@ -37,6 +39,7 @@ pub fn public_board_routes() -> Router<AppState> {
 /// O router raiz aplica App Check ao grupo.
 pub fn protected_json_routes() -> Router<AppState> {
     let json = Router::new()
+        .route("/elections/authority-tasks", get(cycle::authority_tasks))
         .route(
             "/academic-centers/{id}/elections",
             get(handlers::list_for_academic_center).post(setup::designate),
@@ -46,6 +49,16 @@ pub fn protected_json_routes() -> Router<AppState> {
             get(setup::list_pending),
         )
         .route("/elections/{id}/setup", put(setup::configure))
+        .route("/elections/{id}/details", get(cycle::details))
+        .route("/elections/{id}/identified-ballots", post(cycle::vote))
+        .route(
+            "/academic-centers/{id}/elections/mandate-duration",
+            get(cycle::duration).put(cycle::set_duration),
+        )
+        .route(
+            "/elections/{id}/slates",
+            get(slates::options).post(slates::register),
+        )
         .route(
             "/elections/{id}/receipts/me",
             get(handlers::read_own_receipt),

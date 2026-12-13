@@ -8,7 +8,6 @@ import '../../../infrastructure/backend/elections/ballot_dto.dart';
 import '../../../infrastructure/backend/serialization/election_json.dart';
 import '../application/cryptography/elgamal.dart';
 import '../application/election_audit.dart';
-import '../application/election_authority.dart';
 import '../application/secret_voting.dart';
 import '../application/ports/voter_registration_gateway.dart';
 import '../application/voter_registration.dart';
@@ -65,7 +64,7 @@ final class SecretVotingClient {
   final _preparing = <String>{};
 
   /// Cria o fluxo privado da autoridade, se a conta estiver designada.
-  AuthoritySession authority(UuidValue election) =>
+  DeviceAuthoritySession authority(UuidValue election) =>
       DeviceAuthoritySession(_api, _storage, _account, election);
 
   /// Carrega as evidências públicas ou revalida uma cópia existente sem rede.

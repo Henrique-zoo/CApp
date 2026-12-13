@@ -66,7 +66,7 @@ final class BallotApi {
     }).toList();
   }
 
-  /// Envia o calendário e as chapas definidos pela comissão.
+  /// Envia o calendário definido pela comissão.
   Future<void> configureSetup(UuidValue id, Map<String, Object?> body) async {
     _requireHttps();
     await _dio.put<void>(
@@ -74,6 +74,105 @@ final class BallotApi {
       data: body,
       options: Options(extra: _setupAuth, followRedirects: false),
     );
+  }
+
+  /// Lê as candidaturas da eleição e as opções para a conta autenticada.
+  Future<SlateOptionsResponse> slateOptions(UuidValue id) async {
+    _requireHttps();
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/elections/${id.uuid}/slates',
+      options: Options(extra: _setupAuth, followRedirects: false),
+    );
+    final body =
+        response.data ?? (throw const FormatException('Chapas ausentes'));
+    final deadline = body['registrationEndsAt'] as String?;
+    return (
+      registrationEndsAt: deadline == null ? null : DateTime.parse(deadline),
+      canRegister: body['canRegister'] as bool,
+      roles: [
+        for (final role in (body['roles'] as List).cast<Map<String, dynamic>>())
+          (
+            id: UuidValue.withFormatValidation(role['id'] as String),
+            name: role['name'] as String,
+            required: role['required'] as bool,
+            maxMembers: role['maxMembers'] as int,
+          ),
+      ],
+      slates: [
+        for (final slate
+            in (body['slates'] as List).cast<Map<String, dynamic>>())
+          (
+            id: UuidValue.withFormatValidation(slate['id'] as String),
+            name: slate['name'] as String,
+            representative: slate['representative'] as bool,
+          ),
+      ],
+    );
+  }
+
+  /// Entrega os cargos escolhidos e identifica o representante pela sessão.
+  Future<void> registerSlate(UuidValue id, Map<String, Object> body) async {
+    _requireHttps();
+    await _dio.post<void>(
+      '/elections/${id.uuid}/slates',
+      data: body,
+      options: Options(extra: _setupAuth, followRedirects: false),
+    );
+  }
+
+  /// Carrega fase, resultado e página do quadro para a sessão atual.
+  Future<Map<String, dynamic>> cycleDetails(
+    UuidValue election, {
+    int after = 0,
+  }) async {
+    _requireHttps();
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/elections/${election.uuid}/details',
+      queryParameters: {'after': after},
+      options: Options(extra: _setupAuth),
+    );
+    return response.data ??
+        (throw const FormatException('Eleição indisponível'));
+  }
+
+  /// Envia o voto da própria conta em uma eleição identificada.
+  Future<void> voteIdentified(UuidValue election, UuidValue? slate) async {
+    _requireHttps();
+    await _dio.post<void>(
+      '/elections/${election.uuid}/identified-ballots',
+      data: {'slateId': slate?.uuid},
+      options: Options(extra: _setupAuth),
+    );
+  }
+
+  /// Lê a duração definida pela gestão para as próximas eleições.
+  Future<int?> mandateDuration(UuidValue center) async {
+    _requireHttps();
+    return (await _dio.get<Map<String, dynamic>>(
+          '/academic-centers/${center.uuid}/elections/mandate-duration',
+          options: Options(extra: _setupAuth),
+        )).data?['months']
+        as int?;
+  }
+
+  /// Define quantos meses duram os novos mandatos eleitos pelo CA.
+  Future<void> saveMandateDuration(UuidValue center, int months) async {
+    _requireHttps();
+    await _dio.put<void>(
+      '/academic-centers/${center.uuid}/elections/mandate-duration',
+      data: {'months': months},
+      options: Options(extra: _setupAuth),
+    );
+  }
+
+  /// Consulta inscrições de chave e contribuições pendentes da própria conta.
+  Future<List<Map<String, dynamic>>> pendingAuthorityWork() async {
+    _requireHttps();
+    final response = await _dio.get<List<dynamic>>(
+      '/elections/authority-tasks',
+      options: Options(extra: _setupAuth),
+    );
+    return response.data?.cast<Map<String, dynamic>>() ?? const [];
   }
 
   static const _setupAuth = {'firebaseAuth': true, 'firebaseAppCheck': true};

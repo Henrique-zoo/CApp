@@ -5,7 +5,8 @@ use uuid::Uuid;
 use crate::{
     infrastructure::database::PgDatabase,
     modules::elections::application::services::setup::{
-        Configuration, ElectionSetupRepository, PendingSetup, SetupActor, SetupError,
+        AutomatedConfiguration, Configuration, ElectionSetupRepository, PendingSetup, SetupActor,
+        SetupError,
     },
 };
 
@@ -101,68 +102,97 @@ impl ElectionSetupRepository for PgDatabase {
         id: Uuid,
         settings: Configuration,
     ) -> Result<(), SetupError> {
-        let mut transaction = self.pool.begin().await?;
-        let (center, commission) = sqlx::query_as::<_, (Uuid, Uuid)>(
-            "SELECT d.academic_center_id, d.commission_account_id
+        configure(self, actor, id, settings, None).await
+    }
+
+    async fn configure_automated(
+        &self,
+        actor: SetupActor,
+        id: Uuid,
+        settings: Configuration,
+        automated: AutomatedConfiguration,
+    ) -> Result<(), SetupError> {
+        configure(self, actor, id, settings, Some(automated)).await
+    }
+}
+
+async fn configure(
+    database: &PgDatabase,
+    actor: SetupActor,
+    id: Uuid,
+    settings: Configuration,
+    automated: Option<AutomatedConfiguration>,
+) -> Result<(), SetupError> {
+    let mut transaction = database.pool.begin().await?;
+    let (center, commission) = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT d.academic_center_id, d.commission_account_id
              FROM election_commission_designation d
              JOIN academic_center c ON c.id = d.academic_center_id
              WHERE d.election_id = $1 AND c.institution_id = $2 AND c.status = 'active'
              FOR UPDATE OF d FOR SHARE OF c",
-        )
-        .bind(id)
-        .bind(actor.institution)
-        .fetch_optional(&mut *transaction)
-        .await?
-        .ok_or(SetupError::NotFound)?;
-        if commission != actor.account {
-            return Err(SetupError::Forbidden);
-        }
+    )
+    .bind(id)
+    .bind(actor.institution)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or(SetupError::NotFound)?;
+    if commission != actor.account {
+        return Err(SetupError::Forbidden);
+    }
 
-        let accounts: Vec<_> = std::iter::once(commission)
-            .chain(settings.slates.iter().map(|slate| slate.account))
-            .collect();
-        ensure_active_accounts(&mut transaction, actor.institution, &accounts).await?;
+    ensure_active_accounts(&mut transaction, actor.institution, &[commission]).await?;
 
-        let inserted = sqlx::query(
-            "INSERT INTO election (election_id, academic_center_id, starts_at, ends_at)
-             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+    let duration: Option<i32> = if automated.is_some() {
+        sqlx::query_scalar("SELECT mandate_duration_months FROM academic_center WHERE id = $1")
+            .bind(center)
+            .fetch_one(&mut *transaction)
+            .await?
+    } else {
+        None
+    };
+    if automated.is_some() && duration.is_none() {
+        return Err(SetupError::Invalid(
+            "A gestão precisa definir a duração do mandato do CA.",
+        ));
+    }
+    let inserted = sqlx::query(
+            "INSERT INTO election
+                (election_id, academic_center_id, starts_at, ends_at, slate_registration_ends_at,
+                 modality, takeover_date, mandate_duration_months, registrations_opened_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+                     CASE WHEN $7 IS NOT NULL THEN date_trunc('second', clock_timestamp()) END) ON CONFLICT DO NOTHING",
         )
         .bind(id)
         .bind(center)
         .bind(settings.starts_at)
         .bind(settings.ends_at)
+        .bind(automated.is_none().then_some(settings.slate_registration_ends_at))
+        .bind(if automated.as_ref().is_some_and(|s| !s.confidential) { "identified" } else { "confidential" })
+        .bind(automated.as_ref().map(|s| s.takeover_date))
+        .bind(duration)
         .execute(&mut *transaction)
         .await?;
-        if inserted.rows_affected() == 0 {
-            return Err(SetupError::Conflict);
-        }
-
-        let names: Vec<_> = std::iter::once(None)
-            .chain(
-                settings
-                    .slates
-                    .iter()
-                    .map(|slate| Some(slate.name.as_str())),
-            )
-            .collect();
-        sqlx::query(
-            "INSERT INTO election_authority
-                (election_id, authority_id, account_id, role, slate_id, slate_name, position)
-             SELECT $1, gen_random_uuid(), account,
-                    CASE WHEN name IS NULL THEN 'commission' ELSE 'slate' END,
-                    CASE WHEN name IS NOT NULL THEN gen_random_uuid() END, name,
-                    CASE WHEN name IS NOT NULL THEN position - 1 END
-             FROM unnest($2::uuid[], $3::text[]) WITH ORDINALITY AS setup(account, name, position)",
-        )
-        .bind(id)
-        .bind(&accounts)
-        .bind(&names)
-        .execute(&mut *transaction)
-        .await?;
-
-        transaction.commit().await?;
-        Ok(())
+    if inserted.rows_affected() == 0 {
+        return Err(SetupError::Conflict);
     }
+
+    sqlx::query(
+        "INSERT INTO election_authority (election_id, authority_id, account_id, role, credential)
+             VALUES ($1, $3, $2, 'commission', $4)",
+    )
+    .bind(id)
+    .bind(commission)
+    .bind(if automated.is_some() {
+        id
+    } else {
+        Uuid::new_v4()
+    })
+    .bind(automated.and_then(|s| s.credential))
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(())
 }
 
 /// Conserva as contas em estado elegível até confirmar a designação.

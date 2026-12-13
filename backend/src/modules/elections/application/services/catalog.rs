@@ -2,7 +2,7 @@
 //!
 //! A listagem permite chegar aos recursos eleitorais pelo CA escolhido. A
 //! consulta recebe o vínculo institucional já autenticado e usa o UID ao
-//! distinguir eleições publicadas das que ainda estão sendo preparadas.
+//! identificar as designações de eleições legadas que ainda estão em preparação.
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
@@ -27,8 +27,9 @@ pub struct ElectionSummary {
 /// Lista as eleições do CA da instituição autenticada, a partir das mais recentes.
 ///
 /// `center` identifica o CA selecionado e `institution` vem da evidência
-/// institucional. `firebase_uid` permite ao repositório verificar a designação
-/// da sessão. A gestão eleitoral também pode consultar os pleitos em preparação.
+/// institucional. Novas eleições aparecem durante as inscrições. Nas eleições
+/// legadas sem inscrição aberta, `firebase_uid` e `manages_commission` permitem
+/// conferir o acesso à preparação.
 /// Devolve lista vazia para CA indisponível ou de outra instituição.
 ///
 /// # Erros

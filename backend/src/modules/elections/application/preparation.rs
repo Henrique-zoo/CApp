@@ -33,6 +33,8 @@ pub struct AuthorityAssignment {
     pub cancelled: bool,
     /// Prazo registrado para a votação nesta eleição.
     pub ends_at: DateTime<Utc>,
+    /// Fim das inscrições de chapas, quando a eleição tem candidaturas abertas.
+    pub slate_registration_ends_at: Option<DateTime<Utc>>,
     /// Hash do manifesto publicado, disponível depois da preparação.
     pub manifest_hash: Option<String>,
 }
@@ -72,6 +74,10 @@ pub struct Preparation {
     pub period: ElectionPeriod,
     /// Instante do banco após adquirir o bloqueio.
     pub now: DateTime<Utc>,
+    /// Prazo que precisa terminar antes da publicação do manifesto.
+    pub slate_registration_ends_at: Option<DateTime<Utc>>,
+    /// Se o manifesto deve ser publicado pelo relógio ao abrir a votação.
+    pub automated: bool,
     /// Política de cadastro escolhida.
     pub requires_registration: bool,
     /// Comissão e chapas designadas em ordem de publicação.

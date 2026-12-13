@@ -8,6 +8,7 @@ final class AuthorityAssignment {
   const AuthorityAssignment({
     required this.id,
     required this.isCommission,
+    this.slateRegistrationEndsAt,
     required this.slate,
     required this.registered,
     required this.startsAt,
@@ -18,6 +19,7 @@ final class AuthorityAssignment {
 
   final UuidValue id;
   final bool isCommission;
+  final DateTime? slateRegistrationEndsAt;
   final UuidValue? slate;
   final bool registered;
   final DateTime startsAt;

@@ -2,12 +2,12 @@ openapi: 3.1.0
 
 info:
   title: CApp API
-  version: 8.1.0
+  version: 9.1.0
   description: |
     Contrato das rotas atualmente implementadas no backend CApp.
     Os caminhos são servidos sem prefixo /v1.
-    Desde 8.0.0, a criação eleitoral começa pela indicação da comissão no CA.
-    O representante configura calendário e chapas na preparação indicada.
+    Desde 9.1.0, há voto identificado, ciclo automatizado, quadro e posse com duração definida pelo CA.
+    Desde 9.0.0, a comissão define o calendário e os estudantes inscrevem suas chapas.
     Desde 2.0.0, rotas de negócio exigem X-Firebase-AppCheck além do Firebase
     ID token. O servidor verifica assinatura, emissor, audiência, validade e
     App ID permitido. app_check_required e app_check_invalid retornam 403;
@@ -497,7 +497,7 @@ paths:
         "403":
           description: A conta não representa a comissão da eleição.
         "409":
-          description: Preparação encerrada ou credenciais de autoridades pendentes.
+          description: Inscrições de chapa abertas, preparação encerrada ou credenciais de autoridades pendentes.
   /elections/{id}/period:
     parameters:
       - $ref: "#/components/parameters/ElectionId"
@@ -1777,9 +1777,9 @@ paths:
       summary: Listar eleições do CA selecionado
       description: |
         Lista até 30 eleições do CA ativo da instituição confirmada, por início
-        planejado decrescente. Uma eleição ainda sem quadro publicado só aparece
-        para autoridades designadas e gestores eleitorais. CA indisponível ou de outra instituição
-        retorna lista vazia.
+        planejado decrescente. Eleições com inscrição de chapas aparecem desde a
+        preparação. Preparações legadas aparecem para autoridades e gestores.
+        CA indisponível ou de outra instituição retorna lista vazia.
       security:
         - FirebaseIdToken: []
           FirebaseAppCheck: []
@@ -1814,7 +1814,7 @@ paths:
       operationId: designateElectionCommission
       tags: [Eleições]
       summary: Inicia a eleição indicando a comissão
-      description: Exige a permissão de gerir a comissão neste CA. O calendário e as chapas serão definidos pela conta indicada.
+      description: Exige a permissão de gerir a comissão neste CA. A conta indicada definirá os prazos da eleição.
       security:
         - FirebaseIdToken: []
           FirebaseAppCheck: []
@@ -1877,12 +1877,64 @@ paths:
         "403":
           $ref: "#/components/responses/AccountAccessDenied"
 
-  /elections/{id}/setup:
-    put:
-      operationId: configureDesignatedElection
+  /elections/authority-tasks:
+    get:
+      operationId: listElectionAuthorityTasks
       tags: [Eleições]
-      summary: Define o calendário e as chapas da eleição confidencial
-      description: Apenas o representante indicado pode configurar a eleição. Após a gravação, as autoridades podem registrar suas chaves.
+      summary: Lista pendências eleitorais da conta autenticada
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      responses:
+        "200":
+          description: Cadastro de credencial quando o hash é nulo, ou contribuição para apuração.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, manifestHash]
+                  properties:
+                    id: {type: string, format: uuid}
+                    manifestHash: {type: [string, "null"]}
+        "403":
+          $ref: "#/components/responses/AccountAccessDenied"
+
+  /elections/{id}/details:
+    get:
+      operationId: readElectionDetails
+      tags: [Eleições]
+      summary: Consulta a fase, a apuração e o quadro de votos da eleição
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: after
+          in: query
+          description: Quantidade de votos da página anterior no modo identificado ou índice da última cédula no modo confidencial.
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        "200":
+          description: Detalhes e até cinquenta votos após o encerramento.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ElectionCycleDetails"
+        "403":
+          $ref: "#/components/responses/AccountAccessDenied"
+        "404":
+          description: Eleição indisponível na instituição da conta.
+
+  /elections/{id}/identified-ballots:
+    post:
+      operationId: submitIdentifiedElectionBallot
+      tags: [Eleições]
+      summary: Registra o voto de um estudante elegível na modalidade identificada
       security:
         - FirebaseIdToken: []
           FirebaseAppCheck: []
@@ -1898,24 +1950,131 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [startsAt, endsAt, slates]
               properties:
-                startsAt: {type: string, format: date-time}
-                endsAt: {type: string, format: date-time}
-                slates:
-                  type: array
-                  minItems: 1
-                  maxItems: 50
-                  items:
-                    type: object
-                    additionalProperties: false
-                    required: [name, accountId]
-                    properties:
-                      name: {type: string, minLength: 1, maxLength: 200}
-                      accountId: {type: string, format: uuid}
+                slateId:
+                  type: [string, "null"]
+                  format: uuid
+                  description: Informe a chapa escolhida. Ausência ou nulo registra voto nulo.
+      responses:
+        "201":
+          description: Voto registrado.
+        "400":
+          description: A chapa não pertence à eleição.
+        "403":
+          description: A conta não tem vínculo elegível ou as credenciais não foram aceitas.
+        "404":
+          description: Eleição identificada indisponível.
+        "409":
+          description: Votação fechada ou conta já votou.
+
+  /academic-centers/{id}/elections/mandate-duration:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getElectionMandateDuration
+      tags: [Eleições]
+      summary: Consulta a duração em meses dos futuros mandatos do CA
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      responses:
+        "200":
+          description: Duração registrada ou nulo quando indefinida.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [months]
+                properties:
+                  months: {type: [integer, "null"], minimum: 1, maximum: 120}
+        "404":
+          description: CA ativo não encontrado na instituição da conta.
+    put:
+      operationId: setElectionMandateDuration
+      tags: [Eleições]
+      summary: Define a duração que o CA usará nas próximas eleições
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [months]
+              properties:
+                months: {type: integer, minimum: 1, maximum: 120}
       responses:
         "204":
-          description: Configuração efetivada e autoridades designadas.
+          description: Duração atualizada. Eleições já configuradas preservam a duração registrada.
+        "400":
+          description: Duração inválida.
+        "403":
+          description: A conta não tem permissão de gerenciar a gestão do CA.
+        "404":
+          description: CA ativo não encontrado na instituição da conta.
+
+  /elections/{id}/setup:
+    put:
+      operationId: configureDesignatedElection
+      tags: [Eleições]
+      summary: Cria a eleição a partir da indicação da comissão
+      description: |
+        Apenas o representante indicado pode criar a eleição. Ao informar a modalidade,
+        a inscrição de chapas abre imediatamente e vai até o início da votação.
+        A duração vigente do mandato do CA é registrada na eleição. No modo confidencial,
+        a credencial pública da comissão acompanha a configuração.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [startsAt, endsAt]
+              oneOf:
+                - required: [slateRegistrationEndsAt]
+                  properties:
+                    slateRegistrationEndsAt: true
+                    modality: false
+                    takeoverDate: false
+                    credential: false
+                - required: [modality, takeoverDate, credential]
+                  properties:
+                    modality: {const: confidential}
+                    takeoverDate: true
+                    credential: true
+                    slateRegistrationEndsAt: false
+                - required: [modality, takeoverDate]
+                  properties:
+                    modality: {const: identified}
+                    takeoverDate: true
+                    credential: false
+                    slateRegistrationEndsAt: false
+              properties:
+                modality: {type: string, enum: [confidential, identified]}
+                takeoverDate: {type: string, format: date}
+                credential:
+                  $ref: "#/components/schemas/SignedAuthorityRegistration"
+                slateRegistrationEndsAt: {type: string, format: date-time}
+                startsAt: {type: string, format: date-time}
+                endsAt: {type: string, format: date-time}
+      responses:
+        "204":
+          description: Eleição criada e inscrições de chapas abertas.
         "403":
           description: A conta não representa a comissão desta eleição.
         "404":
@@ -1923,7 +2082,118 @@ paths:
         "409":
           description: A eleição já foi configurada.
         "422":
-          description: Datas, contas ou chapas inválidas.
+          description: Calendário inválido, credencial ausente ou duração do mandato ainda indefinida no CA.
+
+  /elections/{id}/slates:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: listElectionSlates
+      tags: [Eleições]
+      summary: Lista as chapas inscritas e as condições para candidatura
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      responses:
+        "200":
+          description: Prazo, candidaturas e cargos ativos do CA quando a conta pode se inscrever.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [registrationEndsAt, canRegister, roles, slates]
+                properties:
+                  registrationEndsAt: {type: [string, "null"], format: date-time}
+                  canRegister: {type: boolean}
+                  roles:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, required, maxMembers]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        required: {type: boolean}
+                        maxMembers: {type: integer, minimum: 1}
+                  slates:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, representative]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        representative: {type: boolean}
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          $ref: "#/components/responses/AccountAccessDenied"
+        "404":
+          description: Eleição indisponível na instituição autenticada.
+    post:
+      operationId: registerElectionSlate
+      tags: [Eleições]
+      summary: Inscreve uma chapa na eleição
+      description: |
+        Inscreve a chapa imediatamente, durante a janela de candidaturas.
+        A conta autenticada precisa ocupar um cargo e representa a chapa na
+        cerimônia de chaves e só pode representar uma chapa por eleição.
+        Os integrantes devem ser dos cursos representados e estar fora da
+        comissão. Os cargos obrigatórios e os limites de integrantes vêm do CA.
+        No novo ciclo confidencial, informe slateId e credential juntos. O nome
+        fica limitado a 120 caracteres nesse ciclo, pois identifica a gestão se eleita.
+      security:
+        - FirebaseIdToken: []
+          FirebaseAppCheck: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, members]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 200}
+                slateId:
+                  type: string
+                  format: uuid
+                  description: Identificador gerado pelo cliente para a inscrição com credencial.
+                credential:
+                  $ref: "#/components/schemas/SignedAuthorityRegistration"
+                members:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [roleId, accountId]
+                    properties:
+                      roleId: {type: string, format: uuid}
+                      accountId: {type: string, format: uuid}
+      responses:
+        "201":
+          description: Chapa inscrita e representante associado à autoridade eleitoral.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: {type: string, format: uuid}
+        "401":
+          $ref: "#/components/responses/InvalidAccountCredential"
+        "403":
+          description: Conta ou integrante sem elegibilidade para a chapa.
+        "404":
+          description: Eleição indisponível na instituição autenticada.
+        "409":
+          description: Inscrições encerradas, chapa duplicada ou limite atingido.
+        "422":
+          description: Nome ou composição de cargos inválida.
 
   /academic-centers/{id}/mandates:
     post:
@@ -7185,12 +7455,87 @@ components:
           $ref: "./elections/schemas.json#/$defs/Time"
         endsAt:
           $ref: "./elections/schemas.json#/$defs/Time"
+        slateRegistrationEndsAt:
+          description: Prazo de inscrição de chapas, ausente em eleições legadas.
+          type: [string, "null"]
+          format: date-time
         cancelled:
           type: boolean
         manifestHash:
           anyOf:
             - $ref: "./elections/schemas.json#/$defs/Hash"
             - type: "null"
+    ElectionCycleDetails:
+      type: object
+      required:
+        - modality
+        - status
+        - opened
+        - ended
+        - tallyStatus
+        - manifestHash
+        - authority
+        - participated
+        - takeoverDate
+        - automated
+        - slates
+        - outcome
+        - totals
+        - nextElectionId
+        - rows
+      properties:
+        modality: {type: string, enum: [confidential, identified]}
+        status: {type: string, enum: [preparing, published, closed, cancelled]}
+        opened: {type: boolean}
+        ended: {type: boolean}
+        tallyStatus: {type: [string, "null"], enum: [incomplete, valid, annulled, null]}
+        manifestHash: {type: [string, "null"]}
+        authority: {type: boolean}
+        participated:
+          type: boolean
+          description: Indica se a conta já votou na modalidade identificada.
+        takeoverDate: {type: [string, "null"], format: date}
+        automated: {type: boolean}
+        slates:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+        outcome:
+          type: [object, "null"]
+          required: [decision, slateId, mandateId]
+          properties:
+            decision: {type: string, enum: [elected, tie, no_valid_votes]}
+            slateId: {type: [string, "null"], format: uuid}
+            mandateId: {type: [string, "null"], format: uuid}
+        totals:
+          type: [array, "null"]
+          items:
+            type: object
+            required: [slateId, count]
+            properties:
+              slateId:
+                type: string
+                format: uuid
+                description: O UUID nulo representa a opção Nulo.
+              count: {type: integer, minimum: 0}
+        nextElectionId: {type: [string, "null"], format: uuid}
+        rows:
+          type: array
+          maxItems: 50
+          items:
+            oneOf:
+              - type: object
+                required: [accountId, slateId, castAt]
+                properties:
+                  accountId: {type: string, format: uuid}
+                  slateId: {type: [string, "null"], format: uuid}
+                  castAt: {type: string, format: date-time}
+              - $ref: "./elections/schemas.json#/$defs/SignedBoardEntry"
+
     SignedAuthorityRegistration:
       $ref: "./elections/schemas.json#/$defs/SignedAuthorityRegistration"
     SignedShare:

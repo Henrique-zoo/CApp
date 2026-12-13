@@ -9,10 +9,12 @@ mod administration;
 mod clock;
 pub mod codec;
 mod cryptography;
+pub(crate) mod cycle;
 mod preparation;
 mod registration;
 pub mod repository;
 mod setup;
+mod slates;
 mod tally;
 
 pub use clock::start_election_clock;
