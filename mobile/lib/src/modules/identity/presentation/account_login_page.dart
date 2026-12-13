@@ -63,6 +63,7 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
   String? _message;
   bool _working = false;
   bool _showPasswordForm = false;
+  bool _openingSelectedAccount = false;
 
   @override
   void initState() {
@@ -100,16 +101,21 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
     final account = widget.initialAccount;
     if (account == null) return;
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted ||
-          widget.initialAccount != account ||
-          widget.controller.state is! SessionSignedOut ||
-          widget.controller.state.isBusy) {
+    _openingSelectedAccount = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || widget.initialAccount != account) return;
+      final state = widget.controller.state;
+      if (state is! SessionSignedOut || state.isBusy) {
+        setState(() => _openingSelectedAccount = false);
         return;
       }
 
       widget.onInitialAccountConsumed?.call();
-      _select(account);
+      try {
+        await _select(account);
+      } finally {
+        if (mounted) setState(() => _openingSelectedAccount = false);
+      }
     });
   }
 
@@ -263,6 +269,19 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
 
     final busy = _working || widget.state.isBusy;
     final message = _message ?? sessionFailureMessage(widget.state);
+
+    if (_openingSelectedAccount) {
+      return const PopScope(
+        canPop: false,
+        child: Scaffold(
+          body: Center(
+            child: CircularProgressIndicator(
+              semanticsLabel: 'Trocando de conta',
+            ),
+          ),
+        ),
+      );
+    }
 
     return PopScope(
       canPop: !_showPasswordForm && !busy,

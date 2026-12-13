@@ -355,6 +355,12 @@ final class SessionController {
 
     try {
       await operation();
+      // A ativação pode terminar antes da entrega do evento Firebase.
+      if (!_disposed &&
+          _revision == revision &&
+          _authSession.currentUserId != null) {
+        _onUserChanged(_authSession.currentUserId);
+      }
     } on AccountPasswordRequiredException {
       if (_isSignedOutRevision(revision)) _emit(const SessionSignedOut());
 

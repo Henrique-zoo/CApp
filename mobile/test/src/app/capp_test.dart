@@ -44,6 +44,8 @@ void main() {
     tester,
   ) async {
     final h = AccountIdentityHarness(student: true);
+    final leaving = Completer<void>();
+    h.accounts.beforeSignOutCompletes = leaving.future;
     h.accounts.accounts = [
       const SavedAccount(
         firebaseUid: 'b',
@@ -95,6 +97,13 @@ void main() {
       expect(find.text('Tem certeza que deseja sair?'), findsOneWidget);
       expect(h.accounts.selectedUid, isNull);
       await tester.tap(find.widgetWithText(FilledButton, 'Sair'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Entrar com Microsoft'), findsNothing);
+
+      leaving.complete();
+      await tester.pump();
+      expect(find.text('Entrar com Microsoft'), findsNothing);
       await tester.pumpAndSettle();
 
       expect(h.accounts.selectedUid, 'b');
@@ -119,6 +128,7 @@ void main() {
       expect(find.text('Entrar com Microsoft'), findsOneWidget);
       expect(find.text('Entrar com e-mail e senha'), findsOneWidget);
     } finally {
+      if (!leaving.isCompleted) leaving.complete();
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.runAsync(h.dispose);
     }

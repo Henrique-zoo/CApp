@@ -25,8 +25,9 @@
 /// A área pronta começa em Início. O cabeçalho permite trocar o Centro
 /// Acadêmico que orienta a navegação entre as abas do rodapé.
 /// A página Conta apresenta o perfil e seu cabeçalho permite escolher outra
-/// conta salva ou adicionar uma. A escolha atravessa o gate para que a tela
-/// de entrada a aplique depois da saída. Um aviso persistente de acesso limitado
+/// conta salva ou adicionar uma. Uma conta escolhida chega à entrada junto
+/// com o fim da saída, para iniciar sua autenticação sem exibir o seletor.
+/// Um aviso persistente de acesso limitado
 /// acompanha todas as abas quando não há grupo e curso institucionais confirmados.
 /// Falha exclusiva de persistência acrescenta um aviso e preserva a entrada na
 /// execução atual.
@@ -149,14 +150,12 @@ class _CAppState extends State<CApp> {
 
     if (current is! SessionSignedIn || current.isBusy) return;
 
+    if (nextAccount != null) setState(() => _nextAccount = nextAccount);
+
+    var signedOut = false;
     try {
       await controller.signOut(mode: mode);
-      if (mounted &&
-          identical(controller, sessionController) &&
-          controller.state is SessionSignedOut &&
-          nextAccount != null) {
-        setState(() => _nextAccount = nextAccount);
-      }
+      signedOut = true;
     } on SessionIdentityChangedException {
       // A operação deixou de pertencer à conta que originou o clique.
     } on SessionCacheRemovalException {
@@ -164,6 +163,13 @@ class _CAppState extends State<CApp> {
     } on Exception catch (error, stackTrace) {
       if (!identical(controller.state.failureDetails?.cause, error)) {
         Error.throwWithStackTrace(error, stackTrace);
+      }
+    } finally {
+      if (!signedOut &&
+          mounted &&
+          _nextAccount != null &&
+          identical(controller, sessionController)) {
+        setState(() => _nextAccount = null);
       }
     }
   }
@@ -180,16 +186,22 @@ class _CAppState extends State<CApp> {
         const Scaffold(body: Center(child: CircularProgressIndicator())),
       ),
       signingOutBuilder: (_, _) => _buildApplication(
-        const PopScope(
+        PopScope(
           canPop: false,
           child: Scaffold(
             body: Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  CircularProgressIndicator(semanticsLabel: 'Saindo da conta'),
-                  SizedBox(height: 16),
-                  AnimatedEllipsisText('Saindo'),
+                  CircularProgressIndicator(
+                    semanticsLabel: _nextAccount == null
+                        ? 'Saindo da conta'
+                        : 'Trocando de conta',
+                  ),
+                  const SizedBox(height: 16),
+                  AnimatedEllipsisText(
+                    _nextAccount == null ? 'Saindo' : 'Trocando de conta',
+                  ),
                 ],
               ),
             ),
