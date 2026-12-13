@@ -13,6 +13,10 @@ Bash no Linux ou WSL.
 
 ```bash
 python deploy/https/generate_certificate.py
+[ -f .tls/election-signing.key ] || (
+  umask 077
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out .tls/election-signing.key
+)
 [ -f .env ] || cp .env.example .env
 export BACKEND_UID="$(id -u)" BACKEND_GID="$(id -g)"
 ```
@@ -38,8 +42,11 @@ python deploy/https/generate_certificate.py \
 
 Esses são comandos alternativos de geração inicial. Se já houver arquivos,
 use `--out-dir` para gerar outro par sem sobrescrever a chave anterior.
-A chave TLS fica no servidor, fora do Git, da imagem e do app. A demonstração
-eleitoral usa sua própria chave em `ELECTION_SIGNING_KEY_FILE`.
+A chave TLS fica no servidor, fora do Git, da imagem e do app. O Compose
+também monta a chave RSA de assinatura eleitoral. Ela fica em
+`.tls/election-signing.key` por padrão. Se já houver uma chave eleitoral em
+outro diretório, reutilize-a definindo `ELECTION_SIGNING_KEY_FILE` no `.env`
+com o caminho dela no host. O usuário do backend precisa conseguir lê-la.
 
 ```bash
 docker compose --profile backend up -d --build --wait

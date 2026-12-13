@@ -8,7 +8,7 @@ reais de teste antes da cerimônia.
 As assinaturas e referências do manifesto usam os domínios do
 [perfil eleitoral](../../packages/api-contracts/elections/profile.json).
 Se a demonstração anterior usou o prefixo genérico, crie outra eleição e
-publique um novo manifesto antes de distribuir o hash aos participantes.
+use uma nova eleição para que os dispositivos gerem credenciais com o perfil atual.
 
 ## Ambiente
 
@@ -26,30 +26,28 @@ e o SQLx rejeita bancos que já tenham aplicado as versões eleitorais anteriore
    eleição e as requisições do app usam a mesma instalação. Mantenha a hora dos
    dispositivos e do servidor sincronizadas.
 
-   Execute da raiz, depois de configurar o ambiente e o certificado TLS.
-   Gere a chave de assinatura uma vez e use o mesmo arquivo nas próximas
-   execuções da instalação.
+   Execute da raiz, depois de configurar o ambiente e gerar o certificado TLS
+   e a chave de assinatura eleitoral pelo guia HTTPS. Use a mesma chave de
+   assinatura nas próximas execuções da instalação.
 
    ```bash
-   mkdir -p .tls
-   export ELECTION_SIGNING_KEY_FILE="$PWD/.tls/election-signing.key"
-   if [ ! -e "$ELECTION_SIGNING_KEY_FILE" ]; then
-     (umask 077; openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$ELECTION_SIGNING_KEY_FILE")
-   fi
-   docker compose -f compose.yaml -f compose.elections.yaml --profile backend up -d --build --wait
+   docker compose --profile backend up -d --build --wait
    ```
 
-4. Com a conta de gestão, abra **CA → Eleições → Indicar comissão eleitoral**.
-   Selecione o representante e confirme a indicação. Na conta indicada, abra
-   **CA → Eleições → Configurar eleição**. Informe o período futuro e adicione
-   **Aurora** e **Horizonte**, cada uma com a conta de seu representante.
-   Reserve tempo para os três registros de chave e a publicação do manifesto.
+4. Em **CA → Eleições**, use **Definir duração do mandato** e **Indicar comissão
+   eleitoral** com a conta de gestão. Na conta indicada, abra **Configurar
+   eleição**, escolha a modalidade e informe início, fim e data de posse. Nas
+   contas de estudantes, abra **Chapas e inscrições**, inscreva **Aurora** e
+   **Horizonte** e preencha os cargos obrigatórios. As inscrições vão até a
+   abertura da votação. No modo confidencial, cada instalação guarda a chave
+   da autoridade durante a configuração ou inscrição.
 
-   Para repetir o ensaio via SQL, use os UUIDs das contas e do CA provisionado.
+   Para ensaiar o protocolo de chaves com uma eleição legada via SQL, use os UUIDs
+   das contas e do CA provisionado.
    Informe horários com segundos inteiros e fuso explícito.
 
    ```bash
-   docker compose -f compose.yaml -f compose.elections.yaml exec -T postgres sh -c \
+   docker compose exec -T postgres sh -c \
      'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"' sh \
      -v election_id="$ELECTION_ID" \
      -v center_id="$CENTER_ID" \
@@ -60,8 +58,8 @@ e o SQLx rejeita bancos que já tenham aplicado as versões eleitorais anteriore
      < backend/seeds/election_demo.sql
    ```
 
-5. Para um Android físico via USB, autorize a depuração no aparelho e use
-   o UUID da eleição em `ELECTION_ID`. O arquivo local `mobile/.env` fornece
+5. Para um Android físico via USB, autorize a depuração no aparelho. O arquivo
+   local `mobile/.env` fornece
    a configuração MSAL e o token de depuração do App Check. Ajuste o caminho
    de leitura do certificado público se o gerou em outro local.
 
@@ -72,31 +70,28 @@ e o SQLx rejeita bancos que já tenham aplicado as versões eleitorais anteriore
    cd mobile
    flutter run --debug -d "$(adb get-serialno)" \
      --dart-define-from-file=.env \
-     --dart-define="ELECTION_ID=$ELECTION_ID" \
      --dart-define=BACKEND_BASE_URL=https://127.0.0.1:8443 \
      --dart-define="BACKEND_TLS_TRUST_PEM_BASE64=$public_cert"
    ```
 
 ## Percurso
 
-1. Cada representante usa **Entrar com e-mail e senha**, abre **Início →
-   Autoridades da eleição** e seleciona **Cadastrar chave deste aparelho**.
-   A troca de conta pode ser feita por **Conta → Sair da conta**. Mantenha o
-   dispositivo e a instalação de cada autoridade até enviar a contribuição.
-2. A comissão seleciona **Publicar manifesto** e copia o hash. Entregue essa
-   referência aos demais por um canal independente do download do quadro.
-   Cada participante usa **Informar hash do manifesto**. A publicação fixa
-   a ordem das chapas, Nulo e as chaves públicas.
-3. Durante a votação, três contas elegíveis votam **Aurora**, **Aurora** e
-   **Horizonte**. Cada eleitor guarda e confere seu próprio recibo. As
-   autoridades podem guardar o checkpoint do quadro enquanto a votação avança.
-4. Quando o prazo termina, o backend encerra o quadro e publica sua própria
-   contribuição. Em **Auditar apuração**, baixe as evidências e confira o estado
-   incompleto antes de uma das outras autoridades contribuir.
-5. Após o encerramento, cada representante usa **Enviar contribuição após o
-   encerramento**. Quando todas são aceitas, a apuração mostra Aurora 2,
-   Horizonte 1 e Nulo 0. Em **Auditar apuração**, baixe a versão final, interrompa
-   o acesso ao backend e use **Verificar cópia local**.
+1. Selecione o CA de teste. Até o início, abra **Chapas e inscrições** para
+   conferir as candidaturas. No horário de início, o backend publica o
+   manifesto, que fixa a ordem das chapas, a opção Nulo e as chaves públicas.
+2. Abra a eleição publicada em **CA → Eleições**. Três contas elegíveis votam
+   **Aurora**, **Aurora** e **Horizonte**. Cada eleitor pode guardar o recibo.
+3. Após o fim, abra **Quadro de votos** para consultar as cédulas e o estado
+   da apuração. O backend encerra o quadro e entrega sua contribuição.
+   Entre nas contas da comissão e das chapas nas instalações que geraram as
+   chaves. O app envia as contribuições em segundo plano.
+4. Quando todas forem aceitas, o resultado mostra Aurora 2, Horizonte 1
+   e Nulo 0. Em **Auditar apuração**, baixe a versão final, interrompa o
+   acesso ao backend e use **Verificar cópia local**. Na data de posse,
+   confira a gestão eleita e o novo prazo em **CA → Gestão**.
+5. Para demonstrar o reinício, conduza outra eleição com empate na primeira
+   posição ou apenas votos nulos. Confira o resultado da primeira e procure
+   no catálogo a nova eleição, com uma nova janela de candidaturas.
 
 Uma segunda cédula da mesma conta é recusada pelo backend. A suíte de
 integração exercita essa recusa e a recuperação do recibo após reenvio. O teste

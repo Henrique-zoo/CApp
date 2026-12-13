@@ -469,11 +469,12 @@ privada permanece no dispositivo.
 
 O backend lê a chave de assinatura do servidor em `ELECTION_SIGNING_KEY_FILE`.
 Use um arquivo privado PEM PKCS#8 cuja chave pública corresponde à publicada
-no manifesto. Para executar o backend pelo Compose, defina essa variável com
-o caminho do arquivo no host e monte a chave usando o complemento eleitoral:
+no manifesto. O Compose monta `.tls/election-signing.key` por padrão. Se a
+chave estiver em outro local, informe seu caminho no host em
+`ELECTION_SIGNING_KEY_FILE` no `.env` da raiz.
 
 ```sh
-docker compose -f compose.yaml -f compose.elections.yaml --profile backend up -d --build --wait
+docker compose --profile backend up -d --build --wait
 ```
 
 Com a sessão Firebase ativa, configure o endereço HTTPS do backend no app.

@@ -41,7 +41,10 @@ services:
       BACKEND_TLS_CERT_FILE: /run/capp-tls/server.crt
       BACKEND_TLS_KEY_FILE: /run/capp-tls/server.key
       BACKEND_TLS_HEALTH_HOST: ${BACKEND_TLS_HEALTH_HOST:-localhost}
+      ELECTION_SIGNING_KEY_FILE: /run/secrets/election_signing_key
       MATERIALS_STORAGE_DIR: /var/lib/capp/materials
+    secrets:
+      - election_signing_key
     volumes:
       - materials_data:/var/lib/capp/materials
       - type: bind
@@ -83,3 +86,7 @@ services:
 volumes:
   postgres_data:
   materials_data:
+
+secrets:
+  election_signing_key:
+    file: ${ELECTION_SIGNING_KEY_FILE:-./.tls/election-signing.key}

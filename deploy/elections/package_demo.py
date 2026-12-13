@@ -9,7 +9,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE_ROOTS = {"backend", "mobile", "features", "packages", "deploy", ".github"}
-ROOT_FILES = {"README.md", ".env.example", ".gitignore"}
+ROOT_FILES = {"README.md", ".env.example", ".gitignore", "compose.yaml"}
 EXCLUDED_DIRS = {
     ".git", ".dart_tool", ".gradle", ".idea", ".vscode", "__pycache__",
     "build", "target", "node_modules",
@@ -25,9 +25,7 @@ TEST_KEY = Path("backend/tests/fixtures/jwt/test-only-rsa-private.pem")
 def include(path):
     if not path.parts or any(part in EXCLUDED_DIRS for part in path.parts):
         return False
-    if path.parts[0] not in SOURCE_ROOTS and path.name not in ROOT_FILES | {
-        "compose.yaml", "compose.elections.yaml",
-    }:
+    if path.parts[0] not in SOURCE_ROOTS and path.name not in ROOT_FILES:
         return False
     if any(part.startswith(".env") and part != ".env.example" for part in path.parts):
         return False
