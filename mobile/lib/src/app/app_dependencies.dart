@@ -240,6 +240,9 @@ final class AppDependencies {
   );
 
   final MaterialDevice materialDevice = const PlatformMaterialDevice();
+  final MaterialDevice financialFiles = const PlatformMaterialDevice(
+    saveToDownloads: true,
+  );
 
   Future<List<FinancialRecord>> financialEntries(UuidValue center) =>
       _backendApi.finance.list(center.uuid);

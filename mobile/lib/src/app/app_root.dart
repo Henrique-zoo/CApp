@@ -462,7 +462,7 @@ class _AcademicCenterTabsState extends State<_AcademicCenterTabs> {
                 list: () => dependencies.financialEntries(center.id),
                 download: (entry) =>
                     dependencies.financialDocument(center.id, entry),
-                files: dependencies.materialDevice,
+                files: dependencies.financialFiles,
                 publish:
                     center.permissions.contains('governance:publish_finances')
                     ? (entry, pdf) => dependencies.publishFinancialEntry(

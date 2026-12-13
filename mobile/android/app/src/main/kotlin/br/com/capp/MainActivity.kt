@@ -17,6 +17,9 @@ class MainActivity : FlutterActivity() {
             messenger, "br.com.capp/elections/authority-secrets",
             StandardMethodCodec.INSTANCE, messenger.makeBackgroundTaskQueue()
         ).setMethodCallHandler(AuthoritySecrets(applicationContext))
-
+        MethodChannel(
+            messenger, "br.com.capp/pdf-downloads",
+            StandardMethodCodec.INSTANCE, messenger.makeBackgroundTaskQueue()
+        ).setMethodCallHandler(PdfDownloads(contentResolver))
     }
 }

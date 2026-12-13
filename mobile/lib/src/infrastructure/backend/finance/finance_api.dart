@@ -45,7 +45,14 @@ final class FinanceApi {
       '${_path(center)}/$id/document',
       options: _auth(responseType: ResponseType.bytes),
     );
-    return Uint8List.fromList(response.data!);
+    final bytes = response.data;
+    final mimeType = response.headers.value('content-type')?.split(';').first;
+    if (mimeType != 'application/pdf' || bytes == null || bytes.isEmpty) {
+      throw const FormatException(
+        'O servidor não devolveu um comprovante PDF.',
+      );
+    }
+    return Uint8List.fromList(bytes);
   }
 
   Future<void> publish(

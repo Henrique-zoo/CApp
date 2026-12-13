@@ -35,6 +35,7 @@ class FinancePage extends StatefulWidget {
 
 class _FinancePageState extends State<FinancePage> {
   late Future<List<FinancialRecord>> _entries = widget.list();
+  String? _downloading;
 
   void _reload() {
     setState(() {
@@ -53,10 +54,25 @@ class _FinancePageState extends State<FinancePage> {
   }
 
   Future<void> _getDocument(FinancialRecord entry) async {
+    if (_downloading != null) return;
+    setState(() => _downloading = entry.id);
+
     try {
       final bytes = await widget.download(entry.id);
       if (!mounted) return;
-      await widget.files.savePdf('comprovante-${entry.id}.pdf', bytes);
+      final saved = await widget.files.savePdf(
+        'comprovante-${entry.id}.pdf',
+        bytes,
+      );
+      if (mounted && saved) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Comprovante salvo.')));
+      }
+    } on FormatException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
     } on Exception {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -65,6 +81,8 @@ class _FinancePageState extends State<FinancePage> {
           ),
         );
       }
+    } finally {
+      if (mounted) setState(() => _downloading = null);
     }
   }
 
@@ -106,9 +124,18 @@ class _FinancePageState extends State<FinancePage> {
                 '${entry.income ? 'Receita' : 'Despesa'} · ${_currency(entry.amountCents)}',
               ),
               trailing: IconButton(
-                tooltip: 'Salvar comprovante',
-                icon: const Icon(Icons.download_outlined),
-                onPressed: () => _getDocument(entry),
+                tooltip: _downloading == entry.id
+                    ? 'Baixando comprovante'
+                    : 'Salvar comprovante',
+                icon: _downloading == entry.id
+                    ? const SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.download_outlined),
+                onPressed: _downloading == null
+                    ? () => _getDocument(entry)
+                    : null,
               ),
             ),
         ],
