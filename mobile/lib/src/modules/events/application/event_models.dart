@@ -69,9 +69,10 @@ enum EventRegistrationStatus {
   cancelled,
   waitlisted;
 
-  /// Interpreta a representação textual do backend (`confirmed`, `cancelled`, `waitlisted`).
+  /// Interpreta a representação textual do backend (`registered`, `cancelled`, `waitlisted`).
   static EventRegistrationStatus fromWire(String raw) {
     switch (raw.trim().toLowerCase()) {
+      case 'registered':
       case 'confirmed':
       case 'confirmada':
         return EventRegistrationStatus.confirmed;

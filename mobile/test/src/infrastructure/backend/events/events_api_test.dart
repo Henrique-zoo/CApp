@@ -47,7 +47,7 @@ void main() {
   };
 
   Map<String, dynamic> sampleRegistrationJson({
-    String status = 'confirmed',
+    String status = 'registered',
     String? cancelledAt,
     String message = 'Inscrição realizada com sucesso.',
   }) => {
@@ -143,10 +143,28 @@ void main() {
     expect(dto.id, registrationId);
     expect(dto.eventId, eventId);
     expect(dto.participantId, participantId);
-    expect(dto.status, 'confirmed');
+    expect(dto.status, 'registered');
     expect(dto.cancelledAt, isNull);
     expect(dto.message, 'Inscrição realizada com sucesso.');
   });
+
+  test(
+    'o gateway reconhece a inscrição confirmada com status registered',
+    () async {
+      final api = EventsApi(
+        createTestDio(
+          FakeHttpAdapter(
+            (_) => jsonTestResponse(sampleRegistrationJson(), status: 201),
+          ),
+        ),
+      );
+      final record = await BackendEventsGateway(api)
+          .registerInEvent(academicCenterId: caId, eventId: eventId);
+
+      expect(record.status, EventRegistrationStatus.confirmed);
+      expect(record.id, registrationId);
+    },
+  );
 
   test('cancelRegistration envia DELETE autenticado com X-Academic-Center-Id e desserializa resposta', () async {
     RequestOptions? captured;
