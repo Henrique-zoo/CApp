@@ -19,11 +19,22 @@ pluginManagement {
 
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
-    id("com.android.application") version "9.2.1" apply false
+    id("com.android.application") version "9.3.1" apply false
     // START: FlutterFire Configuration
     id("com.google.gms.google-services") version("4.4.4") apply false
     // END: FlutterFire Configuration
-    id("org.jetbrains.kotlin.android") version "2.4.0" apply false
 }
 
 include(":app")
+
+// Mantém os fontes do pacote publicado e usa a configuração Android do CApp.
+findProject(":msal_auth")?.let { msalAuth ->
+    val publishedAndroidDir = msalAuth.projectDir
+    msalAuth.projectDir = file("gradle/msal_auth")
+
+    gradle.beforeProject {
+        if (path == ":msal_auth") {
+            extra["msalAuthAndroidDir"] = publishedAndroidDir
+        }
+    }
+}
